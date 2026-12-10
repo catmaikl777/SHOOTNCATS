@@ -1,0 +1,2402 @@
+/* ============================================================
+   DUST YARD — игровая логика
+   ============================================================ */
+(function () {
+  'use strict';
+
+  // ============================================================
+  //  КОНСТАНТЫ
+  // ============================================================
+  const WEAPONS = {
+    ak: {
+      id: 'ak', name: 'AK-74', mag: 30, reserve: 90, rpm: 600, auto: true,
+      dmg: 27, headMul: 4.3, range: 130, spreadHip: 1.35, spreadAim: 0.45,
+      moveSpread: 1.6, recoil: 1.0, reload: 2.35, kick: 1.0, sound: 'rifle'
+    },
+    pistol: {
+      id: 'pistol', name: 'ПМ-9', mag: 12, reserve: 48, rpm: 340, auto: false,
+      dmg: 26, headMul: 3.8, range: 80, spreadHip: 1.1, spreadAim: 0.55,
+      moveSpread: 1.1, recoil: 0.85, reload: 1.55, kick: 0.8, sound: 'pistol'
+    }
+  };
+
+  const BOT_NAMES = ['СОКОЛ', 'БАРС', 'ВЕПРЬ', 'ГАРПУН'];
+  // общие «открытые» комнаты для быстрого подбора
+  const QUICK_ROOMS = ['Q7X2', 'M4K9', 'Z3P8'];
+  const MATCH_TIME = 8 * 60;
+  const KILL_LIMIT = 25;
+  const RESPAWN_TIME = 3.0;
+
+  const STEP_HEIGHT = 0.56;
+  const PLAYER_R = 0.33;
+  const STAND_H = 1.72;
+  const CROUCH_H = 1.15;
+  const GRAVITY = 21;
+  const JUMP_V = 6.1;
+
+  // ============================================================
+  //  СОСТОЯНИЕ
+  // ============================================================
+  const G = {
+    state: 'boot',              // boot | menu | lobby | play
+    mode: 'practice',           // practice | online
+    scene: null, camera: null, renderer: null,
+    viewScene: null, viewCamera: null,
+    me: null,
+    players: new Map(),
+    scores: new Map(),
+    effects: null,
+    weaponMesh: null,
+    time: 0,
+    lastFrame: 0,
+    matchTime: MATCH_TIME,
+    matchActive: false,
+    quality: 1,
+    sens: 1,
+    audioReady: false,
+    paused: false,
+    clock: 0,
+    lastNetSend: 0,
+    lastHud: 0,
+    lastRadar: 0,
+    kills: 0
+  };
+
+  const input = {
+    mx: 0, mz: 0,
+    lookX: 0, lookY: 0,
+    fire: false, aimToggle: false, shiftAim: false, jump: false,
+    crouch: false, reload: false, switchW: false,
+    touchMove: false
+  };
+
+  function aiming() { return input.aimToggle || input.shiftAim; }
+
+  const el = {};
+  function $(id) { return document.getElementById(id); }
+
+  // ============================================================
+  //  ИНИЦИАЛИЗАЦИЯ СЦЕНЫ
+  // ============================================================
+  function initThree() {
+    const canvas = $('c');
+    const renderer = new THREE.WebGLRenderer({
+      canvas: canvas,
+      antialias: window.devicePixelRatio < 2,
+      powerPreference: 'high-performance',
+      stencil: false
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.autoClear = false;
+    G.renderer = renderer;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0xd7c19a, 55, 165);
+    G.scene = scene;
+
+    const camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.03, 260);
+    camera.rotation.order = 'YXZ';
+    G.camera = camera;
+
+    // ---- небо ----
+    const skyGeo = new THREE.SphereGeometry(200, 24, 16);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        top: { value: new THREE.Color(0x79a6d8) },
+        mid: { value: new THREE.Color(0xe7d3aa) },
+        bot: { value: new THREE.Color(0xf0dcb4) },
+        sun: { value: new THREE.Vector3(26, 54, 34).normalize() }
+      },
+      vertexShader: [
+        'varying vec3 vDir;',
+        'void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; uniform vec3 sun;',
+        'varying vec3 vDir;',
+        'void main(){',
+        '  float h = clamp(vDir.y, -1.0, 1.0);',
+        '  vec3 c = h > 0.0 ? mix(mid, top, smoothstep(0.0, 0.62, h)) : mix(mid, bot, smoothstep(0.0, 0.35, -h));',
+        '  float d = max(dot(normalize(vDir), normalize(sun)), 0.0);',
+        '  c += vec3(1.0, 0.82, 0.55) * pow(d, 22.0) * 0.9;',
+        '  c += vec3(1.0, 0.9, 0.72) * pow(d, 4.0) * 0.10;',
+        '  gl_FragColor = vec4(c, 1.0);',
+        '}'
+      ].join('\n')
+    });
+    const sky = new THREE.Mesh(skyGeo, skyMat);
+    sky.frustumCulled = false;
+    scene.add(sky);
+
+    // ---- свет ----
+    const hemi = new THREE.HemisphereLight(0xc3d8f0, 0xc39a63, 1.05);
+    scene.add(hemi);
+    scene.add(new THREE.AmbientLight(0xffe2bd, 0.32));
+
+    const sun = new THREE.DirectionalLight(0xfff0d6, 2.9);
+    sun.position.set(26, 54, 34);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -38;
+    sun.shadow.camera.right = 38;
+    sun.shadow.camera.top = 38;
+    sun.shadow.camera.bottom = -38;
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 140;
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.025;
+    scene.add(sun);
+    scene.add(sun.target);
+    G.sun = sun;
+
+    const fill = new THREE.DirectionalLight(0xa9c4e8, 0.35);
+    fill.position.set(-30, 24, 30);
+    scene.add(fill);
+
+    // ---- сцена прицела (viewmodel) ----
+    const vs = new THREE.Scene();
+    const vc = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.01, 6);
+    vs.add(vc);
+    vs.add(new THREE.HemisphereLight(0xe8f0fa, 0x5a4c38, 1.8));
+    const vl = new THREE.DirectionalLight(0xfff2dd, 3.4);
+    vl.position.set(0.6, 1.2, 1.0);
+    vs.add(vl);
+    const vl2 = new THREE.DirectionalLight(0xffc890, 1.6);
+    vl2.position.set(-1.0, 0.4, -0.6);
+    vs.add(vl2);
+    G.viewScene = vs;
+    G.viewCamera = vc;
+
+    window.addEventListener('resize', onResize);
+  }
+
+  function onResize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    G.camera.aspect = w / h;
+    G.camera.updateProjectionMatrix();
+    G.viewCamera.aspect = w / h;
+    G.viewCamera.updateProjectionMatrix();
+    G.renderer.setSize(w, h);
+  }
+
+  // ============================================================
+  //  ИГРОК
+  // ============================================================
+  function makePlayer(id, name, isMe) {
+    return {
+      id: id, name: name, isMe: !!isMe, isBot: false,
+      pos: new THREE.Vector3(0, 0, 0),
+      vel: new THREE.Vector3(0, 0, 0),
+      target: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 },
+      yaw: 0, pitch: 0,
+      hp: 100, dead: false,
+      onGround: true, crouch: false, crouchAmt: 0,
+      weapon: 'ak',
+      weapons: {
+        ak: { ammo: WEAPONS.ak.mag, reserve: WEAPONS.ak.reserve },
+        pistol: { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve }
+      },
+      reloading: 0, nextShot: 0, recoilIdx: 0,
+      recPitch: 0, recYaw: 0,
+      model: null, palette: 0,
+      walkPhase: 0, speed2d: 0, lastPos: new THREE.Vector3(),
+      deathT: 0, respawnT: 0,
+      aimAt: null, fireT: 0, strafe: 1, strafeT: 0, waypoint: null,
+      lastSeen: 0, muzzleT: 0,
+      kills: 0, deaths: 0
+    };
+  }
+
+  function spawnPoint() {
+    // выбираем точку подальше от других игроков
+    let best = World.spawns[0], bestD = -1;
+    for (let i = 0; i < World.spawns.length; i++) {
+      const s = World.spawns[i];
+      let d = 1e9;
+      G.players.forEach(function (p) {
+        if (p.dead) return;
+        const dd = (p.pos.x - s.x) * (p.pos.x - s.x) + (p.pos.z - s.z) * (p.pos.z - s.z);
+        if (dd < d) d = dd;
+      });
+      if (d > bestD) { bestD = d; best = s; }
+    }
+    return best;
+  }
+
+  function respawn(p) {
+    const s = spawnPoint();
+    p.pos.set(s.x, 0, s.z);
+    p.vel.set(0, 0, 0);
+    // смотрим в сторону центра карты
+    p.yaw = Math.atan2(s.x, s.z);
+    p.pitch = 0;
+    p.hp = 100;
+    p.dead = false;
+    p.deathT = 0;
+    p.crouch = false;
+    p.reloading = 0;
+    p.recoilIdx = 0;
+    p.recPitch = 0; p.recYaw = 0;
+    p.weapons.ak.ammo = WEAPONS.ak.mag;
+    p.weapons.pistol.ammo = WEAPONS.pistol.mag;
+    if (p.model) {
+      p.model.visible = true;
+      p.model.userData.parts.body.rotation.x = 0;
+      p.model.position.copy(p.pos);
+      p.model.rotation.set(0, p.yaw, 0);
+    }
+    if (p.isMe) {
+      G.camY = p.pos.y + eyeHeight(p);
+      G.camera.position.set(p.pos.x, G.camY, p.pos.z);
+      hideDeathScreen();
+      Snd.spawn();
+    }
+  }
+
+  function eyeHeight(p) {
+    return p.crouch ? 1.02 : 1.63;
+  }
+
+  // ============================================================
+  //  ФИЗИКА ИГРОКА
+  // ============================================================
+  function overlaps(c, x, z, y, r, h) {
+    return x + r > c.x0 && x - r < c.x1 &&
+      z + r > c.z0 && z - r < c.z1 &&
+      y + h > c.y0 && y < c.y1;
+  }
+
+  function anyOverlap(p, r, h) {
+    const list = World.colliders;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (c.ramp || c.bulletOnly) continue;
+      if (overlaps(c, p.pos.x, p.pos.z, p.pos.y, r, h)) return true;
+    }
+    return false;
+  }
+
+  // Выталкивание по одной оси. Возвращает число задетых препятствий.
+  function resolveAxis(p, axis, r, h) {
+    const list = World.colliders;
+    let hits = 0;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (c.ramp || c.bulletOnly) continue;
+      // боксы, на которых стоим (верх на уровне ног), не толкают вбок
+      if (axis !== 'y' && c.y1 <= p.pos.y + 0.06) continue;
+      if (!overlaps(c, p.pos.x, p.pos.z, p.pos.y, r, h)) continue;
+      hits++;
+      if (axis === 'x') {
+        const dl = (p.pos.x + r) - c.x0;
+        const dr = c.x1 - (p.pos.x - r);
+        if (dl < dr) p.pos.x = c.x0 - r; else p.pos.x = c.x1 + r;
+        p.vel.x = 0;
+      } else if (axis === 'z') {
+        const dl = (p.pos.z + r) - c.z0;
+        const dr = c.z1 - (p.pos.z - r);
+        if (dl < dr) p.pos.z = c.z0 - r; else p.pos.z = c.z1 + r;
+        p.vel.z = 0;
+      } else {
+        if (p.vel.y > 0) { p.pos.y = c.y0 - h - 0.001; p.vel.y = 0; }
+        else { p.pos.y = c.y1; p.vel.y = 0; p.onGround = true; }
+      }
+    }
+    return hits;
+  }
+
+  // Движение по горизонтали с полноценным «шагом»: если упёрлись —
+  // пробуем подняться ровно на высоту ступени и пройти дальше.
+  function moveAxis(p, axis, delta, r, h) {
+    const sx = p.pos.x, sy = p.pos.y, sz = p.pos.z;
+    p.pos[axis] += delta;
+    const hits = resolveAxis(p, axis, r, h);
+    if (!hits || !p.onGround) return;
+
+    const pushedX = p.pos.x, pushedZ = p.pos.z;
+    p.pos.x = sx; p.pos.z = sz; p.pos.y = sy + STEP_HEIGHT;
+    p.pos[axis] += delta;
+    if (!anyOverlap(p, r, h)) {
+      const gy = World.groundHeightAt(p.pos.x, p.pos.z, p.pos.y, STEP_HEIGHT + 0.015, 0.28);
+      p.pos.y = (gy > -Infinity && gy <= p.pos.y + 0.001) ? gy : p.pos.y;
+      return;
+    }
+    // ступенька слишком высокая — остаёмся на вытолкнутом месте
+    p.pos.x = pushedX;
+    p.pos.z = pushedZ;
+    p.pos.y = sy;
+  }
+
+  function physics(p, dt) {
+    const h = p.crouch ? CROUCH_H : STAND_H;
+    const r = PLAYER_R;
+
+    moveAxis(p, 'x', p.vel.x * dt, r, h);
+    moveAxis(p, 'z', p.vel.z * dt, r, h);
+    p.pos.y += p.vel.y * dt;
+    resolveAxis(p, 'y', r, h);
+
+    if (p.vel.y <= 0.001) {
+      const gy = World.groundHeightAt(p.pos.x, p.pos.z, p.pos.y, STEP_HEIGHT, 0.28);
+      const ground = gy > -Infinity ? gy : 0;
+      if (p.pos.y <= ground + 0.001 || (p.pos.y - ground) < 0.14) {
+        p.pos.y = ground;
+        p.vel.y = 0;
+        p.onGround = true;
+      } else {
+        p.onGround = false;
+      }
+    } else {
+      p.onGround = false;
+    }
+
+    // не выпадаем за карту
+    p.pos.x = Math.max(-29.2, Math.min(29.2, p.pos.x));
+    p.pos.z = Math.max(-29.2, Math.min(29.2, p.pos.z));
+    if (p.pos.y < -5) { p.pos.y = 0; p.vel.y = 0; }
+  }
+
+  function updateLocalPlayer(dt) {
+    const p = G.me;
+    if (!p || p.dead) return;
+
+    // поворот
+    if (input.lookX || input.lookY) {
+      const s = 0.0022 * G.sens * (aiming() ? 0.6 : 1);
+      p.yaw -= input.lookX * s;
+      p.pitch -= input.lookY * s;
+      p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch));
+      input.lookX = 0; input.lookY = 0;
+    }
+
+    // присед
+    p.crouch = input.crouch;
+    p.crouchAmt += ((p.crouch ? 1 : 0) - p.crouchAmt) * Math.min(1, 12 * dt);
+
+    // движение
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+    let wx = fx * (-input.mz) + rx * input.mx;
+    let wz = fz * (-input.mz) + rz * input.mx;
+    const wl = Math.hypot(wx, wz);
+    if (wl > 1) { wx /= wl; wz /= wl; }
+
+    let speed = p.crouch ? 2.35 : 5.35;
+    if (aiming()) speed *= 0.62;
+    const targetVX = wx * speed, targetVZ = wz * speed;
+
+    const accel = p.onGround ? 14 : 3.2;
+    const k = 1 - Math.exp(-accel * dt);
+    p.vel.x += (targetVX - p.vel.x) * k;
+    p.vel.z += (targetVZ - p.vel.z) * k;
+
+    if (p.onGround) p.vel.y = Math.max(p.vel.y - GRAVITY * dt, -1);
+    else p.vel.y -= GRAVITY * dt;
+
+    if (input.jump && p.onGround) {
+      p.vel.y = JUMP_V;
+      p.onGround = false;
+      input.jump = false;
+      Snd.footstep('sand', 0, 0, true);
+    }
+
+    p.speed2d = Math.hypot(p.vel.x, p.vel.z);
+    physics(p, dt);
+
+    // шаги: один звук на длину шага в метрах (примерно 3 шага в секунду бегом)
+    const moved = p.speed2d * dt;
+    p.walkPhase += moved * (p.crouch ? 2.4 : 2.0);
+    if (p.onGround && p.speed2d > 0.55) {
+      p.stepDist = (p.stepDist || 0) + moved;
+      const stride = p.crouch ? 1.25 : (aiming() ? 1.15 : 1.8);
+      if (p.stepDist >= stride) {
+        p.stepDist = 0;
+        Snd.footstep('sand', 0, 0, true);
+      }
+    } else {
+      p.stepDist = 0;
+    }
+
+    // камера: по высоте сглаживаем, чтобы ступеньки и мелкие неровности
+    // не дёргали картинку
+    const eye = eyeHeight(p);
+    const targetY = p.pos.y + eye;
+    if (G.camY === undefined || Math.abs(targetY - G.camY) > 1.8) {
+      G.camY = targetY;
+    } else {
+      G.camY += (targetY - G.camY) * Math.min(1, 20 * dt);
+    }
+    G.camera.position.set(p.pos.x, G.camY, p.pos.z);
+    G.camera.rotation.set(p.pitch + p.recPitch, p.yaw + p.recYaw, 0);
+
+    // затухание отдачи
+    const rec = 1 - Math.exp(-7 * dt);
+    p.recPitch += (0 - p.recPitch) * rec;
+    p.recYaw += (0 - p.recYaw) * rec;
+  }
+
+  // ============================================================
+  //  ОРУЖИЕ
+  // ============================================================
+  function currentWeapon() { return WEAPONS[G.me.weapon]; }
+
+  function startReload() {
+    const p = G.me;
+    const w = currentWeapon();
+    const st = p.weapons[p.weapon];
+    if (p.reloading > 0) return;
+    if (st.ammo >= w.mag) return;
+    if (st.reserve <= 0) return;
+    p.reloading = w.reload;
+    Snd.reload(p.weapon);
+  }
+
+  function switchWeapon() {
+    const p = G.me;
+    if (p.reloading > 0) return;
+    p.weapon = p.weapon === 'ak' ? 'pistol' : 'ak';
+    p.nextShot = 0;
+    buildViewmodel();
+    Snd.switchWeapon();
+    updateAmmoHud();
+    $('weaponName').textContent = WEAPONS[p.weapon].name;
+  }
+
+  function updateWeapon(dt) {
+    const p = G.me;
+    if (!p || p.dead) return;
+
+    if (p.reloading > 0) {
+      p.reloading -= dt;
+      if (p.reloading <= 0) {
+        p.reloading = 0;
+        const w = currentWeapon();
+        const st = p.weapons[p.weapon];
+        const need = w.mag - st.ammo;
+        const take = Math.min(need, st.reserve);
+        st.ammo += take;
+        st.reserve -= take;
+        updateAmmoHud();
+      }
+    }
+
+    if (input.reload) { input.reload = false; startReload(); }
+    if (input.switchW) { input.switchW = false; switchWeapon(); }
+
+    if (input.fire && p.reloading <= 0) {
+      const w = currentWeapon();
+      const st = p.weapons[p.weapon];
+      const now = G.time;
+      if (now >= p.nextShot) {
+        if (st.ammo > 0) {
+          fireShot(p, w, st);
+          p.nextShot = now + 60 / w.rpm;
+          if (!w.auto) input.fire = false;
+        } else {
+          if (now >= p.nextShot) {
+            p.nextShot = now + 0.25;
+            Snd.empty();
+            startReload();
+          }
+        }
+      }
+    }
+
+    // анимация рук
+    updateViewmodel(dt);
+  }
+
+  function tapFire() {
+    const p = G.me;
+    if (!p || p.dead || p.reloading > 0) return;
+    const w = currentWeapon();
+    const st = p.weapons[p.weapon];
+    if (G.time < p.nextShot) return;
+    if (st.ammo <= 0) {
+      p.nextShot = G.time + 0.25;
+      Snd.empty();
+      startReload();
+      return;
+    }
+    fireShot(p, w, st);
+    p.nextShot = G.time + 60 / w.rpm;
+  }
+
+  function fireShot(p, w, st) {
+    st.ammo--;
+    updateAmmoHud();
+
+    const origin = G.camera.position.clone();
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(G.camera.quaternion);
+
+    // разброс
+    let spreadDeg = (aiming() ? w.spreadAim : w.spreadHip);
+    spreadDeg += (p.speed2d / 5.35) * w.moveSpread * (p.onGround ? 1 : 2.2);
+    if (!p.onGround) spreadDeg += 2.5;
+    if (p.crouch) spreadDeg *= 0.72;
+    const s = spreadDeg * Math.PI / 180;
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.sqrt(Math.random()) * s;
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(G.camera.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(G.camera.quaternion);
+    dir.addScaledVector(right, Math.cos(a) * Math.tan(r))
+      .addScaledVector(up, Math.sin(a) * Math.tan(r))
+      .normalize();
+
+    const range = w.range;
+    const worldHit = World.raycast(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, range);
+    const playerHit = raycastPlayers(origin, dir, worldHit ? worldHit.t : range, p.id);
+
+    let endT = range;
+    let impact = null;
+    if (worldHit) { endT = worldHit.t; impact = worldHit; }
+    if (playerHit && (!worldHit || playerHit.t < worldHit.t)) {
+      endT = playerHit.t;
+      impact = null;
+      applyDamage(playerHit.p, w, playerHit.t, playerHit.head, p.id, p.name, p.weapon);
+      hitFeedback(playerHit.head);
+    }
+    const end = origin.clone().addScaledVector(dir, endT);
+
+    spawnTracer(origin, end);
+    Snd.shot(w.sound, 0, 0, true);
+
+    if (impact) {
+      spawnImpact(impact, dir);
+      Snd.impact(0, 0, impact.col.metal);
+    } else if (!playerHit) {
+      // в пустоту — тихий промах
+    }
+
+    // визг пули рядом с игроком (для локального выстрела не нужен)
+
+    // отдача
+    p.recPitch += 0.011 * w.recoil * (0.85 + Math.random() * 0.3);
+    p.recYaw += (Math.random() - 0.5) * 0.008 * w.recoil;
+    p.recoilIdx++;
+
+    // сеть: сообщаем выстрел (для трейсеров и звука у других)
+    if (G.mode === 'online') {
+      Net.send({ t: 'shot', w: p.weapon, o: [+origin.x.toFixed(2), +origin.y.toFixed(2), +origin.z.toFixed(2)], d: [+dir.x.toFixed(3), +dir.y.toFixed(3), +dir.z.toFixed(3)], hit: playerHit ? playerHit.p.id : 0 });
+    }
+    kickViewmodel(w.kick);
+  }
+
+  function hitFeedback(head) {
+    const hm = $('hitmarker');
+    hm.classList.add('on');
+    hm.classList.toggle('head', !!head);
+    hm.classList.remove('kill');
+    clearTimeout(hm._t);
+    hm._t = setTimeout(function () { hm.classList.remove('on'); }, 110);
+    Snd.hitmarker(head);
+  }
+
+  // ============================================================
+  //  ПОПАДАНИЯ
+  // ============================================================
+  function raySphere(o, d, cx, cy, cz, r) {
+    const ox = o.x - cx, oy = o.y - cy, oz = o.z - cz;
+    const b = ox * d.x + oy * d.y + oz * d.z;
+    const c = ox * ox + oy * oy + oz * oz - r * r;
+    const disc = b * b - c;
+    if (disc < 0) return null;
+    const t = -b - Math.sqrt(disc);
+    return t > 0 ? t : null;
+  }
+
+  function rayAABB(o, d, x0, y0, z0, x1, y1, z1, maxT) {
+    let tmin = 0, tmax = maxT;
+    const ax = [x0, x1], ay = [y0, y1], az = [z0, z1];
+    const oo = [o.x, o.y, o.z], dd = [d.x, d.y, d.z];
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(dd[i]) < 1e-8) {
+        if (oo[i] < ax[i === 0 ? 0 : 0] && i === 0) { /* noop */ }
+        if (oo[i] < (i === 0 ? x0 : i === 1 ? y0 : z0) || oo[i] > (i === 0 ? x1 : i === 1 ? y1 : z1)) return null;
+      } else {
+        let t1 = ((i === 0 ? x0 : i === 1 ? y0 : z0) - oo[i]) / dd[i];
+        let t2 = ((i === 0 ? x1 : i === 1 ? y1 : z1) - oo[i]) / dd[i];
+        if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; }
+        if (t1 > tmin) tmin = t1;
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) return null;
+      }
+    }
+    return tmin;
+  }
+
+  function raycastPlayers(origin, dir, maxDist, ignoreId) {
+    let best = null;
+    G.players.forEach(function (p) {
+      if (p.dead || p.id === ignoreId) return;
+      const crouch = p.crouchAmt > 0.5;
+      const headY = p.pos.y + (crouch ? 1.02 : 1.55);
+      const th = raySphere(origin, dir, p.pos.x, headY, p.pos.z, 0.20);
+      if (th && th < maxDist && (!best || th < best.t)) {
+        best = { t: th, p: p, head: true };
+      }
+      const h = crouch ? 1.1 : 1.45;
+      const bt = rayAABB(origin, dir,
+        p.pos.x - 0.32, p.pos.y + 0.02, p.pos.z - 0.32,
+        p.pos.x + 0.32, p.pos.y + h, p.pos.z + 0.32, maxDist);
+      if (bt !== null && bt < maxDist && (!best || bt < best.t)) {
+        best = { t: bt, p: p, head: false };
+      }
+      const lt = rayAABB(origin, dir,
+        p.pos.x - 0.28, p.pos.y, p.pos.z - 0.28,
+        p.pos.x + 0.28, p.pos.y + 0.55, p.pos.z + 0.28, maxDist);
+      if (lt !== null && lt < maxDist && (!best || lt < best.t)) {
+        best = { t: lt, p: p, head: false, leg: true };
+      }
+    });
+    return best;
+  }
+
+  function applyDamage(target, w, dist, head, fromId, fromName, weaponId) {
+    let dmg = w.dmg * Math.pow(0.985, Math.max(0, dist - 12));
+    if (head) dmg *= w.headMul;
+    if (dist > 45) dmg *= 0.85;
+    dmg = Math.round(dmg);
+
+    if (target.isMe) {
+      damageLocal(dmg, head, fromName, fromId);
+      return;
+    }
+    if (target.isBot) {
+      damageBot(target, dmg, head, fromId, fromName, weaponId);
+      return;
+    }
+    // удалённый игрок: сообщаем ему
+    if (G.mode === 'online') {
+      Net.send({ t: 'hit', to: target.id, amount: dmg, head: head ? 1 : 0, w: weaponId });
+    }
+  }
+
+  function damageLocal(dmg, head, fromName, fromId) {
+    const p = G.me;
+    if (p.dead) return;
+    p.hp -= dmg;
+    p.lastHitBy = fromId || null;
+    p.lastHitByName = fromName || '?';
+    Snd.hurt();
+    flashDamage();
+    if (p.hp <= 0) {
+      p.hp = 0;
+      dieLocal(fromName || '?', fromId || null, head);
+    }
+  }
+
+  function damageBot(bot, dmg, head, fromId, fromName, weaponId) {
+    if (bot.dead) return;
+    bot.hp -= dmg;
+    bot.lastHit = G.time;
+    if (bot.hp <= 0) {
+      bot.hp = 0;
+      bot.dead = true;
+      bot.deathT = 0;
+      bot.respawnT = RESPAWN_TIME + 1;
+      if (fromId === G.me.id) {
+        G.me.kills++;
+        addScore(G.me.id, G.me.name, 1, 0);
+        showKillBanner(head ? 'ХЕДШОТ' : 'ЛИКВИДАЦИЯ');
+        addKillFeed(G.me.name, bot.name, weaponId, head, true);
+        Snd.killConfirmed();
+      } else {
+        addScore(fromId, fromName, 1, 0);
+        addKillFeed(fromName, bot.name, weaponId, head, false);
+      }
+      if (bot.model) bot.model.userData.parts.body.rotation.x = -Math.PI / 2.2;
+    }
+  }
+
+  function dieLocal(byName, byId, head) {
+    const p = G.me;
+    p.dead = true;
+    p.deathT = 0;
+    p.respawnT = RESPAWN_TIME;
+    addScore(p.id, p.name, 0, 1);
+    p.deaths++;
+    if (byId) addScore(byId, byName, 1, 0);
+    addKillFeed(byName, p.name, p.weapon, head, false);
+    showDeathScreen(byName, head);
+    Snd.death();
+    if (G.mode === 'online') {
+      Net.send({
+        t: 'died', by: byName || '?', byId: byId || null,
+        w: p.weapon, head: head ? 1 : 0
+      });
+    }
+  }
+
+  // ============================================================
+  //  ЭФФЕКТЫ
+  // ============================================================
+  function initEffects() {
+    const scene = G.scene;
+    const fx = {
+      tracers: [], tracerIdx: 0,
+      decals: [], decalIdx: 0,
+      puffs: [], puffIdx: 0,
+      sparks: null, sparkData: [], sparkIdx: 0
+    };
+
+    // --- трассеры ---
+    const trGeo = new THREE.BoxGeometry(0.022, 0.022, 1);
+    trGeo.translate(0, 0, 0.5);
+    for (let i = 0; i < 18; i++) {
+      const m = new THREE.Mesh(trGeo, new THREE.MeshBasicMaterial({
+        color: 0xffe3a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false
+      }));
+      m.visible = false;
+      m.frustumCulled = false;
+      scene.add(m);
+      fx.tracers.push({ mesh: m, life: 0 });
+    }
+
+    // --- дырки от пуль ---
+    const decalMat = new THREE.MeshBasicMaterial({
+      map: Tex.sprite('hole'), transparent: true, depthWrite: false, opacity: 0.95
+    });
+    const dGeo = new THREE.PlaneGeometry(0.34, 0.34);
+    for (let i = 0; i < 48; i++) {
+      const m = new THREE.Mesh(dGeo, decalMat);
+      m.visible = false;
+      m.frustumCulled = false;
+      scene.add(m);
+      fx.decals.push(m);
+    }
+
+    // --- пыль от попаданий ---
+    for (let i = 0; i < 10; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: Tex.sprite('smoke'), color: 0xd8c8a8, transparent: true, opacity: 0, depthWrite: false
+      }));
+      s.visible = false;
+      s.scale.set(0.5, 0.5, 0.5);
+      scene.add(s);
+      fx.puffs.push({ sprite: s, life: 0, max: 0.6, vy: 0 });
+    }
+
+    // --- искры ---
+    const sparkCount = 220;
+    const sg = new THREE.BufferGeometry();
+    const pos = new Float32Array(sparkCount * 3);
+    for (let i = 0; i < sparkCount; i++) {
+      pos[i * 3] = 0; pos[i * 3 + 1] = -999; pos[i * 3 + 2] = 0;
+      fx.sparkData.push({ vx: 0, vy: 0, vz: 0, life: 0 });
+    }
+    sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const sm = new THREE.PointsMaterial({
+      size: 0.10, map: Tex.sprite('spark'), transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, color: 0xffc070, sizeAttenuation: true
+    });
+    fx.sparks = new THREE.Points(sg, sm);
+    fx.sparks.frustumCulled = false;
+    scene.add(fx.sparks);
+
+    G.effects = fx;
+
+    // --- вспышка выстрела в мире ---
+    G.muzzleLight = new THREE.PointLight(0xffc070, 0, 12, 2);
+    scene.add(G.muzzleLight);
+
+    // --- пыль в воздухе ---
+    const dustCount = 260;
+    const dg = new THREE.BufferGeometry();
+    const dpos = new Float32Array(dustCount * 3);
+    G.dustData = [];
+    for (let i = 0; i < dustCount; i++) {
+      const x = (Math.random() - .5) * 58, y = Math.random() * 7 + 0.3, z = (Math.random() - .5) * 58;
+      dpos[i * 3] = x; dpos[i * 3 + 1] = y; dpos[i * 3 + 2] = z;
+      G.dustData.push({ vx: (Math.random() - .5) * .15, vy: Math.random() * .07 + .01, vz: (Math.random() - .5) * .15, ph: Math.random() * 6.28 });
+    }
+    dg.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
+    const dm = new THREE.PointsMaterial({
+      size: 0.075, color: 0xf0dfbc, transparent: true, opacity: 0.45,
+      depthWrite: false, sizeAttenuation: true
+    });
+    const dust = new THREE.Points(dg, dm);
+    dust.frustumCulled = false;
+    scene.add(dust);
+    G.dust = dust;
+  }
+
+  function spawnTracer(from, to) {
+    const fx = G.effects;
+    const t = fx.tracers[fx.tracerIdx++ % fx.tracers.length];
+    t.mesh.position.copy(from);
+    t.mesh.lookAt(to);
+    const len = from.distanceTo(to);
+    t.mesh.scale.set(1, 1, Math.max(0.1, len));
+    t.mesh.material.opacity = 0.85;
+    t.mesh.visible = true;
+    t.life = 0.055;
+  }
+
+  function spawnImpact(hit, dir) {
+    const fx = G.effects;
+    // дырка
+    const d = fx.decals[fx.decalIdx++ % fx.decals.length];
+    d.position.set(hit.x, hit.y, hit.z).addScaledVector(
+      new THREE.Vector3(hit.nx, hit.ny, hit.nz), 0.012);
+    d.lookAt(hit.x + hit.nx, hit.y + hit.ny, hit.z + hit.nz);
+    d.rotation.z = Math.random() * 6.28;
+    d.visible = true;
+    d.scale.setScalar(0.8 + Math.random() * 0.5);
+
+    // пыль
+    const p = fx.puffs[fx.puffIdx++ % fx.puffs.length];
+    p.sprite.position.set(hit.x, hit.y, hit.z).addScaledVector(new THREE.Vector3(hit.nx, hit.ny, hit.nz), 0.1);
+    p.sprite.material.opacity = 0.55;
+    p.sprite.material.color.setHex(hit.col.metal ? 0xbdbdbd : 0xcbb894);
+    p.sprite.scale.setScalar(0.25);
+    p.sprite.visible = true;
+    p.life = 0;
+    p.max = 0.45 + Math.random() * 0.3;
+
+    // искры
+    const n = hit.col.metal ? 9 : 5;
+    const arr = fx.sparks.geometry.attributes.position.array;
+    for (let i = 0; i < n; i++) {
+      const idx = fx.sparkIdx++ % fx.sparkData.length;
+      const sd = fx.sparkData[idx];
+      arr[idx * 3] = hit.x; arr[idx * 3 + 1] = hit.y; arr[idx * 3 + 2] = hit.z;
+      sd.vx = hit.nx * (1.5 + Math.random() * 2) + dir.x * -1.2 + (Math.random() - .5) * 2.2;
+      sd.vy = hit.ny * (1.5 + Math.random() * 2) + Math.random() * 2.4;
+      sd.vz = hit.nz * (1.5 + Math.random() * 2) + dir.z * -1.2 + (Math.random() - .5) * 2.2;
+      sd.life = 0.28 + Math.random() * 0.3;
+    }
+    fx.sparks.geometry.attributes.position.needsUpdate = true;
+  }
+
+  function updateEffects(dt) {
+    const fx = G.effects;
+    if (!fx) return;
+
+    for (let i = 0; i < fx.tracers.length; i++) {
+      const t = fx.tracers[i];
+      if (t.life > 0) {
+        t.life -= dt;
+        t.mesh.material.opacity = Math.max(0, t.life / 0.055) * 0.85;
+        if (t.life <= 0) t.mesh.visible = false;
+      }
+    }
+    for (let i = 0; i < fx.puffs.length; i++) {
+      const p = fx.puffs[i];
+      if (!p.sprite.visible) continue;
+      p.life += dt;
+      const k = p.life / p.max;
+      if (k >= 1) { p.sprite.visible = false; continue; }
+      p.sprite.material.opacity = 0.55 * (1 - k);
+      p.sprite.scale.setScalar(0.25 + k * 1.1);
+      p.sprite.position.y += dt * 0.35;
+    }
+    const arr = fx.sparks.geometry.attributes.position.array;
+    let dirty = false;
+    for (let i = 0; i < fx.sparkData.length; i++) {
+      const sd = fx.sparkData[i];
+      if (sd.life <= 0) continue;
+      sd.life -= dt;
+      sd.vy -= 14 * dt;
+      arr[i * 3] += sd.vx * dt;
+      arr[i * 3 + 1] += sd.vy * dt;
+      arr[i * 3 + 2] += sd.vz * dt;
+      if (sd.life <= 0) arr[i * 3 + 1] = -999;
+      dirty = true;
+    }
+    if (dirty) fx.sparks.geometry.attributes.position.needsUpdate = true;
+
+    if (G.muzzleLight && G.muzzleLight.intensity > 0) {
+      G.muzzleLight.intensity *= Math.pow(0.0015, dt);
+      if (G.muzzleLight.intensity < 0.02) G.muzzleLight.intensity = 0;
+    }
+
+    // пыль в воздухе
+    if (G.dust) {
+      const pos = G.dust.geometry.attributes.position.array;
+      for (let i = 0; i < G.dustData.length; i++) {
+        const d = G.dustData[i];
+        pos[i * 3] += (d.vx + Math.sin(G.time * 0.6 + d.ph) * 0.08) * dt;
+        pos[i * 3 + 1] += d.vy * dt;
+        pos[i * 3 + 2] += (d.vz + Math.cos(G.time * 0.5 + d.ph) * 0.08) * dt;
+        if (pos[i * 3 + 1] > 8) pos[i * 3 + 1] = 0.3;
+      }
+      G.dust.geometry.attributes.position.needsUpdate = true;
+    }
+  }
+
+  // ============================================================
+  //  VIEWMODEL
+  // ============================================================
+  function buildViewmodel() {
+    if (G.weaponMesh) {
+      G.viewCamera.remove(G.weaponMesh);
+      G.weaponMesh.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+    }
+    const w = Models.buildWeapon(G.me.weapon);
+    w.position.set(0.205, -0.175, -0.72);
+    w.rotation.set(0.035, 0.13, 0);
+    w.scale.setScalar(0.9);
+    G.viewCamera.add(w);
+    G.weaponMesh = w;
+    G.vmBase = w.position.clone();
+    G.vmKick = 0;
+    G.vmBob = 0;
+    G.vmReloadT = 0;
+
+    // вспышка
+    const flash = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: Tex.sprite('flash'), blending: THREE.AdditiveBlending,
+      depthWrite: false, transparent: true, opacity: 0
+    }));
+    flash.position.copy(w.userData.muzzle);
+    flash.scale.setScalar(0.34);
+    flash.visible = false;
+    w.add(flash);
+    G.vmFlash = flash;
+  }
+
+  function kickViewmodel(k) {
+    G.vmKick = Math.min(1.4, G.vmKick + 0.55 * k);
+    if (G.vmFlash) {
+      G.vmFlash.visible = true;
+      G.vmFlash.material.opacity = 1;
+      G.vmFlash.material.rotation = Math.random() * 6.28;
+      G.vmFlash.scale.setScalar(0.26 + Math.random() * 0.16);
+      clearTimeout(G.vmFlash._t);
+      G.vmFlash._t = setTimeout(function () { if (G.vmFlash) G.vmFlash.visible = false; }, 65);
+    }
+    if (G.muzzleLight) {
+      const o = G.camera.position.clone();
+      const d = new THREE.Vector3(0, 0, -1).applyQuaternion(G.camera.quaternion);
+      G.muzzleLight.position.copy(o).addScaledVector(d, 1.0);
+      G.muzzleLight.position.y -= 0.15;
+      G.muzzleLight.intensity = 14;
+    }
+  }
+
+  function updateViewmodel(dt) {
+    if (!G.weaponMesh) return;
+    const p = G.me;
+    G.vmKick = Math.max(0, G.vmKick - dt * 7.5);
+
+    const moving = Math.min(1, p.speed2d / 5.35);
+    G.vmBob += dt * (6 + moving * 7);
+    const bobX = Math.sin(G.vmBob) * 0.006 * moving;
+    const bobY = Math.abs(Math.cos(G.vmBob)) * 0.006 * moving;
+
+    // анимация перезарядки
+    let rl = 0, rr = 0, ry = 0;
+    if (p.reloading > 0) {
+      const w = currentWeapon();
+      const t = 1 - p.reloading / w.reload;
+      const s = Math.sin(Math.PI * Math.min(1, t * 1.05));
+      rl = -s * 0.28;
+      rr = -s * 0.9;
+      ry = Math.sin(Math.PI * t) * 0.5;
+    }
+
+    const aimK = aiming() ? 1 : 0;
+
+    // на узком экране (портрет) оружие чуть уменьшаем и прижимаем к краю
+    const aspect = G.camera.aspect || 1.7;
+    const port = Math.min(1, aspect / 1.75);
+    const sc = (0.82 + 0.18 * port) * (1 - aimK * 0.06);
+    G.weaponMesh.scale.setScalar(sc);
+
+    const baseX = G.vmBase.x - aimK * 0.185 - (1 - port) * 0.155;
+    const baseY = G.vmBase.y + aimK * 0.082;
+    const baseZ = G.vmBase.z + aimK * 0.12 + (1 - port) * 0.2;
+
+    G.weaponMesh.position.set(
+      baseX + bobX - G.vmKick * 0.02,
+      baseY + bobY - G.vmKick * 0.014 + rl,
+      baseZ + G.vmKick * 0.055
+    );
+    G.weaponMesh.rotation.set(
+      G.vmKick * 0.16 + rr,
+      -0.02 + ry * 0.2,
+      ry * 0.5
+    );
+  }
+
+  // ============================================================
+  //  МОДЕЛИ ИГРОКОВ
+  // ============================================================
+  function createModel(p) {
+    const m = Models.buildCharacter(p.palette);
+    m.position.copy(p.pos);
+    m.rotation.y = p.yaw;
+    m.userData.lastPos = p.pos.clone();
+    G.scene.add(m);
+    p.model = m;
+  }
+
+  function removeModel(p) {
+    if (p.model) {
+      G.scene.remove(p.model);
+      p.model.traverse(function (o) {
+        if (o.geometry) o.geometry.dispose();
+      });
+      p.model = null;
+    }
+  }
+
+  function updateRemoteModel(p, dt) {
+    if (!p.model) return;
+    if (p.dead) {
+      p.deathT += dt;
+      const k = Math.min(1, p.deathT / 0.45);
+      p.model.userData.parts.body.rotation.x = -Math.PI / 2.1 * k;
+      p.model.position.y = p.pos.y + Math.max(0, 0.25 * (1 - k));
+      if (p.deathT > 4.5) p.model.visible = false;
+      return;
+    }
+    p.model.position.copy(p.pos);
+    p.model.rotation.y = p.yaw;
+
+    // анимация ног
+    const moved = p.pos.distanceTo(p.lastPos);
+    p.lastPos.copy(p.pos);
+    const spd = moved / Math.max(dt, 0.001);
+    p.walkPhase += Math.min(spd, 6) * dt * 2.2;
+    const parts = p.model.userData.parts;
+    const swing = Math.sin(p.walkPhase) * Math.min(0.55, spd * 0.12);
+    parts.legL.rotation.x = swing;
+    parts.legR.rotation.x = -swing;
+    parts.body.position.y = Math.abs(Math.sin(p.walkPhase)) * Math.min(0.045, spd * 0.01);
+  }
+
+  // ============================================================
+  //  БОТЫ
+  // ============================================================
+  function createBot(i) {
+    const id = 'bot' + i;
+    const p = makePlayer(id, BOT_NAMES[i % BOT_NAMES.length], false);
+    p.isBot = true;
+    p.palette = 1 + i;
+    p.skill = 0.55 + Math.random() * 0.35;
+    G.players.set(id, p);
+    createModel(p);
+    addScore(id, p.name, 0, 0);
+    respawn(p);
+    return p;
+  }
+
+  function updateBots(dt) {
+    G.players.forEach(function (b) {
+      if (!b.isBot) return;
+
+      if (b.dead) {
+        b.respawnT -= dt;
+        if (b.respawnT <= 0) { respawn(b); }
+        return;
+      }
+
+      // цель: ближайший видимый противник (проверка линии видимости 5 раз/с)
+      b.losT = (b.losT || 0) - dt;
+      if (b.losT <= 0) {
+        b.losT = 0.2;
+        let best = null, bd = 1e9;
+        G.players.forEach(function (o) {
+          if (o === b || o.dead) return;
+          const d = o.pos.distanceTo(b.pos);
+          if (d < bd && d < 42 && hasLOS(b, o)) { bd = d; best = o; }
+        });
+        b.aimAt = best;
+      }
+      let target = b.aimAt;
+      if (target && (target.dead || target.pos.distanceTo(b.pos) > 48)) target = null;
+      const bestD = target ? target.pos.distanceTo(b.pos) : 1e9;
+
+      if (target) {
+        const dx = target.pos.x - b.pos.x;
+        const dz = target.pos.z - b.pos.z;
+        const wantYaw = Math.atan2(-dx, -dz);
+        let dy0 = wantYaw - b.yaw;
+        while (dy0 > Math.PI) dy0 -= Math.PI * 2;
+        while (dy0 < -Math.PI) dy0 += Math.PI * 2;
+        const turn = (2.4 + b.skill * 2.6) * dt;
+        b.yaw += Math.max(-turn, Math.min(turn, dy0));
+
+        const eyeT = target.pos.y + 1.45;
+        const dist = Math.max(0.1, bestD);
+        const wantPitch = Math.atan2(eyeT - (b.pos.y + 1.55), dist);
+        b.pitch += (wantPitch - b.pitch) * Math.min(1, 8 * dt);
+
+        // стрельба
+        b.fireT -= dt;
+        const aligned = Math.abs(dy0) < 0.12;
+        if (aligned && b.fireT <= 0 && Math.abs(wantPitch - b.pitch) < 0.08) {
+          botShoot(b, target, dist);
+          b.fireT = 0.42 + Math.random() * 0.5;
+        }
+
+        // стрейф
+        b.strafeT -= dt;
+        if (b.strafeT <= 0) { b.strafeT = 0.8 + Math.random() * 1.4; b.strafe = Math.random() < .5 ? -1 : 1; }
+        const rx = Math.cos(b.yaw), rz = -Math.sin(b.yaw);
+        const fw = bestD > 14 ? 1 : (bestD < 6 ? -0.6 : 0);
+        const vx = (rx * b.strafe * 0.7 + (-Math.sin(b.yaw)) * fw) * 3.1;
+        const vz = (rz * b.strafe * 0.7 + (-Math.cos(b.yaw)) * fw) * 3.1;
+        b.vel.x += (vx - b.vel.x) * Math.min(1, 8 * dt);
+        b.vel.z += (vz - b.vel.z) * Math.min(1, 8 * dt);
+      } else {
+        // патруль
+        if (!b.waypoint || b.pos.distanceTo(b.waypoint) < 1.4) {
+          const s = World.spawns[Math.floor(Math.random() * World.spawns.length)];
+          b.waypoint = new THREE.Vector3(s.x + (Math.random() - .5) * 6, 0, s.z + (Math.random() - .5) * 6);
+        }
+        const dx = b.waypoint.x - b.pos.x, dz = b.waypoint.z - b.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.4) {
+          const wantYaw = Math.atan2(-dx, -dz);
+          let dy0 = wantYaw - b.yaw;
+          while (dy0 > Math.PI) dy0 -= Math.PI * 2;
+          while (dy0 < -Math.PI) dy0 += Math.PI * 2;
+          b.yaw += Math.max(-2 * dt, Math.min(2 * dt, dy0));
+          b.vel.x += ((dx / d) * 2.6 - b.vel.x) * Math.min(1, 5 * dt);
+          b.vel.z += ((dz / d) * 2.6 - b.vel.z) * Math.min(1, 5 * dt);
+        }
+        b.pitch += (0 - b.pitch) * Math.min(1, 3 * dt);
+      }
+
+      b.vel.y -= GRAVITY * dt;
+      physics(b, dt);
+      b.speed2d = Math.hypot(b.vel.x, b.vel.z);
+    });
+  }
+
+  function hasLOS(a, b) {
+    const ox = a.pos.x, oy = a.pos.y + 1.5, oz = a.pos.z;
+    const dx = b.pos.x - ox, dy = (b.pos.y + 1.2) - oy, dz = b.pos.z - oz;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 0.2) return true;
+    const hit = World.raycast(ox, oy, oz, dx / d, dy / d, dz / d, d - 0.7);
+    return !hit;
+  }
+
+  function botShoot(b, target, dist) {
+    const eye = new THREE.Vector3(b.pos.x, b.pos.y + 1.55, b.pos.z);
+    const aimY = target.pos.y + (Math.random() < 0.12 ? 1.55 : 1.15);
+    const dir = new THREE.Vector3(target.pos.x - eye.x, aimY - eye.y, target.pos.z - eye.z).normalize();
+    const err = (1 - b.skill) * 0.07;
+    dir.x += (Math.random() - .5) * err * 2;
+    dir.y += (Math.random() - .5) * err * 1.4;
+    dir.z += (Math.random() - .5) * err * 2;
+    dir.normalize();
+
+    const wh = World.raycast(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, 60);
+    const ph = raycastPlayers(eye, dir, wh ? wh.t : 60, b.id);
+    const endT = (ph && (!wh || ph.t < wh.t)) ? ph.t : (wh ? wh.t : 60);
+    const end = eye.clone().addScaledVector(dir, endT);
+
+    spawnTracer(eye, end);
+    // звук выстрела бота
+    const distToMe = b.pos.distanceTo(G.me ? G.me.pos : end);
+    Snd.shot('rifle', distToMe, panOf(b.pos), false);
+
+    if (ph) {
+      const w = { dmg: 11 + b.skill * 7, headMul: 2.2 };
+      let dmg = w.dmg;
+      if (ph.head) dmg *= w.headMul;
+      dmg = Math.round(dmg);
+      if (ph.p.isMe) {
+        damageLocal(dmg, ph.head, b.name);
+      } else {
+        // бот против бота
+        const t = ph.p;
+        if (t.isBot && !t.dead) {
+          t.hp -= dmg;
+          if (t.hp <= 0) {
+            t.hp = 0; t.dead = true; t.deathT = 0; t.respawnT = RESPAWN_TIME + 1;
+            if (t.model) t.model.userData.parts.body.rotation.x = -Math.PI / 2.2;
+            addScore(b.id, b.name, 1, 0);
+            addScore(t.id, t.name, 0, 1);
+            addKillFeed(b.name, t.name, 'ak', ph.head, false);
+          }
+        }
+      }
+    } else if (wh) {
+      spawnImpact(wh, dir);
+    }
+  }
+
+  function panOf(pos) {
+    if (!G.camera) return 0;
+    const d = new THREE.Vector3().subVectors(pos, G.camera.position).normalize();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(G.camera.quaternion);
+    return Math.max(-1, Math.min(1, d.dot(right)));
+  }
+
+  // ============================================================
+  //  СЕТЬ
+  // ============================================================
+  function ensureRemotePlayer(id, name) {
+    let p = G.players.get(id);
+    if (p) {
+      if (name && p.name !== name) p.name = name;
+      return p;
+    }
+    p = makePlayer(id, name || id, false);
+    p.palette = hashPalette(id);
+    p.pos.set(0, 0, 0);
+    G.players.set(id, p);
+    createModel(p);
+    p.model.visible = false;
+    addScore(id, p.name, 0, 0);
+    return p;
+  }
+
+  function hashPalette(id) {
+    let h = 0;
+    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997;
+    return h % 4;
+  }
+
+  function removeRemotePlayer(id) {
+    const p = G.players.get(id);
+    if (!p) return;
+    removeModel(p);
+    G.players.delete(id);
+  }
+
+  function handleNetMessage(msg) {
+    if (msg.t === 'match') {
+      if (G.state !== 'play') startMatch(true);
+      return;
+    }
+    if (msg.t === 'state') {
+      const p = ensureRemotePlayer(msg.f, msg.n);
+      p.target.x = msg.x; p.target.y = msg.y; p.target.z = msg.z;
+      p.target.yaw = msg.yaw; p.target.pitch = msg.pitch || 0;
+      p.target.crouch = !!msg.c;
+      p.dead = !!msg.d;
+      p.lastSeen = G.time;
+      if (!p._init) {
+        p._init = true;
+        p.pos.set(msg.x, msg.y, msg.z);
+        p.yaw = msg.yaw;
+        p.lastPos.copy(p.pos);
+        if (p.model) p.model.position.copy(p.pos);
+      }
+      if (p.model && !p.model.visible && !p.dead) p.model.visible = true;
+      return;
+    }
+    if (msg.t === 'shot') {
+      const p = G.players.get(msg.f);
+      if (!p || !msg.o || !msg.d) return;
+      const o = new THREE.Vector3(msg.o[0], msg.o[1], msg.o[2]);
+      const d = new THREE.Vector3(msg.d[0], msg.d[1], msg.d[2]).normalize();
+      const wh = World.raycast(o.x, o.y, o.z, d.x, d.y, d.z, 130);
+      const end = wh ? new THREE.Vector3(wh.x, wh.y, wh.z) : o.clone().addScaledVector(d, 130);
+      spawnTracer(o, end);
+      Snd.shot(msg.w === 'pistol' ? 'pistol' : 'rifle', p.pos.distanceTo(G.me.pos), panOf(p.pos), false);
+      if (wh) spawnImpact(wh, d);
+      return;
+    }
+    if (msg.t === 'hit') {
+      if (msg.to !== Net.id) return;
+      damageLocal(msg.amount || 10, !!msg.head, msg.n || '?', msg.f);
+      return;
+    }
+    if (msg.t === 'died') {
+      const victim = G.players.get(msg.f);
+      if (victim) {
+        victim.dead = true;
+        victim.deathT = 0;
+        victim.respawnT = RESPAWN_TIME;
+        if (victim.model) victim.model.userData.parts.body.rotation.x = -Math.PI / 2.2;
+      }
+      if (msg.byId && msg.byId !== 'undefined') addScore(msg.byId, msg.by || '?', 1, 0);
+      addScore(msg.f, msg.n || '?', 0, 1);
+      addKillFeed(msg.by || '?', msg.n || '?', msg.w || 'ak', !!msg.head, msg.byId === Net.id);
+      if (msg.byId === Net.id) {
+        showKillBanner(msg.head ? 'ХЕДШОТ' : 'ЛИКВИДАЦИЯ');
+        Snd.killConfirmed();
+        checkWin();
+      }
+      return;
+    }
+    if (msg.t === 'spawn') {
+      const p = ensureRemotePlayer(msg.f, msg.n);
+      p.dead = false;
+      p.target.x = msg.x; p.target.y = msg.y; p.target.z = msg.z;
+      if (p.model) { p.model.visible = true; p.model.userData.parts.body.rotation.x = 0; }
+      return;
+    }
+    if (msg.t === 'chat') {
+      addChat(msg.n || '?', msg.m || '');
+      return;
+    }
+  }
+
+  function onPeers(list) {
+    if (G.state === 'lobby') {
+      renderLobbyPlayers(list);
+      if (list.length >= 2) maybeAutoStart();
+    }
+    // добавляем/убираем удалённых игроков
+    const ids = new Set();
+    list.forEach(function (p) { if (!p.me) ids.add(p.id); });
+    G.players.forEach(function (p, id) {
+      if (!p.isBot && !p.isMe && !ids.has(id)) removeRemotePlayer(id);
+    });
+  }
+
+  function sendState() {
+    if (G.mode !== 'online' || !Net.connected || !G.me) return;
+    Net.send({
+      t: 'state',
+      x: +G.me.pos.x.toFixed(2), y: +G.me.pos.y.toFixed(2), z: +G.me.pos.z.toFixed(2),
+      yaw: +G.me.yaw.toFixed(3), pitch: +G.me.pitch.toFixed(3),
+      c: G.me.crouch ? 1 : 0, d: G.me.dead ? 1 : 0
+    });
+  }
+
+  // ============================================================
+  //  UI
+  // ============================================================
+  function updateAmmoHud() {
+    const p = G.me;
+    if (!p) return;
+    const st = p.weapons[p.weapon];
+    el.ammoVal.textContent = st.ammo;
+    el.ammoRes.textContent = '/ ' + st.reserve;
+    el.ammoVal.classList.toggle('low', st.ammo <= Math.ceil(WEAPONS[p.weapon].mag * 0.25));
+    el.weaponName.textContent = WEAPONS[p.weapon].name;
+  }
+
+  function updateHud(dt) {
+    const p = G.me;
+    if (!p) return;
+
+    // здоровье
+    el.hpText.textContent = Math.max(0, Math.round(p.hp));
+    drawHealthBar(p.hp);
+
+    // прицел
+    const w = currentWeapon();
+    let spread = aiming() ? w.spreadAim : w.spreadHip;
+    spread += (p.speed2d / 5.35) * w.moveSpread;
+    if (!p.onGround) spread += 2.6;
+    const px = 4 + spread * 3.2;
+    el.crosshair.style.setProperty('--spread', px.toFixed(1) + 'px');
+
+    // таймер
+    if (G.matchActive) {
+      const t = Math.max(0, G.matchTime);
+      const m = Math.floor(t / 60), s = Math.floor(t % 60);
+      el.timerVal.textContent = m + ':' + (s < 10 ? '0' : '') + s;
+    }
+
+    // сеть
+    if (G.mode === 'online') {
+      if (Net.connected) {
+        el.netVal.textContent = 'СЕТЬ ' + Math.round(Net.rtt) + ' мс';
+        el.netVal.className = 'net-ok';
+      } else {
+        el.netVal.textContent = 'НЕТ СВЯЗИ';
+        el.netVal.className = 'net-bad';
+      }
+    } else {
+      el.netVal.textContent = 'ТРЕНИРОВКА';
+      el.netVal.className = 'net-wait';
+    }
+  }
+
+  function drawHealthBar(hp) {
+    const c = el.healthCanvas;
+    const x = c.getContext('2d');
+    const W = c.width, H = c.height;
+    x.clearRect(0, 0, W, H);
+    const w = 200, h = 16, ox = 20, oy = 18;
+
+    // подложка
+    x.fillStyle = 'rgba(8,10,12,.62)';
+    x.beginPath();
+    x.moveTo(ox - 6, oy);
+    x.lineTo(ox + w + 6, oy);
+    x.lineTo(ox + w, oy + h);
+    x.lineTo(ox - 12, oy + h);
+    x.closePath(); x.fill();
+
+    // заполнение
+    const k = Math.max(0, Math.min(1, hp / 100));
+    const col = hp > 60 ? '#7fe0a0' : hp > 30 ? '#ffcc55' : '#ff5a45';
+    x.fillStyle = col;
+    x.globalAlpha = 0.95;
+    x.fillRect(ox, oy + 3, (w - 4) * k, h - 6);
+    x.globalAlpha = 1;
+
+    // насечки
+    x.strokeStyle = 'rgba(0,0,0,.45)';
+    x.lineWidth = 1;
+    for (let i = 1; i < 10; i++) {
+      x.beginPath();
+      x.moveTo(ox + (w / 10) * i, oy + 2);
+      x.lineTo(ox + (w / 10) * i, oy + h - 2);
+      x.stroke();
+    }
+    // рамка
+    x.strokeStyle = 'rgba(255,255,255,.25)';
+    x.lineWidth = 1.2;
+    x.strokeRect(ox, oy + 3, w - 4, h - 6);
+  }
+
+  function drawRadar() {
+    const c = el.radarCanvas;
+    const x = c.getContext('2d');
+    const S = c.width, half = S / 2;
+    const scale = S / 66;
+    x.clearRect(0, 0, S, S);
+
+    x.save();
+    x.beginPath();
+    x.arc(half, half, half - 2, 0, 6.283);
+    x.clip();
+
+    x.fillStyle = 'rgba(18,22,26,.55)';
+    x.fillRect(0, 0, S, S);
+
+    // стены
+    x.fillStyle = 'rgba(230,220,190,.18)';
+    for (let i = 0; i < World.colliders.length; i++) {
+      const cd = World.colliders[i];
+      if (cd.y1 - cd.y0 < 1.2) continue;
+      const w = (cd.x1 - cd.x0) * scale, h = (cd.z1 - cd.z0) * scale;
+      if (w * h < 40) continue;
+      x.fillRect(half + cd.x0 * scale, half + cd.z0 * scale, w, h);
+    }
+
+    if (G.me) {
+      // игроки
+      G.players.forEach(function (p) {
+        if (p.isMe || p.dead) return;
+        const dx = (p.pos.x - G.me.pos.x) * scale;
+        const dz = (p.pos.z - G.me.pos.z) * scale;
+        x.fillStyle = '#ff5a45';
+        x.beginPath();
+        x.arc(half + dx, half + dz, 3.2, 0, 6.283);
+        x.fill();
+      });
+
+      // свой маркер
+      x.save();
+      x.translate(half, half);
+      x.rotate(-G.me.yaw);
+      x.fillStyle = '#7fe0a0';
+      x.beginPath();
+      x.moveTo(0, -5.5); x.lineTo(4, 4.5); x.lineTo(0, 2.5); x.lineTo(-4, 4.5);
+      x.closePath(); x.fill();
+      x.restore();
+    }
+    x.restore();
+
+    // кольцо
+    x.strokeStyle = 'rgba(255,255,255,.12)';
+    x.lineWidth = 1;
+    x.beginPath(); x.arc(half, half, half - 3, 0, 6.283); x.stroke();
+    x.strokeStyle = 'rgba(255,255,255,.06)';
+    x.beginPath(); x.arc(half, half, half * 0.55, 0, 6.283); x.stroke();
+  }
+
+  function addKillFeed(killer, victim, weapon, head, isMe) {
+    const d = document.createElement('div');
+    d.className = 'kf';
+    const wn = weapon === 'pistol' ? 'ПМ' : 'АК';
+    d.innerHTML = '<span class="' + (isMe ? 'kf-me' : '') + '">' + esc(killer) + '</span>' +
+      '<span class="kf-w">' + wn + '</span>' +
+      (head ? '<span class="kf-hs">HS</span>' : '') +
+      '<span class="kf-v">' + esc(victim) + '</span>';
+    el.killfeed.appendChild(d);
+    setTimeout(function () {
+      d.style.transition = 'opacity .4s';
+      d.style.opacity = '0';
+      setTimeout(function () { d.remove(); }, 420);
+    }, 4200);
+    while (el.killfeed.children.length > 5) el.killfeed.firstChild.remove();
+  }
+
+  function addChat(from, text) {
+    const d = document.createElement('div');
+    d.className = 'chat-line';
+    d.innerHTML = '<b>' + esc(from) + ':</b> ' + esc(text);
+    el.chatLog.appendChild(d);
+    setTimeout(function () { d.remove(); }, 8000);
+    while (el.chatLog.children.length > 4) el.chatLog.firstChild.remove();
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  function showKillBanner(text) {
+    const b = $('killBanner');
+    b.textContent = text;
+    b.classList.remove('hidden');
+    clearTimeout(b._t);
+    b._t = setTimeout(function () { b.classList.add('hidden'); }, 1100);
+  }
+
+  function flashDamage() {
+    const f = $('damageFlash');
+    f.style.opacity = '0.85';
+    clearTimeout(f._t);
+    f._t = setTimeout(function () { f.style.opacity = '0'; }, 90);
+  }
+
+  function showDeathScreen(byName, head) {
+    $('deathTitle').textContent = head ? 'ХЕДШОТ' : 'ЛИКВИДИРОВАН';
+    $('deathBy').textContent = 'ВАС УСТРАНИЛ: ' + byName.toUpperCase();
+    $('deathScreen').classList.remove('hidden');
+  }
+  function hideDeathScreen() { $('deathScreen').classList.add('hidden'); }
+
+  function addScore(id, name, k, d) {
+    const s = G.scores.get(id) || { name: name, kills: 0, deaths: 0 };
+    s.name = name || s.name;
+    s.kills += k; s.deaths += d;
+    G.scores.set(id, s);
+    if (G.me && id === G.me.id) {
+      el.scoreVal.textContent = s.kills;
+      if (s.kills >= KILL_LIMIT) checkWin();
+    }
+  }
+
+  function checkWin() {
+    if (!G.matchActive) return;
+    const me = G.scores.get(G.me.id);
+    if (me && me.kills >= KILL_LIMIT) {
+      G.matchActive = false;
+      showKillBanner('ПОБЕДА · ' + KILL_LIMIT + ' ФРАГОВ');
+      setTimeout(endMatch, 2600);
+    }
+  }
+
+  function renderLobbyPlayers(list) {
+    const ul = $('playerList');
+    ul.innerHTML = '';
+    list.forEach(function (p) {
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="pl-dot"></span><span>' + esc(p.name) + '</span>' +
+        (p.host ? '<span class="pl-host">ХОСТ</span>' : '') +
+        (p.me ? '<span class="pl-you">ВЫ</span>' : '');
+      ul.appendChild(li);
+    });
+  }
+
+  // ============================================================
+  //  МАТЧ
+  // ============================================================
+  function startMatch(fromNet) {
+    G.state = 'play';
+    G.paused = false;
+    G.matchActive = true;
+    G.matchTime = MATCH_TIME;
+    G.scores.clear();
+    G.me.kills = 0;
+    G.me.deaths = 0;
+    G.players.forEach(function (p) { p.kills = 0; p.deaths = 0; });
+    if (G.mode === 'practice') clearBots();
+    hideScreens();
+    $('hud').classList.remove('hidden');
+    $('controls').classList.remove('hidden');
+    el.scoreVal.textContent = '0';
+    Snd.resume();
+    Snd.ambient(true);
+
+    if (G.mode === 'practice') {
+      // 3 бота
+      for (let i = 0; i < 3; i++) createBot(i);
+      respawn(G.me);
+    } else {
+      if (!fromNet) Net.send({ t: 'match' });
+      respawn(G.me);
+    }
+    if (document.documentElement.requestFullscreen && isMobile()) {
+      // не форсим fullscreen — многие браузеры блокируют
+    }
+    buildViewmodel();
+    updateAmmoHud();
+  }
+
+  function endMatch() {
+    G.matchActive = false;
+    G.state = 'menu';
+    G.quickMatch = false;
+    G.searchDone = false;
+    cancelAutoStart();
+    clearTimeout(G._searchTimer);
+    $('hud').classList.add('hidden');
+    $('controls').classList.add('hidden');
+    showScreen('menu');
+    Snd.ambient(false);
+    clearBots();
+  }
+
+  function clearBots() {
+    G.players.forEach(function (p, id) {
+      if (p.isBot) { removeModel(p); G.players.delete(id); }
+    });
+  }
+
+  function hideScreens() {
+    ['menu', 'lobby', 'pause'].forEach(function (id) {
+      $(id).classList.add('hidden');
+    });
+  }
+  function showScreen(id) {
+    hideScreens();
+    $(id).classList.remove('hidden');
+  }
+
+  // ============================================================
+  //  ОСНОВНОЙ ЦИКЛ
+  // ============================================================
+  function update(dt) {
+    G.time += dt;
+
+    if (G.state === 'play' && !G.paused) {
+      updateKeyboard();
+      updateLocalPlayer(dt);
+      updateWeapon(dt);
+      updateBots(dt);
+
+      // интерполяция удалённых
+      G.players.forEach(function (p) {
+        if (p.isMe || p.isBot) return;
+        if (!p.model) return;
+        const k = 1 - Math.exp(-13 * dt);
+        p.pos.x += (p.target.x - p.pos.x) * k;
+        p.pos.y += (p.target.y - p.pos.y) * k;
+        p.pos.z += (p.target.z - p.pos.z) * k;
+        let dy = p.target.yaw - p.yaw;
+        while (dy > Math.PI) dy -= Math.PI * 2;
+        while (dy < -Math.PI) dy += Math.PI * 2;
+        p.yaw += dy * k;
+        p.pitch += (p.target.pitch - p.pitch) * k;
+        p.crouchAmt += ((p.target.crouch ? 1 : 0) - p.crouchAmt) * Math.min(1, 10 * dt);
+        updateRemoteModel(p, dt);
+      });
+
+      // респавн
+      if (G.me.dead) {
+        G.me.respawnT -= dt;
+        $('respawnIn').textContent = 'Возрождение через ' + Math.max(0, Math.ceil(G.me.respawnT));
+        if (G.me.respawnT <= 0) respawn(G.me);
+      }
+
+      // таймер матча
+      if (G.matchActive) {
+        G.matchTime -= dt;
+        if (G.matchTime <= 0) {
+          G.matchActive = false;
+          showKillBanner('МАТЧ ОКОНЧЕН');
+          setTimeout(endMatch, 2600);
+        }
+      }
+
+      // сеть
+      if (G.mode === 'online' && G.time - G.lastNetSend > 0.066) {
+        G.lastNetSend = G.time;
+        sendState();
+      }
+
+      // HUD
+      if (G.time - G.lastHud > 0.08) {
+        G.lastHud = G.time;
+        updateHud(dt);
+      }
+      if (G.time - G.lastRadar > 0.12) {
+        G.lastRadar = G.time;
+        drawRadar();
+      }
+    }
+  }
+
+  function render() {
+    const r = G.renderer;
+    r.clear();
+    r.render(G.scene, G.camera);
+    r.clearDepth();
+    if (G.weaponMesh && G.state === 'play' && !G.me.dead) {
+      r.render(G.viewScene, G.viewCamera);
+    }
+  }
+
+  function loop(ts) {
+    requestAnimationFrame(loop);
+    if (!G.lastFrame) G.lastFrame = ts;
+    let dt = (ts - G.lastFrame) / 1000;
+    G.lastFrame = ts;
+    if (dt > 0.06) dt = 0.06;
+
+    if (G.state === 'play') update(dt);
+    if (G.fpsAcc === undefined) { G.fpsAcc = 0; G.fpsN = 0; }
+    G.fpsAcc += dt; G.fpsN++;
+    if (G.fpsAcc > 0.5) {
+      const fps = Math.round(G.fpsN / G.fpsAcc);
+      if (el.fpsVal) el.fpsVal.textContent = fps;
+      G.fpsAcc = 0; G.fpsN = 0;
+    }
+    if (G.state === 'play') updateEffects(dt);
+    render();
+  }
+
+  // ============================================================
+  //  ВВОД
+  // ============================================================
+  function setupInput() {
+    const canvas = $('c');
+
+    // ---------- клавиатура / мышь (десктоп) ----------
+    const keys = {};
+    window.addEventListener('keydown', function (e) {
+      keys[e.code] = true;
+      if (G.state !== 'play') return;
+      if (e.code === 'KeyR') input.reload = true;
+      if (e.code === 'KeyQ') input.switchW = true;
+      if (e.code === 'Space') { input.jump = true; e.preventDefault(); }
+      if (e.code === 'ControlLeft' || e.code === 'KeyC') input.crouch = true;
+      if (e.code === 'Tab') e.preventDefault();
+    });
+    window.addEventListener('keyup', function (e) {
+      keys[e.code] = false;
+      if (e.code === 'ControlLeft' || e.code === 'KeyC') input.crouch = false;
+    });
+
+    window.addEventListener('blur', function () {
+      for (const k in keys) delete keys[k];
+      input.mz = 0; input.mx = 0; input.fire = false;
+    });
+
+    canvas.addEventListener('click', function () {
+      if (G.state === 'play' && !isMobile() && document.pointerLockElement !== canvas) {
+        canvas.requestPointerLock();
+      }
+    });
+
+    document.addEventListener('mousemove', function (e) {
+      if (G.state !== 'play') return;
+      if (document.pointerLockElement === canvas) {
+        input.lookX += e.movementX;
+        input.lookY += e.movementY;
+      }
+    });
+
+    canvas.addEventListener('mousedown', function (e) {
+      if (G.state !== 'play') return;
+      if (e.button === 0) {
+        input.fire = true;
+        if (!document.pointerLockElement && !isMobile()) canvas.requestPointerLock();
+      } else if (e.button === 2) {
+        input.aimToggle = !input.aimToggle;
+      }
+    });
+    window.addEventListener('mouseup', function (e) {
+      if (e.button === 0) input.fire = false;
+    });
+    canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+    // ---------- тач ----------
+    const stickZone = $('stickZone');
+    const stickBase = $('stickBase');
+    const stickKnob = $('stickKnob');
+    const lookZone = $('lookZone');
+    let stickId = null, lookId = null, stickOrigin = { x: 0, y: 0 };
+
+    stickZone.addEventListener('pointerdown', function (e) {
+      if (G.state !== 'play') return;
+      e.preventDefault();
+      stickId = e.pointerId;
+      const r = stickZone.getBoundingClientRect();
+      stickOrigin.x = e.clientX - r.left;
+      stickOrigin.y = e.clientY - r.top;
+      stickBase.style.left = (stickOrigin.x - 59) + 'px';
+      stickBase.style.bottom = (r.height - stickOrigin.y - 59) + 'px';
+      stickBase.style.top = 'auto';
+      stickBase.classList.add('active');
+      stickZone.setPointerCapture(e.pointerId);
+      input.touchMove = true;
+    });
+
+    stickZone.addEventListener('pointermove', function (e) {
+      if (e.pointerId !== stickId) return;
+      const r = stickZone.getBoundingClientRect();
+      let dx = (e.clientX - r.left) - stickOrigin.x;
+      let dy = (e.clientY - r.top) - stickOrigin.y;
+      const len = Math.hypot(dx, dy);
+      const max = 46;
+      if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+      stickKnob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+      input.mx = dx / max;
+      input.mz = dy / max;
+    });
+
+    const endStick = function (e) {
+      if (e.pointerId !== stickId) return;
+      stickId = null;
+      input.mx = 0; input.mz = 0;
+      stickKnob.style.transform = '';
+      stickBase.classList.remove('active');
+      stickBase.style.left = ''; stickBase.style.bottom = ''; stickBase.style.top = '';
+    };
+    stickZone.addEventListener('pointerup', endStick);
+    stickZone.addEventListener('pointercancel', endStick);
+
+    // обзор + тап-выстрел
+    let lookLast = { x: 0, y: 0 };
+    let tapT = 0, tapMoved = 0, tapX = 0, tapY = 0;
+    lookZone.addEventListener('pointerdown', function (e) {
+      if (G.state !== 'play') return;
+      e.preventDefault();
+      lookId = e.pointerId;
+      lookLast.x = e.clientX; lookLast.y = e.clientY;
+      tapX = e.clientX; tapY = e.clientY;
+      tapT = performance.now();
+      tapMoved = 0;
+      try { lookZone.setPointerCapture(e.pointerId); } catch (err) { }
+    });
+    lookZone.addEventListener('pointermove', function (e) {
+      if (e.pointerId !== lookId) return;
+      const dx = e.clientX - lookLast.x;
+      const dy = e.clientY - lookLast.y;
+      lookLast.x = e.clientX; lookLast.y = e.clientY;
+      input.lookX += dx;
+      input.lookY += dy;
+      tapMoved += Math.abs(dx) + Math.abs(dy);
+    });
+    const endLook = function (e) {
+      if (e.pointerId !== lookId) return;
+      lookId = null;
+      const dt = performance.now() - tapT;
+      if (dt < 200 && tapMoved < 16) tapFire();
+    };
+    lookZone.addEventListener('pointerup', endLook);
+    lookZone.addEventListener('pointercancel', endLook);
+
+    // кнопки
+    function bindHold(id, on, off) {
+      const b = $(id);
+      b.addEventListener('pointerdown', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        b.classList.add('held');
+        on();
+      });
+      const up = function (e) {
+        b.classList.remove('held');
+        if (off) off();
+      };
+      b.addEventListener('pointerup', up);
+      b.addEventListener('pointercancel', up);
+      b.addEventListener('pointerleave', up);
+    }
+
+    bindHold('btnFire', function () { input.fire = true; }, function () { input.fire = false; });
+    bindHold('btnAim', function () { input.aimToggle = !input.aimToggle; });
+    bindHold('btnReload', function () { input.reload = true; });
+    bindHold('btnJump', function () { input.jump = true; });
+    bindHold('btnCrouch', function () { input.crouch = !input.crouch; });
+    bindHold('btnSwitch', function () { input.switchW = true; });
+
+    // обновление клавиш в update
+    G.keys = keys;
+  }
+
+  function isMobile() {
+    return ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+  }
+
+  function updateKeyboard() {
+    const k = G.keys || {};
+    let mx = 0, mz = 0;
+    if (k['KeyW'] || k['ArrowUp']) mz -= 1;
+    if (k['KeyS'] || k['ArrowDown']) mz += 1;
+    if (k['KeyA'] || k['ArrowLeft']) mx -= 1;
+    if (k['KeyD'] || k['ArrowRight']) mx += 1;
+    if (!input.touchMove) {
+      input.mx = mx;
+      input.mz = mz;
+    }
+    input.shiftAim = !!(k['ShiftLeft'] || k['ShiftRight']);
+  }
+
+  // ============================================================
+  //  МЕНЮ
+  // ============================================================
+  const STORE_KEY = 'dustyard.settings.v1';
+
+  function loadSettings() {
+    try {
+      const s = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+      if (s.name) $('nameInput').value = s.name;
+      if (s.sens) { G.sens = s.sens; $('sensInput').value = s.sens; }
+      if (s.quality !== undefined) { G.quality = s.quality; $('qualInput').value = s.quality; }
+    } catch (e) { }
+  }
+  function saveSettings() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        name: $('nameInput').value, sens: G.sens, quality: G.quality
+      }));
+    } catch (e) { }
+  }
+
+  const QUALITY = [
+    { name: 'Низкая',  shadows: false, shadowSize: 512,  fogFar: 80,  dust: false },
+    { name: 'Средняя', shadows: true,  shadowSize: 1024, fogFar: 130, dust: true },
+    { name: 'Высокая', shadows: true,  shadowSize: 2048, fogFar: 165, dust: true }
+  ];
+
+  function applyQuality(q) {
+    q = Math.max(0, Math.min(2, q | 0));
+    G.quality = q;
+    const cfg = QUALITY[q];
+    const dpr = window.devicePixelRatio || 1;
+    const pr = q === 0 ? 0.65
+      : q === 1 ? Math.min(dpr, 1.25)
+        : Math.min(Math.max(dpr, 1.5), 2);
+
+    G.renderer.setPixelRatio(pr);
+    G.renderer.setSize(window.innerWidth, window.innerHeight, false);
+
+    G.renderer.shadowMap.enabled = cfg.shadows;
+    G.sun.castShadow = cfg.shadows;
+    G.sun.shadow.mapSize.set(cfg.shadowSize, cfg.shadowSize);
+    if (G.sun.shadow.map) {
+      G.sun.shadow.map.dispose();
+      G.sun.shadow.map = null;
+    }
+    if (G.scene.fog) G.scene.fog.far = cfg.fogFar;
+    if (G.dust) G.dust.visible = cfg.dust;
+
+    G.scene.traverse(function (o) {
+      if (o.isMesh && o.material) o.material.needsUpdate = true;
+    });
+    $('qualVal').textContent = cfg.name;
+    if (G.viewScene) {
+      G.viewScene.traverse(function (o) {
+        if (o.isMesh && o.material) o.material.needsUpdate = true;
+      });
+    }
+  }
+
+  function randomRoom() {
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let s = '';
+    for (let i = 0; i < 5; i++) s += A[Math.floor(Math.random() * A.length)];
+    return s;
+  }
+
+  function setupMenu() {
+    const nameInput = $('nameInput');
+    const roomInput = $('roomInput');
+
+    $('btnPractice').addEventListener('click', function () {
+      Snd.resume(); Snd.ui();
+      G.mode = 'practice';
+      G.me.name = (nameInput.value || 'БОЕЦ').trim().slice(0, 12) || 'БОЕЦ';
+      saveSettings();
+      startMatch(false);
+    });
+
+    $('btnQuick').addEventListener('click', function () {
+      Snd.resume(); Snd.ui();
+      G.me.name = (nameInput.value || 'БОЕЦ').trim().slice(0, 12) || 'БОЕЦ';
+      saveSettings();
+      quickMatch();
+    });
+
+    $('btnJoin').addEventListener('click', function () {
+      const code = roomInput.value.trim().toUpperCase();
+      if (code.length < 3) {
+        roomInput.focus();
+        return;
+      }
+      Snd.resume(); Snd.ui();
+      G.mode = 'online';
+      G.me.name = (nameInput.value || 'БОЕЦ').trim().slice(0, 12) || 'БОЕЦ';
+      saveSettings();
+      openLobby(code);
+    });
+
+    $('btnCopy').addEventListener('click', function () {
+      const code = $('roomCode').textContent;
+      const base = location.href.split('?')[0];
+      const link = base + '?room=' + code;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(function () {
+          $('btnCopy').textContent = 'СКОПИРОВАНО';
+          setTimeout(function () { $('btnCopy').textContent = 'КОПИРОВАТЬ ССЫЛКУ'; }, 1600);
+        }).catch(function () {
+          $('btnCopy').textContent = 'КОД: ' + code;
+        });
+      } else {
+        $('btnCopy').textContent = 'КОД: ' + code;
+      }
+    });
+
+    $('btnStart').addEventListener('click', function () {
+      Snd.ui();
+      cancelAutoStart();
+      startMatch(false);
+    });
+
+    $('btnLeave').addEventListener('click', function () {
+      Snd.ui();
+      cancelAutoStart();
+      clearTimeout(G._searchTimer);
+      G.quickMatch = false;
+      G.searchDone = false;
+      Net.stop();
+      showScreen('menu');
+      G.state = 'menu';
+    });
+
+    $('btnReconnect').addEventListener('click', function () {
+      Snd.ui();
+      const code = $('roomCode').textContent;
+      Net.stop();
+      openLobby(code);
+    });
+
+    $('btnResume').addEventListener('click', function () {
+      Snd.ui();
+      if (G.setPaused) G.setPaused(false); else G.paused = false;
+    });
+
+    $('btnQuit').addEventListener('click', function () {
+      Snd.ui();
+      G.paused = false;
+      if (G.mode === 'online') Net.stop();
+      endMatch();
+    });
+
+    $('sensInput').addEventListener('input', function (e) {
+      G.sens = parseFloat(e.target.value);
+      $('sensVal').textContent = G.sens.toFixed(2);
+      saveSettings();
+    });
+
+    $('qualInput').addEventListener('input', function (e) {
+      applyQuality(parseInt(e.target.value, 10));
+      saveSettings();
+    });
+
+    bindSlider($('sensInput'));
+    bindSlider($('qualInput'));
+
+    // пауза: Esc, кнопка, двойной тап по радару
+    function setPaused(v) {
+      if (G.state !== 'play') return;
+      G.paused = v;
+      if (v) {
+        $('pause').classList.remove('hidden');
+        $('hud').classList.add('hidden');
+        $('controls').classList.add('hidden');
+        if (document.pointerLockElement) document.exitPointerLock();
+        updatePauseStats();
+      } else {
+        $('pause').classList.add('hidden');
+        $('hud').classList.remove('hidden');
+        $('controls').classList.remove('hidden');
+      }
+    }
+    G.setPaused = setPaused;
+
+    window.addEventListener('keydown', function (e) {
+      if (e.code === 'Escape' && G.state === 'play') setPaused(!G.paused);
+    });
+
+    $('btnPause').addEventListener('click', function () {
+      Snd.ui();
+      setPaused(true);
+    });
+
+    $('radar').addEventListener('pointerdown', function () {
+      if (G.state !== 'play') return;
+      const now = performance.now();
+      if (G._lastRadarTap && now - G._lastRadarTap < 320) setPaused(true);
+      G._lastRadarTap = now;
+    });
+  }
+
+  // Ползунки: своё перетаскивание — нативный drag на телефоне
+  // блокируется из-за touch-action:none у body.
+  function bindSlider(input) {
+    let active = null;
+    const apply = function (clientX) {
+      const r = input.getBoundingClientRect();
+      if (!r.width) return;
+      let t = (clientX - r.left) / r.width;
+      t = Math.max(0, Math.min(1, t));
+      const min = parseFloat(input.min), max = parseFloat(input.max);
+      const step = parseFloat(input.step) || 1;
+      let v = min + t * (max - min);
+      v = Math.round(v / step) * step;
+      v = Math.max(min, Math.min(max, v));
+      if (String(v) !== input.value) {
+        input.value = String(v);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    };
+    input.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      active = e.pointerId;
+      try { input.setPointerCapture(e.pointerId); } catch (err) { }
+      apply(e.clientX);
+    });
+    input.addEventListener('pointermove', function (e) {
+      if (e.pointerId !== active) return;
+      e.preventDefault();
+      apply(e.clientX);
+    });
+    const end = function (e) {
+      if (e.pointerId !== active) return;
+      active = null;
+    };
+    input.addEventListener('pointerup', end);
+    input.addEventListener('pointercancel', end);
+  }
+
+  function updatePauseStats() {
+    let html = '';
+    G.scores.forEach(function (s) {
+      html += '<div>' + esc(s.name) + '<b>' + s.kills + ' / ' + s.deaths + '</b></div>';
+    });
+    $('pauseStats').innerHTML = html;
+  }
+
+  function setLobbyStatus(text, kind) {
+    const s = $('lobbyStatus');
+    if (!s) return;
+    s.textContent = text;
+    s.style.color = kind === 'bad' ? '#ff5a45' : kind === 'ok' ? '#54d18c' : kind === 'wait' ? '#ff9d2e' : '#8d9089';
+  }
+
+  function lobbyHandlers() {
+    Net.setHandlers({
+      onMessage: handleNetMessage,
+      onPeers: onPeers,
+      onStatus: function (text, kind) {
+        if (!G.searchDone) setLobbyStatus(text, kind);
+      }
+    });
+  }
+
+  function openLobby(code) {
+    G.mode = 'online';
+    G.state = 'lobby';
+    G.quickMatch = false;
+    G.searchDone = true;
+    cancelAutoStart();
+    showScreen('lobby');
+    $('lobbyTitle').textContent = 'ЛОББИ';
+    $('roomCode').textContent = code;
+    $('lobbyCountdown').classList.add('hidden');
+    setLobbyStatus('Подключение к публичному брокеру…', 'wait');
+    lobbyHandlers();
+    Net.connect(code, G.me.name);
+  }
+
+  // ---------- быстрый подбор матча ----------
+  function quickMatch() {
+    G.mode = 'online';
+    G.state = 'lobby';
+    G.quickMatch = true;
+    G.searchDone = false;
+    cancelAutoStart();
+    showScreen('lobby');
+    $('lobbyTitle').textContent = 'ПОДБОР МАТЧА';
+    $('roomCode').textContent = '···';
+    $('playerList').innerHTML = '';
+    $('lobbyCountdown').classList.add('hidden');
+    setLobbyStatus('Ищем свободную комнату…', 'wait');
+    lobbyHandlers();
+    Net.connectRooms(QUICK_ROOMS, G.me.name);
+    G._searchStart = performance.now();
+    clearTimeout(G._searchTimer);
+    G._searchTimer = setTimeout(resolveSearch, 700);
+  }
+
+  function resolveSearch() {
+    if (G.state !== 'lobby' || !G.quickMatch || G.searchDone) return;
+    const dt = performance.now() - (G._searchStart || 0);
+
+    // ждём подключение и подписку, потом даём ~2 с на сбор активности
+    if (!Net.connected || !Net.suback) {
+      if (dt < 9000) {
+        setLobbyStatus('Подключение к брокеру…', 'wait');
+        G._searchTimer = setTimeout(resolveSearch, 500);
+        return;
+      }
+      G.searchDone = true;
+      Net.setRoom(QUICK_ROOMS[0]);
+      $('roomCode').textContent = QUICK_ROOMS[0];
+      $('lobbyTitle').textContent = 'ЛОББИ';
+      setLobbyStatus('Брокер недоступен. Комната ' + QUICK_ROOMS[0] + ' — попробуйте «СЕТЬ» или другую сеть.', 'bad');
+      return;
+    }
+    if (dt < 2400) {
+      setLobbyStatus('Ищем свободную комнату…', 'wait');
+      G._searchTimer = setTimeout(resolveSearch, 300);
+      return;
+    }
+
+    let best = QUICK_ROOMS[0], bestN = -1;
+    QUICK_ROOMS.forEach(function (r) {
+      const n = Net.activityFor(r);
+      if (n > bestN) { bestN = n; best = r; }
+    });
+    G.searchDone = true;
+    Net.setRoom(best);
+    $('lobbyTitle').textContent = 'ЛОББИ';
+    $('roomCode').textContent = best;
+    renderLobbyPlayers(Net.peers());
+    if (bestN > 0) setLobbyStatus('Комната ' + best + ' · в ней уже играют', 'ok');
+    else setLobbyStatus('Свободных матчей нет — вы создали комнату ' + best, 'wait');
+    maybeAutoStart();
+  }
+
+  function maybeAutoStart() {
+    if (!G.quickMatch || G.state !== 'lobby' || !G.searchDone) return;
+    if (Net.peers().length < 2) return;
+    if (G._autoT) return;
+    let left = 5;
+    const el = $('lobbyCountdown');
+    el.classList.remove('hidden');
+    const tick = function () {
+      if (G.state !== 'lobby') { cancelAutoStart(); return; }
+      if (left <= 0) {
+        cancelAutoStart();
+        startMatch(false);
+        return;
+      }
+      el.textContent = 'СТАРТ ЧЕРЕЗ ' + left;
+      left--;
+    };
+    tick();
+    G._autoT = setInterval(tick, 1000);
+  }
+
+  function cancelAutoStart() {
+    if (G._autoT) { clearInterval(G._autoT); G._autoT = null; }
+    const el = $('lobbyCountdown');
+    if (el) el.classList.add('hidden');
+  }
+
+  // ============================================================
+  //  СТАРТ
+  // ============================================================
+  function boot() {
+    el.hud = $('hud');
+    el.crosshair = $('crosshair');
+    el.killfeed = $('killfeed');
+    el.chatLog = $('chatLog');
+    el.ammoVal = $('ammoVal');
+    el.ammoRes = $('ammoRes');
+    el.weaponName = $('weaponName');
+    el.hpText = $('hpText');
+    el.healthCanvas = $('healthCanvas');
+    el.radarCanvas = $('radarCanvas');
+    el.timerVal = $('timerVal');
+    el.scoreVal = $('scoreVal');
+    el.netVal = $('netVal');
+    el.fpsVal = $('fpsVal');
+
+    try {
+      initThree();
+    } catch (e) {
+      $('loadText').textContent = 'WebGL недоступен: ' + e.message;
+      return;
+    }
+
+    $('loadText').textContent = 'СБОРКА КАРТЫ…';
+    World.build(G.scene);
+    initEffects();
+
+    G.me = makePlayer(Net.id, 'БОЕЦ', true);
+    G.me.palette = 0;
+    G.me.pos.set(-24, 0, -23);
+    G.me.yaw = 2.4;
+    G.players.set(G.me.id, G.me);
+
+    setupInput();
+    setupMenu();
+    loadSettings();
+    G.sens = parseFloat($('sensInput').value) || 1;
+    const qv = parseInt($('qualInput').value, 10);
+    applyQuality(isNaN(qv) ? 1 : qv);
+
+    const room = new URLSearchParams(location.search).get('room');
+    if (room) {
+      $('roomInput').value = room.toUpperCase();
+    }
+
+    $('loading').classList.add('hidden');
+    G.state = 'menu';
+    G.me.name = ($('nameInput').value || 'БОЕЦ');
+
+    requestAnimationFrame(loop);
+
+    // прицел в меню — просто камера над картой
+    G.camera.position.set(-18, 9, -18);
+    G.camera.lookAt(2, 1.5, 6);
+    G.menuCam = true;
+
+    // лёгкая «прогулка» камеры по карте в меню
+    let t = 0;
+    setInterval(function () {
+      if (G.state !== 'menu') return;
+      t += 0.006;
+      const r = 26;
+      G.camera.position.set(Math.cos(t) * r, 10 + Math.sin(t * 0.7) * 2, Math.sin(t) * r);
+      G.camera.lookAt(0, 2, 0);
+    }, 40);
+
+    // совместимость с «Перейти в бой» из ссылки
+    if (room) {
+      $('roomInput').value = room.toUpperCase();
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+
+  // ---- отладочные хуки (не влияют на игру) ----
+  G._input = input;
+  G._update = update;
+  G._render = render;
+  G._step = function (dt, n) {
+    for (let i = 0; i < (n || 1); i++) update(dt || 0.016);
+  };
+  G._fireOnce = tapFire;
+  G._damage = damageLocal;
+  G._reload = startReload;
+  G._switch = switchWeapon;
+  G._renderFrame = function () {
+    G.renderer.clear();
+    G.renderer.render(G.scene, G.camera);
+    G.renderer.clearDepth();
+    if (G.weaponMesh && G.state === 'play' && !G.me.dead) {
+      G.renderer.render(G.viewScene, G.viewCamera);
+    }
+  };
+
+  // экспорт для отладки
+  window.Game = G;
+})();
