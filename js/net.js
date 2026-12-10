@@ -13,9 +13,40 @@ window.Net = (function () {
   const BROKERS = [
     { url: 'wss://broker.hivemq.com:8884/mqtt', name: 'HiveMQ' },
     { url: 'wss://broker.emqx.io:8084/mqtt', name: 'EMQX' },
+    { url: 'wss://public.cloud.shiftr.io', name: 'Shiftr', user: 'public', pass: 'public' },
     { url: 'wss://test.mosquitto.org:8081/mqtt', name: 'Mosquitto' },
     { url: 'wss://mqtt.eclipseprojects.io:443/mqtt', name: 'Eclipse' }
   ];
+
+  // какой брокер уже работал и какие не отвечают — помним между запусками
+  const PREF_KEY = 'dustyard.net.v1';
+  let pref = { lastGood: '', dead: {} };
+  try {
+    const raw = localStorage.getItem(PREF_KEY);
+    if (raw) { const s = JSON.parse(raw); if (s && typeof s === 'object') pref = s; }
+  } catch (e) { }
+  if (!pref.dead) pref.dead = {};
+  function savePref() {
+    try { localStorage.setItem(PREF_KEY, JSON.stringify(pref)); } catch (e) { }
+  }
+  function markDead(url) {
+    pref.dead[url] = (pref.dead[url] || 0) + 1;
+    savePref();
+  }
+  function markGood(url) {
+    pref.lastGood = url;
+    pref.dead[url] = 0;
+    savePref();
+  }
+  function brokerOrder() {
+    const list = BROKERS.slice();
+    list.sort(function (a, b) { return (pref.dead[a.url] || 0) - (pref.dead[b.url] || 0); });
+    if (pref.lastGood) {
+      const i = list.findIndex(function (b) { return b.url === pref.lastGood; });
+      if (i > 0) list.unshift(list.splice(i, 1)[0]);
+    }
+    return list;
+  }
 
   const enc = new TextEncoder();
   const dec = new TextDecoder();
@@ -49,12 +80,20 @@ window.Net = (function () {
   function packet(type, flags, body) {
     return concat([new Uint8Array([(type << 4) | flags]), varLen(body.length), body]);
   }
-  function connectPacket(clientId) {
-    const vh = concat([
+  function connectPacket(clientId, broker) {
+    const user = broker && broker.user;
+    const pass = broker && broker.pass;
+    let flags = 0x02;                 // clean session
+    if (user) flags |= 0x80;
+    if (pass) flags |= 0x40;
+    const parts = [
       strBytes('MQTT'),
-      new Uint8Array([4, 0x02, 0x00, 45])   // level 4, clean session, keepalive 45s
-    ]);
-    return packet(1, 0, concat([vh, strBytes(clientId)]));
+      new Uint8Array([4, flags, 0x00, 45]),
+      strBytes(clientId)
+    ];
+    if (user) parts.push(strBytes(user));
+    if (pass) parts.push(strBytes(pass));
+    return packet(1, 0, concat(parts));
   }
   function subscribePacket(filter, pid) {
     return packet(8, 0x02, concat([
@@ -137,6 +176,8 @@ window.Net = (function () {
     net.searching = false;
     net.activity = {};
     net.brokerIndex = 0;
+    net.cycle = 0;
+    net.order = brokerOrder();
     net.peers.clear();
     net.hostId = null;
     net.rtt = 0;
@@ -157,6 +198,8 @@ window.Net = (function () {
     net.searching = true;
     net.activity = {};
     net.brokerIndex = 0;
+    net.cycle = 0;
+    net.order = brokerOrder();
     net.peers.clear();
     net.hostId = null;
     net.rtt = 0;
@@ -173,10 +216,11 @@ window.Net = (function () {
     net.activity = {};
     net.peers.clear();
     net.hostId = null;
+    net._subTry = 0;
     firePeers();
     log('room ' + net.room);
-    sendHello();
-    ping();
+    subscribeNow();      // на случай, если подписка на поиске не прошла
+    startSession();
     return net.room;
   }
 
@@ -191,11 +235,13 @@ window.Net = (function () {
     clearTimeout(net._subTimer);
     clearTimeout(net._watchTimer);
     clearTimeout(net._connackTimer);
+    clearTimeout(net._sessionTimer);
   }
 
   function openSocket() {
     clearTimeout(net._reconnectTimer);
-    const b = BROKERS[net.brokerIndex % BROKERS.length];
+    if (!net.order || !net.order.length) net.order = brokerOrder();
+    const b = net.order[net.brokerIndex % net.order.length];
     status('Подключение к брокеру ' + b.name + '…', 'wait');
 
     net.connected = false;
@@ -209,6 +255,7 @@ window.Net = (function () {
       nextBroker('исключение WebSocket');
       return;
     }
+    net._broker = b;
     ws.binaryType = 'arraybuffer';
     net.ws = ws;
     net.brokerName = b.name;
@@ -220,24 +267,24 @@ window.Net = (function () {
       if (ws !== net.ws) return;
       if (!opened) {
         log('open timeout ' + b.name);
-        try { ws.close(); } catch (e) { }
+        abandon(ws);
         nextBroker('таймаут открытия');
       }
-    }, 8000);
+    }, 9000);
 
     ws.onopen = function () {
       if (ws !== net.ws) return;
       opened = true;
       clearTimeout(failTimer);
       const cid = 'dy_' + net.id + '_' + Math.random().toString(36).slice(2, 7);
-      try { ws.send(connectPacket(cid)); } catch (e) { nextBroker('ошибка CONNECT'); return; }
+      try { ws.send(connectPacket(cid, b)); } catch (e) { nextBroker('ошибка CONNECT'); return; }
       log('cnt sent');
       net._connackTimer = setTimeout(function () {
         if (ws !== net.ws || net.connected) return;
         log('connack timeout');
-        try { ws.close(); } catch (e) { }
+        abandon(ws);
         nextBroker('нет CONNACK');
-      }, 7000);
+      }, 8000);
     };
 
     ws.onmessage = function (ev) {
@@ -267,6 +314,7 @@ window.Net = (function () {
       clearInterval(net._helloTimer);
       clearTimeout(net._subTimer);
       clearTimeout(net._watchTimer);
+      clearTimeout(net._sessionTimer);
       if (was) {
         status('Связь потеряна, переподключение…', 'bad');
         net._reconnectTimer = setTimeout(openSocket, 1500);
@@ -274,25 +322,49 @@ window.Net = (function () {
     };
   }
 
+  // Аккуратно закрываем сокет, который ещё не открылся — иначе браузер
+  // пишет в консоль «WebSocket is closed before the connection is established».
+  function abandon(ws) {
+    if (!ws) return;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.onclose = null;
+    if (ws.readyState === 1) {
+      try { ws.close(); } catch (e) { }
+    } else if (ws.readyState === 0) {
+      ws.onopen = function () { try { ws.close(); } catch (e) { } };
+    }
+  }
+
   function nextBroker(reason) {
     if (net._switching) return;
     net._switching = true;
     log('next broker: ' + reason);
+    if (net._broker) markDead(net._broker.url);
     net.brokerIndex++;
     net.connected = false;
     net.suback = false;
     clearInterval(net._pingTimer);
     clearInterval(net._helloTimer);
-    try { if (net.ws) { net.ws.onclose = null; net.ws.close(); } } catch (e) { }
+    abandon(net.ws);
     net.ws = null;
     setTimeout(function () {
       net._switching = false;
-      if (net.brokerIndex >= BROKERS.length) {
+      const len = net.order ? net.order.length : BROKERS.length;
+      if (net.brokerIndex >= len) {
+        // полный круг не удался: дальше пробуем реже, чтобы не забивать консоль
+        net.cycle = (net.cycle || 0) + 1;
         net.brokerIndex = 0;
-        status('Брокеры недоступны, повтор через 5 с…', 'bad');
-        net._reconnectTimer = setTimeout(openSocket, 5000);
+        net.order = brokerOrder();
+        if (net.cycle > 0 && net.cycle % 3 !== 0) {
+          net.order = [net.order[0]];
+        }
+        const wait = Math.min(30000, 4000 * Math.pow(1.7, Math.min(net.cycle, 6)));
+        status((net.cycle >= 3 ? 'Нет связи с брокерами. ' : 'Брокеры недоступны. ') +
+          'Повтор через ' + Math.round(wait / 1000) + ' с…', 'bad');
+        net._reconnectTimer = setTimeout(openSocket, wait);
       } else {
-        status(BROKERS[net.brokerIndex].name + ' — пробую подключиться…', 'wait');
+        status(net.order[net.brokerIndex % net.order.length].name + ' — пробую…', 'wait');
         openSocket();
       }
     }, 300);
@@ -339,7 +411,7 @@ window.Net = (function () {
     } else if (type === 9) {
       net.suback = true;
       log('suback');
-      startSession();
+      if (!net._sessionStarted) startSession();
     }
   }
 
@@ -373,26 +445,33 @@ window.Net = (function () {
     net.connected = true;
     net.suback = false;
     net._sessionStarted = false;
+    net.cycle = 0;
+    if (net._broker) markGood(net._broker.url);
     log('connack');
     status('Брокер ' + net.brokerName + ' на связи, вход в комнату…', 'wait');
 
     net._subTry = 0;
     subscribeNow();
 
-    // если SUBACK не пришёл — повторяем подписку, потом меняем брокер
+    // брокер иногда теряет SUBACK — сессию всё равно запускаем,
+    // иначе связь рвётся на ровном месте
+    clearTimeout(net._sessionTimer);
+    net._sessionTimer = setTimeout(function () {
+      if (net.connected) startSession();
+    }, 1200);
+
+    // подписку повторяем спокойно, не переключая брокер
     clearTimeout(net._subTimer);
     const retry = function () {
       if (net.suback || !net.connected) return;
-      if (net._subTry < 4) {
-        net._subTry++;
+      net._subTry++;
+      if (net._subTry < 6) {
         log('resub ' + net._subTry);
         subscribeNow();
-        net._subTimer = setTimeout(retry, 2500);
-      } else {
-        nextBroker('нет SUBACK');
+        net._subTimer = setTimeout(retry, Math.min(15000, 3000 * net._subTry));
       }
     };
-    net._subTimer = setTimeout(retry, 2500);
+    net._subTimer = setTimeout(retry, 3000);
   }
 
   function subscribeNow() {
@@ -409,16 +488,19 @@ window.Net = (function () {
   }
 
   function startSession() {
-    if (net._sessionStarted) return;
-    net._sessionStarted = true;
-    clearInterval(net._pingTimer);
-    clearInterval(net._helloTimer);
-    status('В комнате · ' + net.brokerName, 'ok');
+    if (!net.connected) return;
+    if (!net._sessionStarted) {
+      net._sessionStarted = true;
+      clearInterval(net._pingTimer);
+      clearInterval(net._helloTimer);
+      status('В комнате · ' + net.brokerName, 'ok');
+      net._helloTimer = setInterval(sendHello, 6000);
+      net._pingTimer = setInterval(ping, 4000);
+      if (!net.searching) status('В комнате · ' + net.brokerName, 'ok');
+      firePeers();
+    }
     sendHello();
-    net._helloTimer = setInterval(sendHello, 6000);
-    net._pingTimer = setInterval(ping, 4000);
     ping();
-    firePeers();
   }
 
   function sendHello() {

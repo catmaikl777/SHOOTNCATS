@@ -1600,6 +1600,7 @@
   //  МАТЧ
   // ============================================================
   function startMatch(fromNet) {
+    stopLobbyTicker();
     G.state = 'play';
     G.paused = false;
     G.matchActive = true;
@@ -1637,6 +1638,7 @@
     G.quickMatch = false;
     G.searchDone = false;
     cancelAutoStart();
+    stopLobbyTicker();
     clearTimeout(G._searchTimer);
     $('hud').classList.add('hidden');
     $('controls').classList.add('hidden');
@@ -2056,6 +2058,7 @@
     $('btnLeave').addEventListener('click', function () {
       Snd.ui();
       cancelAutoStart();
+      stopLobbyTicker();
       clearTimeout(G._searchTimer);
       G.quickMatch = false;
       G.searchDone = false;
@@ -2185,6 +2188,24 @@
     s.style.color = kind === 'bad' ? '#ff5a45' : kind === 'ok' ? '#54d18c' : kind === 'wait' ? '#ff9d2e' : '#8d9089';
   }
 
+  // Лобби само обновляет статус: связь, подписка, число игроков.
+  function startLobbyTicker() {
+    stopLobbyTicker();
+    G._lobbyTick = setInterval(function () {
+      if (G.state !== 'lobby') { stopLobbyTicker(); return; }
+      if (!Net.connected) { setLobbyStatus('Нет связи с брокером. Ждём переподключения…', 'bad'); return; }
+      if (!Net.suback) { setLobbyStatus('Комната ' + Net.room + ' · брокер не подтверждает подписку…', 'bad'); return; }
+      const n = Net.peers().length;
+      if (!G.searchDone) setLobbyStatus('Ищем свободную комнату…', 'wait');
+      else if (n >= 2) setLobbyStatus('Комната ' + Net.room + ' · игроков: ' + n, 'ok');
+      else setLobbyStatus('Комната ' + Net.room + ' · ждём игроков…', 'wait');
+    }, 3000);
+  }
+
+  function stopLobbyTicker() {
+    if (G._lobbyTick) { clearInterval(G._lobbyTick); G._lobbyTick = null; }
+  }
+
   function lobbyHandlers() {
     Net.setHandlers({
       onMessage: handleNetMessage,
@@ -2208,6 +2229,7 @@
     setLobbyStatus('Подключение к публичному брокеру…', 'wait');
     lobbyHandlers();
     Net.connect(code, G.me.name);
+    startLobbyTicker();
   }
 
   // ---------- быстрый подбор матча ----------
@@ -2225,6 +2247,7 @@
     setLobbyStatus('Ищем свободную комнату…', 'wait');
     lobbyHandlers();
     Net.connectRooms(QUICK_ROOMS, G.me.name);
+    startLobbyTicker();
     G._searchStart = performance.now();
     clearTimeout(G._searchTimer);
     G._searchTimer = setTimeout(resolveSearch, 700);
@@ -2234,9 +2257,9 @@
     if (G.state !== 'lobby' || !G.quickMatch || G.searchDone) return;
     const dt = performance.now() - (G._searchStart || 0);
 
-    // ждём подключение и подписку, потом даём ~2 с на сбор активности
-    if (!Net.connected || !Net.suback) {
-      if (dt < 9000) {
+    // ждём подключение (с запасом на перебор брокеров), потом ~2 с на активность
+    if (!Net.connected) {
+      if (dt < 18000) {
         setLobbyStatus('Подключение к брокеру…', 'wait');
         G._searchTimer = setTimeout(resolveSearch, 500);
         return;
@@ -2245,7 +2268,7 @@
       Net.setRoom(QUICK_ROOMS[0]);
       $('roomCode').textContent = QUICK_ROOMS[0];
       $('lobbyTitle').textContent = 'ЛОББИ';
-      setLobbyStatus('Брокер недоступен. Комната ' + QUICK_ROOMS[0] + ' — попробуйте «СЕТЬ» или другую сеть.', 'bad');
+      setLobbyStatus('Брокер недоступен. Комната ' + QUICK_ROOMS[0] + ' — нажмите «СЕТЬ» или смените сеть.', 'bad');
       return;
     }
     if (dt < 2400) {
@@ -2264,8 +2287,10 @@
     $('lobbyTitle').textContent = 'ЛОББИ';
     $('roomCode').textContent = best;
     renderLobbyPlayers(Net.peers());
-    if (bestN > 0) setLobbyStatus('Комната ' + best + ' · в ней уже играют', 'ok');
+    if (!Net.suback) setLobbyStatus('Комната ' + best + ' · ждём подтверждения подписки…', 'wait');
+    else if (bestN > 0) setLobbyStatus('Комната ' + best + ' · в ней уже играют', 'ok');
     else setLobbyStatus('Свободных матчей нет — вы создали комнату ' + best, 'wait');
+
     maybeAutoStart();
   }
 
