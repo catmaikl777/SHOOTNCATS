@@ -1,5 +1,5 @@
-/* ============================================================
-   DUST YARD — транспорт Firebase Realtime Database
+﻿/* ============================================================
+   SHOOT'N'CATS — транспорт Firebase Realtime Database
    Тот же API, что у NetMQTT: connect / connectRooms / setRoom /
    send / peers / isHost. Своего сервера нет — используется
    бесплатный проект Firebase (Realtime Database).

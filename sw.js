@@ -1,5 +1,5 @@
-/* DUST YARD — офлайн-кеш оболочки */
-const CACHE = 'dustyard-v3';
+﻿/* SHOOT'N'CATS — офлайн-кеш оболочки */
+const CACHE = 'shootncats-v1';
 const ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const ASSETS = [
   './js/map.js',
   './js/models.js',
   './js/net.js',
+  './js/net-fb.js',
   './js/profile.js',
   './js/game.js',
   './vendor/three.min.js',

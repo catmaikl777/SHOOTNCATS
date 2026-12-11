@@ -1,5 +1,5 @@
-/* ============================================================
-   DUST YARD — профиль игрока: опыт, уровни, разблокировки
+﻿/* ============================================================
+   SHOOT'N'CATS — профиль игрока: опыт, уровни, разблокировки
    Всё хранится локально, сервер не нужен.
    ============================================================ */
 window.Profile = (function () {
@@ -25,6 +25,7 @@ window.Profile = (function () {
     wins: 0,
     primary: 'ak',
     skin: 0,
+    cat: 0,
     seenTutorial: false,
     map: 'auto'
   };
@@ -121,6 +122,12 @@ window.Profile = (function () {
     save();
     return true;
   }
+  function setCat(id) {
+    const n = 4;
+    data.cat = ((id | 0) % n + n) % n;
+    save();
+    return true;
+  }
   function setMap(id) { data.map = id; save(); }
   function seenTutorial(v) { data.seenTutorial = !!v; save(); }
 
@@ -140,6 +147,7 @@ window.Profile = (function () {
     bestPrimary: bestPrimary,
     setPrimary: setPrimary,
     setSkin: setSkin,
+    setCat: setCat,
     setMap: setMap,
     seenTutorial: seenTutorial,
     SKINS: SKINS,

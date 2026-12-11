@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>SHOOT'N'CATS — превью котов</title>
+<style>
+  html,body{margin:0;height:100%;background:#12151a;overflow:hidden}
+  canvas{display:block}
+  #hud{position:fixed;left:12px;bottom:10px;font:12px/1.5 system-ui,sans-serif;color:#8d949e}
+</style>
+</head>
+<body>
+<div id="hud">Слева направо: рыжий, чёрный, серый, белый</div>
+<script src="../vendor/three.min.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/models.js"></script>
+<script>
+(function () {
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1a1e24);
+  scene.fog = new THREE.Fog(0x1a1e24, 8, 22);
+
+  const cam = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 100);
+  cam.position.set(0, 1.6, 6.4);
+  cam.lookAt(0, 1.0, 0);
+
+  scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x3a3326, 1.1));
+  const key = new THREE.DirectionalLight(0xffd9a8, 2.4);
+  key.position.set(3.5, 6, 4);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.left = -6; key.shadow.camera.right = 6;
+  key.shadow.camera.top = 6; key.shadow.camera.bottom = -6;
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0x7fb2ff, 1.4);
+  rim.position.set(-4, 3, -5);
+  scene.add(rim);
+
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(12, 48),
+    new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.95 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  const grid = new THREE.GridHelper(12, 24, 0x3d434c, 0x2f343b);
+  grid.position.y = 0.002;
+  scene.add(grid);
+
+  const cats = [];
+  for (let i = 0; i < Models.CATS.length; i++) {
+    const c = Models.buildCharacter(i);
+    c.position.set((i - 1.5) * 1.35, 0, 0);
+    c.rotation.y = Math.PI;
+    scene.add(c);
+    cats.push(c);
+  }
+
+  const clock = new THREE.Clock();
+  window.__cam = cam;
+  window.__cats = cats;
+  function tick() {
+    const t = clock.getElapsedTime();
+    cats.forEach(function (c, i) {
+      const segs = c.userData.parts.tailSegs;
+      for (let s = 0; s < segs.length; s++) {
+        const g = segs[s];
+        g.rotation.z = Math.sin(t * 2.2 - s * 0.5 + i) * (0.07 + s * 0.008);
+        g.rotation.x = g.userData.baseX + Math.sin(t * 1.5 - s * 0.4) * 0.045;
+      }
+      c.userData.parts.head.rotation.y = Math.sin(t * 0.7 + i * 1.7) * 0.22;
+      c.userData.parts.armR.rotation.x = -0.42 + Math.sin(t * 0.9 + i) * 0.04;
+    });
+    renderer.render(scene, cam);
+    requestAnimationFrame(tick);
+  }
+  tick();
+
+  addEventListener('resize', function () {
+    cam.aspect = innerWidth / innerHeight;
+    cam.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+})();
+</script>
+</body>
+</html>

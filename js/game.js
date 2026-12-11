@@ -1,5 +1,5 @@
-/* ============================================================
-   DUST YARD — игровая логика
+﻿/* ============================================================
+   SHOOT'N'CATS — игровая логика
    ============================================================ */
 (function () {
   'use strict';
@@ -34,7 +34,7 @@
     }
   };
 
-  const BOT_NAMES = ['СОКОЛ', 'БАРС', 'ВЕПРЬ', 'ГАРПУН'];
+  const BOT_NAMES = ['МУРКА', 'БАРСИК', 'ПУШОК', 'ТИГРА'];
   // общие «открытые» комнаты для быстрого подбора
   const QUICK_ROOMS = ['Q7X2', 'M4K9', 'Z3P8'];
   const MATCH_TIME = 8 * 60;
@@ -282,24 +282,55 @@
     };
   }
 
-  function spawnPoint() {
-    // выбираем точку подальше от других игроков
-    let best = World.spawns[0], bestD = -1;
-    for (let i = 0; i < World.spawns.length; i++) {
-      const s = World.spawns[i];
-      let d = 1e9;
-      G.players.forEach(function (p) {
-        if (p.dead) return;
-        const dd = (p.pos.x - s.x) * (p.pos.x - s.x) + (p.pos.z - s.z) * (p.pos.z - s.z);
-        if (dd < d) d = dd;
-      });
-      if (d > bestD) { bestD = d; best = s; }
+  function spawnPoint(p, spawnIdx) {
+    const list = World.spawns;
+    const n = list.length;
+    if (!n) return { x: 0, y: 0, z: 0 };
+    // занятые точки: рядом (4 м) уже стоит живой игрок
+    const taken = new Array(n).fill(false);
+    G.players.forEach(function (o) {
+      if (!p || o === p || o.dead) return;
+      for (let i = 0; i < n; i++) {
+        const dx = o.pos.x - list[i].x, dz = o.pos.z - list[i].z;
+        if (dx * dx + dz * dz < 16) taken[i] = true;
+      }
+    });
+    // стартовый индекс зависит от id: разные игроки не выберут одну точку
+    const id = (p && p.id) ? p.id : '';
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < id.length; i++) {
+      h ^= id.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
     }
-    return best;
+    const seed = (h ^ (h >>> 15)) >>> 0;
+    const start = (spawnIdx !== undefined && spawnIdx >= 0) ? (spawnIdx | 0) : seed;
+
+    // свободные точки, отсортированные по удалённости от живых игроков
+    const cand = [];
+    for (let i = 0; i < n; i++) {
+      if (taken[i]) continue;
+      let dmin = 1e9;
+      G.players.forEach(function (o) {
+        if (!p || o === p || o.dead) return;
+        const dx = o.pos.x - list[i].x, dz = o.pos.z - list[i].z;
+        const d = dx * dx + dz * dz;
+        if (d < dmin) dmin = d;
+      });
+      cand.push({ i: i, score: (dmin === 1e9 ? 1e6 : dmin) + Math.random() * 6 });
+    }
+    if (!cand.length) return list[(seed + Math.floor(Math.random() * n)) % n];
+    cand.sort(function (a, b) { return b.score - a.score; });
+    // обходим самые дальние точки по кругу от индекса игрока:
+    // у разных игроков старт разный, поэтому и точки разные
+    for (let k = 0; k < cand.length; k++) {
+      const c = cand[(start + k) % cand.length];
+      if (!taken[c.i]) return list[c.i];
+    }
+    return list[cand[0].i];
   }
 
-  function respawn(p) {
-    const s = spawnPoint();
+  function respawn(p, spawnIdx) {
+    const s = spawnPoint(p, spawnIdx);
     p.pos.set(s.x, 0, s.z);
     p.vel.set(0, 0, 0);
     // смотрим в сторону центра карты
@@ -332,7 +363,7 @@
   }
 
   function eyeHeight(p) {
-    return p.crouch ? 1.02 : 1.63;
+    return p.crouch ? 0.96 : 1.5;
   }
 
   // ============================================================
@@ -741,21 +772,21 @@
     G.players.forEach(function (p) {
       if (p.dead || p.id === ignoreId) return;
       const crouch = p.crouchAmt > 0.5;
-      const headY = p.pos.y + (crouch ? 1.02 : 1.55);
-      const th = raySphere(origin, dir, p.pos.x, headY, p.pos.z, 0.20);
+      const headY = p.pos.y + (crouch ? 0.98 : 1.46);
+      const th = raySphere(origin, dir, p.pos.x, headY, p.pos.z, 0.21);
       if (th && th < maxDist && (!best || th < best.t)) {
         best = { t: th, p: p, head: true };
       }
-      const h = crouch ? 1.1 : 1.45;
+      const h = crouch ? 1.04 : 1.38;
       const bt = rayAABB(origin, dir,
-        p.pos.x - 0.32, p.pos.y + 0.02, p.pos.z - 0.32,
-        p.pos.x + 0.32, p.pos.y + h, p.pos.z + 0.32, maxDist);
+        p.pos.x - 0.3, p.pos.y + 0.02, p.pos.z - 0.3,
+        p.pos.x + 0.3, p.pos.y + h, p.pos.z + 0.3, maxDist);
       if (bt !== null && bt < maxDist && (!best || bt < best.t)) {
         best = { t: bt, p: p, head: false };
       }
       const lt = rayAABB(origin, dir,
-        p.pos.x - 0.28, p.pos.y, p.pos.z - 0.28,
-        p.pos.x + 0.28, p.pos.y + 0.55, p.pos.z + 0.28, maxDist);
+        p.pos.x - 0.26, p.pos.y, p.pos.z - 0.26,
+        p.pos.x + 0.26, p.pos.y + 0.52, p.pos.z + 0.26, maxDist);
       if (lt !== null && lt < maxDist && (!best || lt < best.t)) {
         best = { t: lt, p: p, head: false, leg: true };
       }
@@ -1147,8 +1178,8 @@
       G.weaponMesh.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
     }
     const skin = Profile.skinById(Profile.data.skin);
-    const w = Models.buildWeapon(G.me.weapon, skin);
-    w.position.set(0.205, -0.175, -0.72);
+    const w = Models.buildWeapon(G.me.weapon, skin, Profile.data.cat);
+    w.position.set(0.21, -0.18, -0.78);
     w.rotation.set(0.035, 0.13, 0);
     w.scale.setScalar(0.9);
     G.viewCamera.add(w);
@@ -1279,6 +1310,20 @@
     parts.legL.rotation.x = swing;
     parts.legR.rotation.x = -swing;
     parts.body.position.y = Math.abs(Math.sin(p.walkPhase)) * Math.min(0.045, spd * 0.01);
+    if (parts.armL && parts.armR) {
+      parts.armL.rotation.x = -0.34 - swing * 0.16;
+      parts.armR.rotation.x = -0.42 + swing * 0.16;
+    }
+
+    // хвост живёт своей жизнью
+    if (parts.tailSegs) {
+      const t = G.time * 2.2 + p.walkPhase * 0.5;
+      for (let i = 0; i < parts.tailSegs.length; i++) {
+        const s = parts.tailSegs[i];
+        s.rotation.z = Math.sin(t - i * 0.5) * (0.07 + i * 0.008);
+        s.rotation.x = s.userData.baseX + Math.sin(t * 0.7 - i * 0.4) * 0.045;
+      }
+    }
   }
 
   // ============================================================
@@ -1333,9 +1378,9 @@
         const turn = (2.4 + b.skill * 2.6) * dt;
         b.yaw += Math.max(-turn, Math.min(turn, dy0));
 
-        const eyeT = target.pos.y + 1.45;
+        const eyeT = target.pos.y + (target.crouch ? 0.8 : 1.2);
         const dist = Math.max(0.1, bestD);
-        const wantPitch = Math.atan2(eyeT - (b.pos.y + 1.55), dist);
+        const wantPitch = Math.atan2(eyeT - (b.pos.y + 1.42), dist);
         b.pitch += (wantPitch - b.pitch) * Math.min(1, 8 * dt);
 
         // стрельба
@@ -1482,6 +1527,12 @@
     }
     if (msg.t === 'state') {
       const p = ensureRemotePlayer(msg.f, msg.n);
+      if (typeof msg.k === 'number' && p.palette !== msg.k && G.state === 'play') {
+        p.palette = msg.k;
+        removeModel(p);
+        createModel(p);
+        p.model.visible = true;
+      }
       p.target.x = msg.x; p.target.y = msg.y; p.target.z = msg.z;
       p.target.yaw = msg.yaw; p.target.pitch = msg.pitch || 0;
       p.target.crouch = !!msg.c;
@@ -1574,7 +1625,7 @@
       t: 'state',
       x: +G.me.pos.x.toFixed(2), y: +G.me.pos.y.toFixed(2), z: +G.me.pos.z.toFixed(2),
       yaw: +G.me.yaw.toFixed(3), pitch: +G.me.pitch.toFixed(3),
-      c: G.me.crouch ? 1 : 0, d: G.me.dead ? 1 : 0
+      c: G.me.crouch ? 1 : 0, d: G.me.dead ? 1 : 0, k: G.me.palette | 0
     });
   }
 
@@ -1598,6 +1649,12 @@
     // здоровье
     el.hpText.textContent = Math.max(0, Math.round(p.hp));
     drawHealthBar(p.hp);
+
+    // индикация включённых режимов на сенсорных кнопках
+    const aimBtn = $('btnAim');
+    if (aimBtn) aimBtn.classList.toggle('on', !!input.aimToggle);
+    const crouchBtn = $('btnCrouch');
+    if (crouchBtn) crouchBtn.classList.toggle('on', !!(G.me && G.me.crouch));
 
     // прицел
     const w = currentWeapon();
@@ -1880,7 +1937,15 @@
       respawn(G.me);
     } else {
       if (!fromNet) Net.send({ t: 'match' });
-      respawn(G.me);
+      // у сетевых игроков один и тот же список участников — стартуем по индексу,
+      // чтобы никто не оказался в одной точке
+      const roster = [];
+      G.players.forEach(function (pl, id) {
+        if (!pl.isBot) roster.push(id);
+      });
+      roster.sort();
+      const myIdx = roster.indexOf(G.me.id);
+      respawn(G.me, myIdx);
     }
     if (document.documentElement.requestFullscreen && isMobile()) {
       // не форсим fullscreen — многие браузеры блокируют
@@ -2015,6 +2080,151 @@
   // ============================================================
   //  ВВОД
   // ============================================================
+  // ============================================================
+  //  РАСКЛАДКА И РЕДАКТОР СЕНСОРНЫХ КНОПОК
+  // ============================================================
+  const CTL_KEY = 'shootncats.controls.v1';
+  const CTL_IDS = ['fire', 'aim', 'reload', 'jump', 'crouch', 'switch'];
+  const CTL_DEFAULT = {
+    fire:   { x: 86, y: 79, s: 96 },
+    aim:    { x: 66, y: 71, s: 62 },
+    reload: { x: 68, y: 84, s: 54 },
+    jump:   { x: 87, y: 64, s: 52 },
+    crouch: { x: 68, y: 55, s: 50 },
+    switch: { x: 46, y: 87, s: 64 }
+  };
+  let ctlLayout = null;
+  let ctlSaved = null;
+  let ctlEditing = false;
+  let ctlSel = null;
+
+  function ctlEl(id) {
+    return $('btn' + id.charAt(0).toUpperCase() + id.slice(1));
+  }
+
+  function ctlDefaults() {
+    const mn = Math.min(innerWidth, innerHeight);
+    const k = Math.max(0.85, Math.min(1.5, mn / 430));
+    const out = {};
+    for (let i = 0; i < CTL_IDS.length; i++) {
+      const id = CTL_IDS[i], d = CTL_DEFAULT[id];
+      out[id] = { x: d.x, y: d.y, s: Math.round(d.s * k) };
+    }
+    return out;
+  }
+
+  function ctlRead() {
+    try {
+      const raw = localStorage.getItem(CTL_KEY);
+      if (raw) {
+        const o = JSON.parse(raw);
+        if (o && typeof o === 'object') {
+          const out = {};
+          for (let i = 0; i < CTL_IDS.length; i++) {
+            const id = CTL_IDS[i];
+            if (o[id] && isFinite(o[id].x) && isFinite(o[id].y) && isFinite(o[id].s)) {
+              out[id] = { x: +o[id].x, y: +o[id].y, s: +o[id].s };
+            }
+          }
+          if (Object.keys(out).length) return out;
+        }
+      }
+    } catch (e) { }
+    return null;
+  }
+
+  function ctlApply(layout) {
+    if (!layout) return;
+    for (let i = 0; i < CTL_IDS.length; i++) {
+      const id = CTL_IDS[i], b = layout[id], el = ctlEl(id);
+      if (!b || !el) continue;
+      el.style.left = b.x + '%';
+      el.style.top = b.y + '%';
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+      el.style.width = b.s + 'px';
+      el.style.height = b.s + 'px';
+      el.style.marginLeft = (-b.s / 2) + 'px';
+      el.style.marginTop = (-b.s / 2) + 'px';
+    }
+  }
+
+  function ctlSelect(id) {
+    ctlSel = id;
+    for (let i = 0; i < CTL_IDS.length; i++) {
+      const el = ctlEl(CTL_IDS[i]);
+      if (el) el.classList.toggle('sel', CTL_IDS[i] === id);
+    }
+  }
+
+  function ctlOpen() {
+    ctlSaved = ctlRead() || ctlDefaults();
+    ctlLayout = JSON.parse(JSON.stringify(ctlSaved));
+    ctlEditing = true;
+    document.documentElement.classList.add('editing-controls');
+    $('ctlEditor').classList.remove('hidden');
+    const screens = document.querySelectorAll('.screen');
+    for (let i = 0; i < screens.length; i++) screens[i].classList.add('hidden');
+    $('controls').classList.remove('hidden');
+    ctlApply(ctlLayout);
+    ctlSelect('fire');
+    Snd.ui();
+  }
+
+  function ctlClose(apply) {
+    if (apply && ctlLayout) {
+      ctlSaved = JSON.parse(JSON.stringify(ctlLayout));
+      try { localStorage.setItem(CTL_KEY, JSON.stringify(ctlSaved)); } catch (e) { }
+    }
+    ctlEditing = false;
+    document.documentElement.classList.remove('editing-controls');
+    $('ctlEditor').classList.add('hidden');
+    $('controls').classList.add('hidden');
+    $('settings').classList.remove('hidden');
+    ctlSelect(null);
+    ctlApply(ctlSaved || ctlDefaults());
+  }
+
+  function ctlSize(delta) {
+    if (!ctlEditing || !ctlSel || !ctlLayout) return;
+    const b = ctlLayout[ctlSel];
+    b.s = Math.max(36, Math.min(150, b.s + delta));
+    ctlApply(ctlLayout);
+  }
+
+  function setupControlsEditor() {
+    for (let i = 0; i < CTL_IDS.length; i++) {
+      (function (id) {
+        const el = ctlEl(id);
+        if (!el) return;
+        el.addEventListener('pointerdown', function (e) {
+          if (!ctlEditing) return;
+          e.preventDefault();
+          e.stopPropagation();
+          ctlSelect(id);
+          const r = el.getBoundingClientRect();
+          const offX = e.clientX - (r.left + r.width / 2);
+          const offY = e.clientY - (r.top + r.height / 2);
+          const move = function (ev) {
+            const x = Math.max(3, Math.min(97, (ev.clientX - offX) / innerWidth * 100));
+            const y = Math.max(4, Math.min(96, (ev.clientY - offY) / innerHeight * 100));
+            ctlLayout[id].x = Math.round(x * 10) / 10;
+            ctlLayout[id].y = Math.round(y * 10) / 10;
+            ctlApply(ctlLayout);
+          };
+          const up = function () {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointercancel', up);
+          };
+          window.addEventListener('pointermove', move);
+          window.addEventListener('pointerup', up);
+          window.addEventListener('pointercancel', up);
+        });
+      })(CTL_IDS[i]);
+    }
+  }
+
   function setupInput() {
     const canvas = $('c');
 
@@ -2148,6 +2358,7 @@
     function bindHold(id, on, off) {
       const b = $(id);
       b.addEventListener('pointerdown', function (e) {
+        if (ctlEditing) return;
         e.preventDefault(); e.stopPropagation();
         b.classList.add('held');
         on();
@@ -2172,8 +2383,25 @@
     G.keys = keys;
   }
 
+  function isTouchDevice() {
+    if (navigator.maxTouchPoints > 0) return true;
+    if ('ontouchstart' in window) return true;
+    try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; }
+  }
+
+  // Сенсорный интерфейс включается по возможностям устройства, а не по ширине окна:
+  // иначе на телефоне в альбомной ориентации (шире 900px) кнопки исчезали.
+  function applyTouchUi() {
+    const mode = G.controlsMode || 'auto';
+    const on = mode === 'on' || (mode === 'auto' && isTouchDevice());
+    G.controlsOn = on;
+    document.documentElement.classList.toggle('touch', on);
+    document.documentElement.classList.toggle('no-touch', !on);
+    if (!on) $('controls').classList.add('hidden');
+  }
+
   function isMobile() {
-    return ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+    return !!G.controlsOn;
   }
 
   function updateKeyboard() {
@@ -2205,6 +2433,7 @@
       if (s.fov) { G.fov = s.fov; $('fovInput').value = s.fov; }
       if (s.invert !== undefined) G.invertY = !!s.invert;
       if (s.ch) G.chColor = s.ch;
+      if (s.controls) G.controlsMode = s.controls;
     } catch (e) { }
     syncSettingsUi();
   }
@@ -2212,57 +2441,16 @@
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
         name: $('nameInput').value, sens: G.sens, quality: G.quality,
-        vol: G.vol, fov: G.fov, invert: G.invertY, ch: G.chColor
+        vol: G.vol, fov: G.fov, invert: G.invertY, ch: G.chColor, controls: G.controlsMode || 'auto'
       }));
     } catch (e) { }
   }
 
-  const TRANSPORT_KEY = 'dustyard.transport.v1';
+  // транспорт один — Firebase Realtime Database; MQTT остаётся в коде как резерв
+  function currentTransport() { return 'firebase'; }
 
-  function currentTransport() {
-    let t = null;
-    try { t = localStorage.getItem(TRANSPORT_KEY); } catch (e) { }
-    if (!t) t = (window.NetFB && window.NetFB.getConfig && window.NetFB.getConfig()) ? 'firebase' : 'mqtt';
-    return t;
-  }
-
-  function selectTransport(name) {
-    try { localStorage.setItem(TRANSPORT_KEY, name); } catch (e) { }
-    window.Net = (name === 'firebase' && window.NetFB) ? window.NetFB : window.NetMQTT;
-  }
-
-  function fbStatus(text, kind) {
-    const el = $('fbStatus');
-    if (!el) return;
-    el.textContent = text || '';
-    el.className = 'fb-status' + (kind ? ' ' + kind : '');
-  }
-
-  // читает textarea, проверяет и сохраняет конфиг
-  function saveFbConfigFromUi() {
-    const txt = ($('fbConfig').value || '').trim();
-    if (!txt) {
-      if (window.NetFB) window.NetFB.setConfig(null);
-      fbStatus('Будет использован конфиг проекта по умолчанию');
-      return null;
-    }
-    let cfg;
-    try {
-      cfg = JSON.parse(txt);
-    } catch (e) {
-      fbStatus('Это не JSON: ' + e.message, 'bad');
-      return null;
-    }
-    if (!cfg || !cfg.databaseURL) {
-      fbStatus('Нужен databaseURL в конфиге', 'bad');
-      return null;
-    }
-    if (!cfg.apiKey) {
-      fbStatus('В конфиге нет apiKey', 'bad');
-      return null;
-    }
-    window.NetFB.setConfig(cfg);
-    return cfg;
+  function selectTransport() {
+    window.Net = window.NetFB || window.NetMQTT;
   }
 
   function syncSettingsUi() {
@@ -2277,15 +2465,11 @@
       chips[i].classList.toggle('on', chips[i].getAttribute('data-ch') === ch);
     }
 
-    // транспорт и конфиг Firebase
-    const tp = currentTransport();
-    const tchips = document.querySelectorAll('#transportPick .chip');
+    // сенсорное управление
+    const tm = G.controlsMode || 'auto';
+    const tchips = document.querySelectorAll('#touchPick .chip');
     for (let i = 0; i < tchips.length; i++) {
-      tchips[i].classList.toggle('on', tchips[i].getAttribute('data-t') === tp);
-    }
-    const cfg = (window.NetFB && window.NetFB.getConfig) ? window.NetFB.getConfig() : null;
-    if ($('fbConfig') && $('fbConfig').value === '') {
-      $('fbConfig').value = cfg ? JSON.stringify(cfg, null, 2) : '';
+      tchips[i].classList.toggle('on', tchips[i].getAttribute('data-tm') === tm);
     }
   }
 
@@ -2396,14 +2580,14 @@
     $('btnPractice').addEventListener('click', function () {
       Snd.resume(); Snd.ui();
       G.mode = 'practice';
-      G.me.name = (nameInput.value || 'БОЕЦ').trim().slice(0, 12) || 'БОЕЦ';
+      G.me.name = (nameInput.value || 'КОТ').trim().slice(0, 12) || 'КОТ';
       saveSettings();
       startMatch(false);
     });
 
     $('btnQuick').addEventListener('click', function () {
       Snd.resume(); Snd.ui();
-      G.me.name = (nameInput.value || 'БОЕЦ').trim().slice(0, 12) || 'БОЕЦ';
+      G.me.name = (nameInput.value || 'КОТ').trim().slice(0, 12) || 'КОТ';
       saveSettings();
       quickMatch();
     });
@@ -2416,7 +2600,7 @@
       }
       Snd.resume(); Snd.ui();
       G.mode = 'online';
-      G.me.name = (nameInput.value || 'БОЕЦ').trim().slice(0, 12) || 'БОЕЦ';
+      G.me.name = (nameInput.value || 'КОТ').trim().slice(0, 12) || 'КОТ';
       saveSettings();
       openLobby(code);
     });
@@ -2539,46 +2723,28 @@
       });
     }
 
-    const tchips = document.querySelectorAll('#transportPick .chip');
-    for (let i = 0; i < tchips.length; i++) {
-      tchips[i].addEventListener('click', function () {
-        const t = this.getAttribute('data-t');
+    const touchChips = document.querySelectorAll('#touchPick .chip');
+    for (let i = 0; i < touchChips.length; i++) {
+      touchChips[i].addEventListener('click', function () {
+        G.controlsMode = this.getAttribute('data-tm');
+        syncSettingsUi();
+        saveSettings();
+        applyTouchUi();
         Snd.ui();
-        if (t === currentTransport()) return;
-        if (t === 'firebase' && window.NetFB && !window.NetFB.getConfig()) {
-          fbStatus('Сначала вставьте firebaseConfig и нажмите СОХРАНИТЬ', 'bad');
-          return;
-        }
-        try { localStorage.setItem(TRANSPORT_KEY, t); } catch (e) { }
-        fbStatus('Применяется, перезапуск…', 'ok');
-        setTimeout(function () { location.reload(); }, 350);
       });
     }
 
-    $('btnFbSave').addEventListener('click', function () {
+    $('btnCtlEdit').addEventListener('click', function () { ctlOpen(); });
+    $('ctlApply').addEventListener('click', function () { Snd.ui(); ctlClose(true); });
+    $('ctlClose').addEventListener('click', function () { Snd.ui(); ctlClose(false); });
+    $('ctlReset').addEventListener('click', function () {
       Snd.ui();
-      const cfg = saveFbConfigFromUi();
-      if (cfg) {
-        fbStatus('Сохранено. Транспорт: Firebase');
-        if (currentTransport() !== 'firebase') {
-          try { localStorage.setItem(TRANSPORT_KEY, 'firebase'); } catch (e) { }
-          fbStatus('Сохранено. Перезапуск с Firebase…');
-          setTimeout(function () { location.reload(); }, 500);
-        }
-      }
+      ctlLayout = ctlDefaults();
+      ctlApply(ctlLayout);
+      ctlSelect('fire');
     });
-
-    $('btnFbTest').addEventListener('click', function () {
-      Snd.ui();
-      if (!saveFbConfigFromUi()) return;
-      fbStatus('Проверяю базу…');
-      const t0 = Date.now();
-      window.NetFB.selfTest().then(function () {
-        fbStatus('OK: запись и чтение проходят за ' + (Date.now() - t0) + ' мс', 'ok');
-      }).catch(function (e) {
-        fbStatus('Ошибка: ' + ((e && e.message) || e), 'bad');
-      });
-    });
+    $('ctlSizeUp').addEventListener('click', function () { Snd.ui(); ctlSize(6); });
+    $('ctlSizeDown').addEventListener('click', function () { Snd.ui(); ctlSize(-6); });
 
     $('btnSettings').addEventListener('click', function () {
       Snd.resume(); Snd.ui();
@@ -2743,6 +2909,26 @@
     });
   }
 
+  function renderCatPick() {
+    const box = $('catPick');
+    if (!box) return;
+    box.innerHTML = '';
+    Models.CATS.forEach(function (c, i) {
+      const b = document.createElement('button');
+      b.className = 'chip' + (Profile.data.cat === i ? ' on' : '');
+      b.innerHTML = c.name + '<small>окрас</small>';
+      b.style.color = '#' + ('000000' + c.accent.toString(16)).slice(-6);
+      b.addEventListener('click', function () {
+        Snd.resume(); Snd.ui();
+        Profile.setCat(i);
+        if (G.me) G.me.palette = i;
+        renderCatPick();
+        if (G.me && G.state === 'play') buildViewmodel();
+      });
+      box.appendChild(b);
+    });
+  }
+
   function renderProfileScreen() {
     const li = Profile.levelInfo();
     const d = Profile.data;
@@ -2757,6 +2943,7 @@
       '<div>МАТЧИ<b>' + (d.matches || 0) + '</b></div>' +
       '<div>ПОБЕДЫ<b>' + (d.wins || 0) + '</b></div>';
     renderSkinPick();
+    renderCatPick();
   }
 
   function topScorer() {
@@ -2981,8 +3168,8 @@
     // выбор онлайн-транспорта до создания игрока (id общий для вкладки)
     selectTransport(currentTransport());
 
-    G.me = makePlayer(Net.id, 'БОЕЦ', true);
-    G.me.palette = 0;
+    G.me = makePlayer(Net.id, 'КОТ', true);
+    G.me.palette = Profile.data.cat | 0;
     G.me.pos.set(-24, 0, -23);
     G.me.yaw = 2.4;
     G.players.set(G.me.id, G.me);
@@ -2990,6 +3177,11 @@
     setupInput();
     setupMenu();
     loadSettings();
+    applyTouchUi();
+    ctlSaved = ctlRead();
+    ctlLayout = ctlSaved || ctlDefaults();
+    ctlApply(ctlLayout);
+    setupControlsEditor();
     G.sens = parseFloat($('sensInput').value) || 1;
     const qv = parseInt($('qualInput').value, 10);
     applyQuality(isNaN(qv) ? 1 : qv);
@@ -3007,7 +3199,7 @@
 
     $('loading').classList.add('hidden');
     G.state = 'menu';
-    G.me.name = ($('nameInput').value || 'БОЕЦ');
+    G.me.name = ($('nameInput').value || 'КОТ');
     renderProfileBar();
     renderWeaponPick();
     renderMapPick();
@@ -3049,6 +3241,12 @@
     for (let i = 0; i < (n || 1); i++) update(dt || 0.016);
   };
   G._fireOnce = tapFire;
+  G._applyTouchUi = applyTouchUi;
+  G._spawnPoint = spawnPoint;
+  G._ctlOpen = ctlOpen;
+  G._ctlLayout = function () { return ctlLayout; };
+  G._raycastPlayers = raycastPlayers;
+  G._raySphere = raySphere;
   G._buildViewmodel = buildViewmodel;
   G._damage = damageLocal;
   G._reload = startReload;

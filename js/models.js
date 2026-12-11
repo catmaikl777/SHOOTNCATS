@@ -1,5 +1,6 @@
-/* ============================================================
-   DUST YARD — модели оружия и бойцов (собраны из примитивов)
+﻿/* ============================================================
+   SHOOT'N'CATS — модели оружия и котов-бойцов
+   Собраны из примитивов, но с шерстью, мордой, ушами и хвостом.
    ============================================================ */
 window.Models = (function () {
   'use strict';
@@ -33,21 +34,123 @@ window.Models = (function () {
     if (parent) parent.add(m);
     return m;
   }
+  function cap(r, len, x, y, z, mat, parent, seg) {
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 5, seg || 12), mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    if (parent) parent.add(m);
+    return m;
+  }
+  function sph(r, x, y, z, mat, parent, seg) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, seg || 14, Math.max(8, (seg || 14) - 2)), mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    if (parent) parent.add(m);
+    return m;
+  }
 
   // ============================================================
-  //  ОРУЖИЕ В РУКАХ (вид от первого лица)
+  //  ПОРОДЫ / ОКРАСЫ
   // ============================================================
-  function buildWeapon(kind, skin) {
+  const CATS = [
+    { id: 0, name: 'РЫЖИЙ', fur: 0xc98a48, belly: 0xf0ddc0, ear: 0xe3a3a3, eye: 0x94e86a, vest: 0x5b5a45, accent: 0xffa63a },
+    { id: 1, name: 'ЧЁРНЫЙ', fur: 0x35353d, belly: 0x4d4d56, ear: 0xc98f8f, eye: 0xffcc55, vest: 0x333c47, accent: 0x63c8ff },
+    { id: 2, name: 'СЕРЫЙ', fur: 0x8d9199, belly: 0xdad8d1, ear: 0xd6a0a0, eye: 0x6ad4ff, vest: 0x464c3d, accent: 0x8dff6a },
+    { id: 3, name: 'БЕЛЫЙ', fur: 0xdcd8cc, belly: 0xf6f3ea, ear: 0xe6b2b2, eye: 0x7de3a4, vest: 0x4b4054, accent: 0xff74d8 }
+  ];
+
+  function catIndex(i) {
+    const n = CATS.length;
+    return ((i | 0) % n + n) % n;
+  }
+
+  function furMaterial(color) {
+    return new THREE.MeshStandardMaterial({
+      color: color,
+      map: Tex.get('fur'),
+      bumpMap: Tex.bump('fur'),
+      bumpScale: 0.008,
+      roughness: 0.94,
+      metalness: 0.0
+    });
+  }
+
+  function catMats(idx) {
+    const c = CATS[idx];
+    return {
+      c: c,
+      fur: furMaterial(c.fur),
+      belly: furMaterial(c.belly),
+      ear: new THREE.MeshStandardMaterial({ color: c.ear, roughness: 0.85, metalness: 0 }),
+      eye: new THREE.MeshStandardMaterial({ color: c.eye, emissive: c.eye, emissiveIntensity: 0.55, roughness: 0.22, metalness: 0 }),
+      pupil: new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.2, metalness: 0 }),
+      glint: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      vest: new THREE.MeshStandardMaterial({ color: c.vest, roughness: 0.78, metalness: 0.12 }),
+      strap: new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.88, metalness: 0.05 }),
+      accent: new THREE.MeshStandardMaterial({ color: c.accent, roughness: 0.45, metalness: 0.3 }),
+      metal: new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.4, metalness: 0.8 }),
+      pad: new THREE.MeshStandardMaterial({ color: 0xe79a9a, roughness: 0.72, metalness: 0 })
+    };
+  }
+
+  // ============================================================
+  //  ЛАПА (для вида от первого лица)
+  // ============================================================
+  function pawMesh(furMat, padMat, mirror) {
     const g = new THREE.Group();
-    // своя палитра на каждый вьюмодель, чтобы скин не влиял на бойцов
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.046, 14, 12), furMat);
+    palm.scale.set(1.05, 0.92, 1.3);
+    g.add(palm);
+    for (let i = -1; i <= 1; i++) {
+      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 8), furMat);
+      toe.position.set(i * 0.025, 0.012, -0.052);
+      toe.scale.set(1, 0.92, 1.5);
+      g.add(toe);
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.016, 5),
+        M('claw', 0xd9d2c2, 0.5, 0.1));
+      claw.rotation.x = -Math.PI / 2;
+      claw.position.set(i * 0.025, 0.004, -0.079);
+      g.add(claw);
+    }
+    // подушечка сбоку, как её видно при хвате
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.021, 10, 8), padMat);
+    pad.scale.set(1.25, 0.42, 1.05);
+    pad.position.set(mirror ? 0.036 : -0.036, 0.026, -0.006);
+    g.add(pad);
+    return g;
+  }
+
+  // ============================================================
+  //  ОРУЖИЕ В ЛАПАХ (вид от первого лица)
+  // ============================================================
+  function buildWeapon(kind, skin, cat) {
+    const g = new THREE.Group();
     const sc = skin || { metal: 0x50555c, wood: 0x7d4a22, dark: 0x272a2e };
     const metal = new THREE.MeshStandardMaterial({ color: sc.metal, roughness: 0.42, metalness: 0.65 });
     const steel = new THREE.MeshStandardMaterial({ color: 0x777d85, roughness: 0.32, metalness: 0.8 });
     const dark = new THREE.MeshStandardMaterial({ color: sc.dark, roughness: 0.68, metalness: 0.12 });
     const wood = new THREE.MeshStandardMaterial({ color: sc.wood, roughness: 0.7, metalness: 0.0 });
     const glow = M('sightGlow', 0xff3a1e, 0.3, 0.0, 0xff2a10);
-    const glove = M('glove', 0x35322c, 0.9, 0.0);
-    const sleeve = M('sleeve', 0x4a4a3c, 0.9, 0.0);
+
+    const ci = catIndex(cat === undefined ? 0 : cat);
+    const furMat = furMaterial(CATS[ci].fur);
+    const padMat = new THREE.MeshStandardMaterial({ color: 0xe0a0a0, roughness: 0.75, metalness: 0 });
+
+    function paw(x, y, z, rx, ry, rz, mirror) {
+      const p = pawMesh(furMat, padMat, mirror);
+      p.position.set(x, y, z);
+      p.rotation.set(rx || 0, ry || 0, rz || 0);
+      p.scale.setScalar(0.85);
+      g.add(p);
+      return p;
+    }
+    function forearm(x, y, z, rx, len) {
+      const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, (len || 0.16) * 0.85, 5, 12), furMat);
+      m.position.set(x, y, z);
+      m.rotation.x = rx;
+      g.add(m);
+      return m;
+    }
 
     if (kind === 'smg') {
       // ---------- ПП ----------
@@ -66,12 +169,11 @@ window.Models = (function () {
       grip.rotation.x = -0.28;
       bx(0.028, 0.05, 0.16, 0, -0.02, 0.24, steel, g);
       bx(0.05, 0.075, 0.03, 0, -0.02, 0.32, dark, g);
-      // руки
-      const rh = bx(0.072, 0.08, 0.1, 0.004, -0.055, 0.11, glove, g);
-      rh.rotation.x = -0.3;
-      bx(0.085, 0.072, 0.12, -0.012, -0.012, -0.235, glove, g);
-      bx(0.07, 0.07, 0.17, 0.03, -0.13, 0.24, sleeve, g).rotation.x = 0.55;
-      bx(0.066, 0.066, 0.18, -0.05, -0.09, -0.1, sleeve, g).rotation.x = 0.65;
+      // лапы
+      paw(0.006, -0.062, 0.115, -0.35, 0.1, 0.1, true);
+      paw(-0.012, -0.008, -0.235, 0.05, -0.15, -0.15, false);
+      forearm(0.035, -0.2, 0.245, -1.0);
+      forearm(-0.105, -0.2, -0.11, -1.15);
       g.userData.muzzle = new THREE.Vector3(0, 0.014, -0.47);
       g.userData.kick = 0.8;
       return g;
@@ -89,13 +191,11 @@ window.Models = (function () {
       const grip = bx(0.04, 0.1, 0.055, 0, -0.07, 0.13, wood, g);
       grip.rotation.x = -0.3;
       bx(0.03, 0.02, 0.09, 0, -0.05, -0.16, dark, g);           // спусковая скоба
-      // руки
-      const rh = bx(0.072, 0.082, 0.1, 0.004, -0.055, 0.11, glove, g);
-      rh.rotation.x = -0.3;
-      const lh = bx(0.09, 0.078, 0.14, -0.012, 0.0, -0.2, glove, g);
-      lh.rotation.x = 0.05;
-      bx(0.07, 0.07, 0.17, 0.03, -0.13, 0.25, sleeve, g).rotation.x = 0.55;
-      bx(0.07, 0.07, 0.19, -0.05, -0.1, -0.08, sleeve, g).rotation.x = 0.6;
+      // лапы
+      paw(0.006, -0.062, 0.115, -0.35, 0.1, 0.1, true);
+      paw(-0.012, -0.006, -0.2, 0.12, -0.15, -0.15, false);
+      forearm(0.035, -0.2, 0.245, -1.0);
+      forearm(-0.105, -0.2, -0.11, -1.15);
       g.userData.muzzle = new THREE.Vector3(0, 0.026, -0.68);
       g.userData.kick = 1.6;
       return g;
@@ -106,11 +206,11 @@ window.Models = (function () {
       bx(0.044, 0.10, 0.07, 0, -0.08, 0.05, dark, g).rotation.x = -0.2;
       cyl(0.016, 0.016, 0.1, 0, 0.01, -0.16, steel, g);
       bx(0.012, 0.02, 0.028, 0, 0.04, -0.08, glow, g);
-      // руки
-      bx(0.08, 0.09, 0.13, 0.002, -0.075, 0.045, glove, g);
-      bx(0.075, 0.08, 0.12, -0.055, -0.07, 0.02, glove, g);
-      bx(0.075, 0.075, 0.18, 0.02, -0.12, 0.19, sleeve, g).rotation.x = 0.5;
-      bx(0.075, 0.075, 0.18, -0.09, -0.11, 0.16, sleeve, g).rotation.x = 0.5;
+      // лапы
+      paw(0.002, -0.078, 0.05, -0.25, 0.08, 0.12, true);
+      paw(-0.058, -0.07, 0.025, -0.18, -0.2, -0.3, false);
+      forearm(0.02, -0.2, 0.24, -1.0, 0.14);
+      forearm(-0.11, -0.2, 0.2, -1.1, 0.14);
       g.userData.muzzle = new THREE.Vector3(0, 0.01, -0.22);
       g.userData.kick = 0.9;
       return g;
@@ -146,16 +246,13 @@ window.Models = (function () {
     // спусковая скоба
     bx(0.03, 0.018, 0.06, 0, -0.045, 0.07, dark, g);
 
-    // правая рука на рукояти
-    const rh = bx(0.075, 0.085, 0.105, 0.004, -0.055, 0.10, glove, g);
-    rh.rotation.x = -0.32;
-    bx(0.07, 0.07, 0.17, 0.03, -0.13, 0.24, sleeve, g).rotation.x = 0.55;
+    // правая лапа на рукояти
+    paw(0.006, -0.058, 0.1, -0.32, 0.1, 0.1, true);
+    forearm(0.035, -0.2, 0.245, -1.0);
 
-    // левая рука на цевье
-    const lh = bx(0.085, 0.075, 0.13, -0.01, -0.012, -0.27, glove, g);
-    lh.rotation.x = 0.08;
-    bx(0.072, 0.072, 0.19, -0.05, -0.09, -0.12, sleeve, g).rotation.x = 0.6;
-    bx(0.072, 0.072, 0.14, -0.075, -0.15, 0.02, sleeve, g).rotation.x = 0.9;
+    // левая лапа на цевье
+    paw(-0.01, -0.014, -0.27, 0.08, -0.12, -0.15, false);
+    forearm(-0.1, -0.19, -0.13, -1.12);
 
     // мушка-точка (эмиссив)
     const dot = new THREE.Mesh(new THREE.SphereGeometry(0.005, 8, 8), glow);
@@ -168,107 +265,201 @@ window.Models = (function () {
   }
 
   // ============================================================
-  //  БОЕЦ
+  //  КОТ-БОЕЦ
   // ============================================================
-  const PALETTES = [
-    { uni: 0xb59a63, vest: 0x6b6247, helm: 0x8a7a54, skin: 0xb98a63, boot: 0x33291d, accent: 0xff9d2e },
-    { uni: 0x4e5a63, vest: 0x333b42, helm: 0x49525a, skin: 0xc79b73, boot: 0x22282b, accent: 0x5ec2ff },
-    { uni: 0x6a5c46, vest: 0x423a2d, helm: 0x574b39, skin: 0x9c6f4c, boot: 0x2a2118, accent: 0x8aff6a },
-    { uni: 0x5b4a52, vest: 0x3a3036, helm: 0x4b3f47, skin: 0xb08058, boot: 0x241c20, accent: 0xff6ad5 }
-  ];
-
   function buildCharacter(paletteIndex) {
-    const p = PALETTES[paletteIndex % PALETTES.length];
-    const uni = new THREE.MeshStandardMaterial({ color: p.uni, roughness: 0.85, metalness: 0.05 });
-    const vest = new THREE.MeshStandardMaterial({ color: p.vest, roughness: 0.8, metalness: 0.1 });
-    const helm = new THREE.MeshStandardMaterial({ color: p.helm, roughness: 0.62, metalness: 0.25 });
-    const skinM = new THREE.MeshStandardMaterial({ color: p.skin, roughness: 0.85, metalness: 0.0 });
-    const bootM = new THREE.MeshStandardMaterial({ color: p.boot, roughness: 0.9, metalness: 0.1 });
-    const metalM = new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.4, metalness: 0.8 });
-
+    const idx = catIndex(paletteIndex);
+    const mt = catMats(idx);
     const root = new THREE.Group();
     const body = new THREE.Group();       // для анимации падения
     root.add(body);
 
-    // ноги
+    // ---------- ноги ----------
     const legL = new THREE.Group();
     const legR = new THREE.Group();
-    legL.position.set(-0.11, 0.86, 0);
-    legR.position.set(0.11, 0.86, 0);
+    legL.position.set(-0.105, 0.80, 0);
+    legR.position.set(0.105, 0.80, 0);
     body.add(legL); body.add(legR);
-    const thighGeo = new THREE.BoxGeometry(0.155, 0.46, 0.17);
-    const shinGeo = new THREE.BoxGeometry(0.14, 0.42, 0.15);
     [[legL, -1], [legR, 1]].forEach(function (pair) {
       const g = pair[0];
-      const th = new THREE.Mesh(thighGeo, uni); th.position.y = -0.22; g.add(th);
-      const sh = new THREE.Mesh(shinGeo, uni); sh.position.y = -0.62; g.add(sh);
-      const bt = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.24), bootM);
-      bt.position.set(0, -0.83, 0.03); g.add(bt);
+      // бедро и голень
+      cap(0.078, 0.24, 0, -0.17, 0, mt.fur, g, 14);
+      cap(0.062, 0.2, 0, -0.44, 0.01, mt.fur, g, 14);
+      // лапа
+      const paw = sph(0.085, 0, -0.655, -0.03, mt.fur, g, 16);
+      paw.scale.set(1.0, 0.52, 1.5);
+      for (let i = -1; i <= 1; i++) {
+        const toe = sph(0.028, i * 0.045, -0.66, -0.125, mt.fur, g, 10);
+        toe.scale.set(1, 0.8, 1.5);
+      }
+      const pad = sph(0.026, 0, -0.695, -0.055, mt.pad, g, 10);
+      pad.scale.set(1.15, 0.35, 1.2);
       // наколенник
-      const kn = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.06), vest);
-      kn.position.set(0, -0.46, -0.09); g.add(kn);
+      const kn = sph(0.07, 0, -0.33, -0.07, mt.vest, g, 12);
+      kn.scale.set(1, 1.1, 0.5);
     });
 
-    // торс
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.56, 0.26), uni);
-    torso.position.y = 1.16;
-    body.add(torso);
-    const vestMesh = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.40, 0.31), vest);
-    vestMesh.position.y = 1.18;
-    body.add(vestMesh);
+    // ---------- торс ----------
+    const torso = cap(0.195, 0.32, 0, 1.08, 0, mt.fur, body, 18);
+    torso.scale.z = 0.88;
+    // светлый живот и грудь
+    const belly = cap(0.105, 0.18, 0, 1.07, -0.115, mt.belly, body, 14);
+    belly.scale.z = 0.7;
+    // бронежилет
+    const vest = cap(0.212, 0.24, 0, 1.12, 0.035, mt.vest, body, 16);
+    vest.scale.z = 0.82;
     // подсумки
     for (let i = -1; i <= 1; i++) {
-      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.07), vest);
-      pouch.position.set(i * 0.14, 1.02, -0.18);
-      body.add(pouch);
+      bx(0.095, 0.11, 0.06, i * 0.115, 0.98, -0.16, mt.vest, body);
+      bx(0.099, 0.022, 0.066, i * 0.115, 1.033, -0.159, mt.strap, body);
     }
-    // пояс
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.07, 0.28), bootM);
-    belt.position.y = 0.9; body.add(belt);
-    // ранец
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.32, 0.16), vest);
-    pack.position.set(0, 1.2, 0.20); body.add(pack);
+    // лямки
+    [-1, 1].forEach(function (s) {
+      const strap = bx(0.055, 0.3, 0.028, s * 0.10, 1.22, -0.152, mt.strap, body);
+      strap.rotation.z = s * 0.12;
+      strap.rotation.x = -0.06;
+    });
+    // пояс и пряжка
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.024, 8, 22), mt.strap);
+    belt.rotation.x = Math.PI / 2;
+    belt.position.y = 0.92;
+    belt.scale.set(1, 0.88, 1);
+    belt.castShadow = true;
+    body.add(belt);
+    bx(0.055, 0.042, 0.02, 0, 0.92, -0.176, mt.accent, body);
 
-    // голова
+    // ---------- голова ----------
     const head = new THREE.Group();
-    head.position.y = 1.56;
+    head.position.y = 1.46;
     body.add(head);
-    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.12), skinM);
-    neck.position.y = -0.06; head.add(neck);
-    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.235, 0.225), skinM);
-    skull.position.y = 0.075; head.add(skull);
-    // шлем
-    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.255, 0.15, 0.265), helm);
-    helmet.position.y = 0.155; head.add(helmet);
-    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.03, 0.09), helm);
-    brim.position.set(0, 0.10, -0.15); head.add(brim);
-    // очки / маска
-    const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.06, 0.02), new THREE.MeshStandardMaterial({ color: 0x151a1c, roughness: 0.2, metalness: 0.6 }));
-    goggles.position.set(0, 0.10, -0.12); head.add(goggles);
-    const mask = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 0.06), vest);
-    mask.position.set(0, 0.0, -0.10); head.add(mask);
-    // узкая полоска-идентификатор на шлеме
-    const marker = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.022, 0.02),
-      new THREE.MeshBasicMaterial({ color: p.accent }));
-    marker.position.set(0, 0.20, -0.135);
-    head.add(marker);
 
-    // руки
-    const armL = new THREE.Group(), armR = new THREE.Group();
-    armL.position.set(-0.27, 1.36, 0);
-    armR.position.set(0.27, 1.36, 0);
-    body.add(armL); body.add(armR);
-    [[armL, -1], [armR, 1]].forEach(function (pair) {
-      const g = pair[0];
-      const up = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.30, 0.13), uni);
-      up.position.y = -0.15; g.add(up);
-      const lo = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.30, 0.115), uni);
-      lo.position.set(pair[1] * 0.03, -0.42, -0.06); g.add(lo);
-      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.10, 0.10), bootM);
-      hand.position.set(pair[1] * 0.05, -0.57, -0.12); g.add(hand);
+    const neck = cap(0.075, 0.04, 0, -0.145, 0, mt.fur, head, 12);
+    neck.scale.z = 0.9;
+
+    const skull = sph(0.165, 0, 0, 0, mt.fur, head, 22);
+    skull.scale.set(1, 0.94, 0.96);
+
+    // пухлые щёки
+    [-1, 1].forEach(function (s) {
+      const cheek = sph(0.082, s * 0.098, -0.03, -0.045, mt.fur, head, 14);
+      cheek.scale.set(1, 0.9, 1.05);
     });
 
-    // оружие в руках
+    // морда
+    const muzzle = sph(0.075, 0, -0.052, -0.135, mt.belly, head, 16);
+    muzzle.scale.set(1.3, 0.85, 1.05);
+
+    // нос
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.03, 4), mt.pad);
+    nose.rotation.x = -Math.PI / 2;
+    nose.rotation.z = Math.PI / 4;
+    nose.position.set(0, -0.028, -0.212);
+    head.add(nose);
+
+    // глаза с зрачками и бликом
+    [-1, 1].forEach(function (s) {
+      sph(0.039, s * 0.072, 0.038, -0.132, mt.eye, head, 16);
+      sph(0.015, s * 0.072, 0.038, -0.168, mt.pupil, head, 10);
+      sph(0.006, s * 0.072 - 0.009, 0.052, -0.176, mt.glint, head, 8);
+    });
+
+    // уши с розовой подкладкой
+    [-1, 1].forEach(function (s) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.072, 0.16, 4), mt.fur);
+      ear.position.set(s * 0.105, 0.155, 0.015);
+      ear.rotation.z = s * 0.2;
+      ear.rotation.y = Math.PI / 4;
+      ear.castShadow = true;
+      head.add(ear);
+
+      const inner = new THREE.Mesh(new THREE.ConeGeometry(0.044, 0.11, 4), mt.ear);
+      inner.position.set(s * 0.105, 0.152, -0.004);
+      inner.rotation.z = s * 0.2;
+      inner.rotation.y = Math.PI / 4;
+      head.add(inner);
+    });
+
+    // усы
+    [-1, 1].forEach(function (s) {
+      for (let k = 0; k < 3; k++) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.17, 4),
+          M('whisker', 0xf2eee2, 0.5, 0.05));
+        w.position.set(s * (0.085 + k * 0.008), -0.05 - k * 0.012, -0.175);
+        w.rotation.z = Math.PI / 2;
+        w.rotation.y = s * (0.35 + k * 0.16);
+        head.add(w);
+      }
+    });
+
+    // ошейник и бирка
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.098, 0.016, 8, 22), mt.accent);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = -0.135;
+    collar.castShadow = true;
+    head.add(collar);
+    const tag = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.008, 12), mt.metal);
+    tag.rotation.x = Math.PI / 2;
+    tag.position.set(0, -0.155, -0.095);
+    head.add(tag);
+
+    // ---------- лапы-руки ----------
+    const armL = new THREE.Group(), armR = new THREE.Group();
+    armL.position.set(-0.225, 1.28, 0);
+    armR.position.set(0.225, 1.28, 0);
+    body.add(armL); body.add(armR);
+    [[armL, -1, -0.34, 0.16], [armR, 1, -0.42, 0.1]].forEach(function (pair) {
+      const g = pair[0], s = pair[1];
+      sph(0.072, 0, 0, 0, mt.fur, g, 12);                 // плечо
+      cap(0.055, 0.14, 0, -0.12, 0, mt.fur, g, 12);       // плечо-предплечье
+      g.rotation.x = pair[2];
+      g.rotation.z = s * 0.12;
+
+      // локоть
+      const elbow = new THREE.Group();
+      elbow.position.set(0, -0.22, 0);
+      elbow.rotation.x = -0.92 - pair[3];
+      elbow.rotation.z = -s * 0.2;
+      g.add(elbow);
+
+      cap(0.047, 0.13, 0, -0.08, 0, mt.fur, elbow, 12);
+      const paw = sph(0.06, 0, -0.185, 0, mt.fur, elbow, 14);
+      paw.scale.set(1, 0.92, 1.18);
+      for (let i = -1; i <= 1; i++) {
+        sph(0.021, i * 0.028, -0.195, -0.038, mt.fur, elbow, 8);
+      }
+      const pad = sph(0.024, -s * 0.03, -0.19, 0.02, mt.pad, elbow, 8);
+      pad.scale.set(0.55, 1, 1.2);
+    });
+
+    // ---------- хвост ----------
+    const tail = new THREE.Group();
+    tail.position.set(0, 0.9, 0.19);
+    tail.rotation.x = 1.2;
+    body.add(tail);
+    const tailSegs = [];
+    let parentSeg = tail;
+    const TAIL_N = 7;
+    for (let i = 0; i < TAIL_N; i++) {
+      const seg = new THREE.Group();
+      seg.position.y = i === 0 ? 0 : 0.105;
+      seg.rotation.x = -0.13;
+      seg.userData.baseX = -0.13;
+      const m = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.029 - i * 0.0025, 0.082, 4, 10),
+        i >= TAIL_N - 1 ? mt.belly : mt.fur
+      );
+      m.position.y = 0.05;
+      m.castShadow = true;
+      seg.add(m);
+      parentSeg.add(seg);
+      parentSeg = seg;
+      tailSegs.push(seg);
+    }
+    // белый кончик
+    const tip = sph(0.019, 0, 0.095, 0, mt.belly, parentSeg, 10);
+    tip.scale.set(1, 1.25, 1);
+
+    // ---------- оружие ----------
     const gun = new THREE.Group();
     const gm = new THREE.MeshStandardMaterial({ color: 0x2a2d31, roughness: 0.45, metalness: 0.75 });
     const gd = new THREE.MeshStandardMaterial({ color: 0x191b1e, roughness: 0.7, metalness: 0.1 });
@@ -280,14 +471,17 @@ window.Models = (function () {
     mag.position.set(0, -0.11, -0.06); mag.rotation.x = 0.25; gun.add(mag);
     const stock = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.07, 0.2), gd);
     stock.position.set(0, 0, 0.3); gun.add(stock);
-    gun.position.set(0.12, 1.18, -0.28);
-    gun.rotation.y = 0.12;
+    gun.position.set(0.125, 1.16, -0.3);
+    gun.rotation.y = 0.1;
     body.add(gun);
 
     // позиции для попаданий
-    root.userData.parts = { head: head, body: body, legL: legL, legR: legR, gun: gun };
-    root.userData.palette = p;
-    root.userData.marker = marker;
+    root.userData.parts = {
+      head: head, body: body, legL: legL, legR: legR,
+      armL: armL, armR: armR, gun: gun, tail: tail, tailSegs: tailSegs
+    };
+    root.userData.cat = mt.c;
+    root.userData.catIndex = idx;
 
     root.traverse(function (o) {
       if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
@@ -296,5 +490,5 @@ window.Models = (function () {
     return root;
   }
 
-  return { buildWeapon: buildWeapon, buildCharacter: buildCharacter, PALETTES: PALETTES };
+  return { buildWeapon: buildWeapon, buildCharacter: buildCharacter, CATS: CATS, catIndex: catIndex };
 })();

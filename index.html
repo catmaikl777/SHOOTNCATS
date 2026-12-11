@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b0d0f">
-<title>DUST YARD — мобильный 3D-шутер</title>
+<title>SHOOT'N'CATS — коты с оружием, мобильный 3D-шутер</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -85,8 +85,8 @@
   <div class="menu-bg"></div>
   <div class="menu-inner">
     <div class="logo">
-      <h1>DUST<span>YARD</span></h1>
-      <p class="sub">МОБИЛЬНЫЙ ТАКТИЧЕСКИЙ 3D-ШУТЕР · 2–3 ИГРОКА ПО СЕТИ</p>
+      <h1>SHOOT'N'<span>CATS</span></h1>
+      <p class="sub">КОШАЧИЙ ТАКТИЧЕСКИЙ 3D-ШУТЕР · 2–3 ИГРОКА ПО СЕТИ</p>
     </div>
 
     <div class="menu-card">
@@ -97,8 +97,8 @@
       </button>
 
       <label class="field">
-        <span>ПОЗЫВНОЙ</span>
-        <input id="nameInput" type="text" maxlength="12" value="БОЕЦ" autocomplete="off" spellcheck="false">
+        <span>КОТ (ПОЗЫВНОЙ)</span>
+        <input id="nameInput" type="text" maxlength="12" value="КОТ" autocomplete="off" spellcheck="false">
       </label>
 
       <div class="pick-row">
@@ -123,7 +123,7 @@
 
       <button id="btnSettings" class="btn small">НАСТРОЙКИ</button>
 
-      <p class="hint">Онлайн идёт через Firebase Realtime Database (бесплатный проект, своего сервера нет). Резервный транспорт — публичный MQTT, переключается в настройках.</p>
+      <p class="hint">Онлайн идёт через Firebase Realtime Database: своего сервера нет, отдельная настройка не нужна.</p>
     </div>
 
     <div class="menu-footer">УПРАВЛЕНИЕ · левый стик — ход · свайп справа — обзор · огонь — большая кнопка</div>
@@ -143,7 +143,7 @@
       <button id="btnCopy" class="btn small">КОПИРОВАТЬ ССЫЛКУ</button>
     </div>
 
-    <div class="status-line"><span id="lobbyStatus">Подключение к брокеру…</span></div>
+    <div class="status-line"><span id="lobbyStatus">Подключение…</span></div>
     <div class="lobby-map">КАРТА: <b id="lobbyMap">—</b></div>
     <div id="lobbyCountdown" class="hidden"></div>
 
@@ -155,7 +155,7 @@
       <button id="btnLeave" class="btn">ВЫЙТИ</button>
     </div>
 
-    <p class="hint">Запустите игру у друга, введите этот код в поле «КОД КОМНАТЫ» — вы окажетесь на одной карте. Если список игроков пуст дольше 20 секунд, нажмите «СЕТЬ» — публичный брокер мог отклонить подписку.</p>
+    <p class="hint">Запустите игру у друга, введите этот код в поле «КОД КОМНАТЫ» — вы окажетесь на одной карте. Если список игроков пуст дольше 20 секунд, нажмите «СЕТЬ» — транспорт мог отвалиться.</p>
   </div>
 </div>
 
@@ -176,23 +176,15 @@
       </div>
 
       <div class="pick-row">
-        <span class="pick-label">ОНЛАЙН-ТРАНСПОРТ</span>
-        <div id="transportPick" class="chips">
-          <button class="chip" data-t="firebase">FIREBASE</button>
-          <button class="chip" data-t="mqtt">MQTT</button>
+        <span class="pick-label">СЕНСОРНОЕ УПРАВЛЕНИЕ</span>
+        <div id="touchPick" class="chips">
+          <button class="chip on" data-tm="auto">АВТО</button>
+          <button class="chip" data-tm="on">ВКЛ</button>
+          <button class="chip" data-tm="off">ВЫКЛ</button>
         </div>
       </div>
 
-      <div class="pick-row">
-        <span class="pick-label">FIREBASE CONFIG (JSON)</span>
-        <textarea id="fbConfig" class="cfg" rows="4" spellcheck="false"
-          placeholder='{"apiKey":"...","databaseURL":"https://xxx-default-rtdb.europe-west1.firebasedatabase.app","projectId":"..."}'></textarea>
-        <div class="btn-row">
-          <button id="btnFbSave" class="btn small">СОХРАНИТЬ</button>
-          <button id="btnFbTest" class="btn small">ПРОВЕРИТЬ</button>
-        </div>
-        <span id="fbStatus" class="fb-status"></span>
-      </div>
+      <button id="btnCtlEdit" class="btn small">НАСТРОИТЬ КНОПКИ</button>
 
       <div class="pick-row">
         <span class="pick-label">ЦВЕТ ПРИЦЕЛА</span>
@@ -209,6 +201,20 @@
   </div>
 </div>
 
+<!-- ============ CONTROLS EDITOR ============ -->
+<div id="ctlEditor" class="hidden">
+  <div class="ctl-bar">
+    <button id="ctlApply" class="btn small primary">ПРИМЕНИТЬ</button>
+    <button id="ctlReset" class="btn small">ПО УМОЛЧАНИЮ</button>
+    <button id="ctlClose" class="btn small">ЗАКРЫТЬ</button>
+    <span class="ctl-size">
+      <button id="ctlSizeDown" class="ctl-sz">−</button>
+      <button id="ctlSizeUp" class="ctl-sz">+</button>
+    </span>
+  </div>
+  <div class="ctl-hint">Перетащите кнопки · выберите кнопку и меняйте размер</div>
+</div>
+
 <!-- ============ TUTORIAL ============ -->
 <div id="tutorial" class="screen hidden">
   <div class="menu-inner narrow">
@@ -218,6 +224,7 @@
       <div class="tut-row"><b>2</b><span>Большая кнопка — огонь, тап по экрану справа — одиночный выстрел.</span></div>
       <div class="tut-row"><b>3</b><span>«ПРИЦЕЛ» сужает разброс, «ПАТРОН» перезаряжает, «СМЕНА» достаёт пистолет.</span></div>
       <div class="tut-row"><b>4</b><span>Убийства дают опыт и открывают новое оружие. Матч — до 25 фрагов или 8 минут.</span></div>
+      <div class="tut-row"><b>5</b><span>Кнопки можно перетащить и увеличить: НАСТРОЙКИ → НАСТРОИТЬ КНОПКИ. Пауза — справа сверху.</span></div>
       <button id="btnTutorialOk" class="btn primary">ПОНЯТНО</button>
     </div>
   </div>
@@ -237,6 +244,11 @@
     </div>
 
     <div id="profStats" class="stats"></div>
+
+    <div class="pick-row">
+      <span class="pick-label">ОКРАС КОТА</span>
+      <div id="catPick" class="chips"></div>
+    </div>
 
     <div class="pick-row">
       <span class="pick-label">СКИН ОРУЖИЯ</span>

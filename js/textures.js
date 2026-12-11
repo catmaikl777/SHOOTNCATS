@@ -1,5 +1,5 @@
-/* ============================================================
-   DUST YARD — процедурные текстуры
+﻿/* ============================================================
+   SHOOT'N'CATS — процедурные текстуры
    Все изображения рисуются на canvas в рантайме: ассетов нет,
    внешних загрузок нет, работает офлайн.
    ============================================================ */
@@ -280,6 +280,37 @@ window.Tex = (function () {
     return c;
   }
 
+  // ---------------- кошачья шерсть ----------------
+  function drawFur() {
+    const S = 256, c = cv(S, S), x = c.getContext('2d');
+    x.fillStyle = '#e9e5dc'; x.fillRect(0, 0, S, S);
+    // изотропное мелкое зерно: короткие штрихи в любую сторону,
+    // чтобы не было продольных потёков при растяжении UV
+    for (let i = 0; i < 11000; i++) {
+      const px = rnd() * S, py = rnd() * S;
+      const a = rnd() * 6.283;
+      const len = rr(0.8, 2.4);
+      const g = Math.floor(rr(140, 255));
+      x.strokeStyle = 'rgba(' + g + ',' + g + ',' + g + ',' + rr(0.05, 0.18).toFixed(3) + ')';
+      x.lineWidth = rr(0.6, 1.2);
+      x.beginPath();
+      x.moveTo(px, py);
+      x.lineTo(px + Math.cos(a) * len, py + Math.sin(a) * len);
+      x.stroke();
+    }
+    // едва заметные пятна ости
+    for (let i = 0; i < 90; i++) {
+      x.globalAlpha = rr(0.02, 0.05);
+      x.fillStyle = i % 2 ? '#8f8b84' : '#ffffff';
+      const r = rr(2, 7);
+      x.beginPath();
+      x.arc(rnd() * S, rnd() * S, r, 0, 6.283);
+      x.fill();
+    }
+    x.globalAlpha = 1;
+    return c;
+  }
+
   // ---------------- спрайты ----------------
   function drawFlash() {
     const S = 128, c = cv(S, S), x = c.getContext('2d');
@@ -378,7 +409,8 @@ window.Tex = (function () {
     wood: drawWood,
     burlap: drawBurlap,
     steel: drawSteel,
-    floor: drawFloor
+    floor: drawFloor,
+    fur: drawFur
   };
 
   function get(name) {
