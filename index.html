@@ -7,6 +7,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b0d0f">
 <title>DUST YARD — мобильный 3D-шутер</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="description" content="Тактический 3D-шутер для телефона: три арены, четыре ствола, прогрессия и онлайн на 2–3 игрока.">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -32,6 +36,9 @@
     <i class="ch-dot"></i>
     <svg id="hitmarker" viewBox="0 0 32 32"><path d="M4 4 L12 12 M28 4 L20 12 M4 28 L12 20 M28 28 L20 20"/></svg>
   </div>
+
+  <div id="dmgDir"><div class="dmg-arc"></div></div>
+  <div id="xpPop" class="hidden">+100 XP</div>
 
   <div id="killfeed"></div>
 
@@ -83,10 +90,26 @@
     </div>
 
     <div class="menu-card">
+      <button id="profileBar" class="profile-bar">
+        <span class="pb-lvl">УР. <b id="pbLevel">1</b></span>
+        <span class="pb-track"><i id="pbFill"></i></span>
+        <span class="pb-num" id="pbXp">0 / 400</span>
+      </button>
+
       <label class="field">
         <span>ПОЗЫВНОЙ</span>
         <input id="nameInput" type="text" maxlength="12" value="БОЕЦ" autocomplete="off" spellcheck="false">
       </label>
+
+      <div class="pick-row">
+        <span class="pick-label">ОРУЖИЕ</span>
+        <div id="weaponPick" class="chips"></div>
+      </div>
+
+      <div class="pick-row">
+        <span class="pick-label">КАРТА ДЛЯ ТРЕНИРОВКИ</span>
+        <div id="mapPick" class="chips"></div>
+      </div>
 
       <div class="btn-row">
         <button id="btnQuick" class="btn primary">БЫСТРЫЙ МАТЧ</button>
@@ -98,12 +121,9 @@
         <button id="btnJoin" class="btn small">ВОЙТИ</button>
       </div>
 
-      <div class="settings">
-        <label class="range"><span>Чувствительность</span><input id="sensInput" type="range" min="0.3" max="3" step="0.05" value="1"><b id="sensVal">1.00</b></label>
-        <label class="range"><span>Графика</span><input id="qualInput" type="range" min="0" max="2" step="1" value="1"><b id="qualVal">Средняя</b></label>
-      </div>
+      <button id="btnSettings" class="btn small">НАСТРОЙКИ</button>
 
-      <p class="hint">Онлайн работает через публичные MQTT-брокеры (WebSocket). Своего сервера и WebRTC нет — сообщения идут через открытый брокер.</p>
+      <p class="hint">Онлайн идёт через Firebase Realtime Database (бесплатный проект, своего сервера нет). Резервный транспорт — публичный MQTT, переключается в настройках.</p>
     </div>
 
     <div class="menu-footer">УПРАВЛЕНИЕ · левый стик — ход · свайп справа — обзор · огонь — большая кнопка</div>
@@ -124,6 +144,7 @@
     </div>
 
     <div class="status-line"><span id="lobbyStatus">Подключение к брокеру…</span></div>
+    <div class="lobby-map">КАРТА: <b id="lobbyMap">—</b></div>
     <div id="lobbyCountdown" class="hidden"></div>
 
     <ul id="playerList" class="player-list"></ul>
@@ -135,6 +156,113 @@
     </div>
 
     <p class="hint">Запустите игру у друга, введите этот код в поле «КОД КОМНАТЫ» — вы окажетесь на одной карте. Если список игроков пуст дольше 20 секунд, нажмите «СЕТЬ» — публичный брокер мог отклонить подписку.</p>
+  </div>
+</div>
+
+<!-- ============ SETTINGS ============ -->
+<div id="settings" class="screen hidden">
+  <div class="menu-inner narrow">
+    <h2 class="screen-title">НАСТРОЙКИ</h2>
+
+    <div class="menu-card">
+      <label class="range"><span>Чувствительность</span><input id="sensInput" type="range" min="0.3" max="3" step="0.05" value="1"><b id="sensVal">1.00</b></label>
+      <label class="range"><span>Графика</span><input id="qualInput" type="range" min="0" max="2" step="1" value="1"><b id="qualVal">Средняя</b></label>
+      <label class="range"><span>Звук</span><input id="volInput" type="range" min="0" max="1" step="0.05" value="0.9"><b id="volVal">90%</b></label>
+      <label class="range"><span>Обзор (FOV)</span><input id="fovInput" type="range" min="60" max="95" step="1" value="74"><b id="fovVal">74°</b></label>
+
+      <div class="switch-row">
+        <span>Инверсия мыши по Y</span>
+        <button id="invertBtn" class="switch"><i></i></button>
+      </div>
+
+      <div class="pick-row">
+        <span class="pick-label">ОНЛАЙН-ТРАНСПОРТ</span>
+        <div id="transportPick" class="chips">
+          <button class="chip" data-t="firebase">FIREBASE</button>
+          <button class="chip" data-t="mqtt">MQTT</button>
+        </div>
+      </div>
+
+      <div class="pick-row">
+        <span class="pick-label">FIREBASE CONFIG (JSON)</span>
+        <textarea id="fbConfig" class="cfg" rows="4" spellcheck="false"
+          placeholder='{"apiKey":"...","databaseURL":"https://xxx-default-rtdb.europe-west1.firebasedatabase.app","projectId":"..."}'></textarea>
+        <div class="btn-row">
+          <button id="btnFbSave" class="btn small">СОХРАНИТЬ</button>
+          <button id="btnFbTest" class="btn small">ПРОВЕРИТЬ</button>
+        </div>
+        <span id="fbStatus" class="fb-status"></span>
+      </div>
+
+      <div class="pick-row">
+        <span class="pick-label">ЦВЕТ ПРИЦЕЛА</span>
+        <div id="chPick" class="chips">
+          <button class="chip on" data-ch="#eafff0" style="color:#eafff0">СВЕТЛЫЙ</button>
+          <button class="chip" data-ch="#7dffb0" style="color:#7dffb0">ЗЕЛЁНЫЙ</button>
+          <button class="chip" data-ch="#ff9d2e" style="color:#ff9d2e">ОРАНЖ</button>
+          <button class="chip" data-ch="#67d4ff" style="color:#67d4ff">ГОЛУБОЙ</button>
+        </div>
+      </div>
+
+      <button id="btnSettingsBack" class="btn primary">НАЗАД</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ TUTORIAL ============ -->
+<div id="tutorial" class="screen hidden">
+  <div class="menu-inner narrow">
+    <h2 class="screen-title">КАК ИГРАТЬ</h2>
+    <div class="menu-card tut">
+      <div class="tut-row"><b>1</b><span>Левый стик — движение. Свайп по правой половине экрана — обзор.</span></div>
+      <div class="tut-row"><b>2</b><span>Большая кнопка — огонь, тап по экрану справа — одиночный выстрел.</span></div>
+      <div class="tut-row"><b>3</b><span>«ПРИЦЕЛ» сужает разброс, «ПАТРОН» перезаряжает, «СМЕНА» достаёт пистолет.</span></div>
+      <div class="tut-row"><b>4</b><span>Убийства дают опыт и открывают новое оружие. Матч — до 25 фрагов или 8 минут.</span></div>
+      <button id="btnTutorialOk" class="btn primary">ПОНЯТНО</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ PROFILE ============ -->
+<div id="profile" class="screen hidden">
+  <div class="menu-inner narrow">
+    <h2 class="screen-title">ПРОФИЛЬ</h2>
+
+    <div class="prof-head">
+      <div class="prof-lvl"><span>УРОВЕНЬ</span><b id="profLevel">1</b></div>
+      <div class="prof-xp">
+        <div class="prof-bar"><i id="profFill"></i></div>
+        <span id="profXp">0 / 400 XP</span>
+      </div>
+    </div>
+
+    <div id="profStats" class="stats"></div>
+
+    <div class="pick-row">
+      <span class="pick-label">СКИН ОРУЖИЯ</span>
+      <div id="skinPick" class="chips"></div>
+    </div>
+
+    <div class="btn-row">
+      <button id="btnProfileBack" class="btn primary">НАЗАД</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MATCH SUMMARY ============ -->
+<div id="summary" class="screen hidden">
+  <div class="menu-inner narrow">
+    <h2 class="screen-title" id="sumTitle">МАТЧ ЗАВЕРШЁН</h2>
+    <div id="sumStats" class="stats"></div>
+    <div class="sum-xp">
+      <b id="sumXp">+0 XP</b>
+      <div class="prof-bar"><i id="sumFill"></i></div>
+      <span id="sumLevel">УРОВЕНЬ 1</span>
+    </div>
+    <div class="btn-row col">
+      <button id="btnAgain" class="btn primary">ЕЩЁ МАТЧ</button>
+      <button id="btnToMenu" class="btn">В МЕНЮ</button>
+    </div>
   </div>
 </div>
 
@@ -165,6 +293,15 @@
 <script src="js/map.js"></script>
 <script src="js/models.js"></script>
 <script src="js/net.js"></script>
+<script src="js/net-fb.js"></script>
+<script src="js/profile.js"></script>
 <script src="js/game.js"></script>
+<script>
+  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () { });
+    });
+  }
+</script>
 </body>
 </html>

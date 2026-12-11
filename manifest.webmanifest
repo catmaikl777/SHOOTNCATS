@@ -1,0 +1,27 @@
+{
+  "name": "DUST YARD — мобильный 3D-шутер",
+  "short_name": "DUST YARD",
+  "description": "Тактический шутер от первого лица для телефона. Три арены, четыре ствола, прогрессия и онлайн на 2–3 игрока без своего сервера.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0a0c0e",
+  "theme_color": "#0a0c0e",
+  "lang": "ru",
+  "categories": ["games", "action"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

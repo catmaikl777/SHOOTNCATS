@@ -37,15 +37,69 @@ window.Models = (function () {
   // ============================================================
   //  ОРУЖИЕ В РУКАХ (вид от первого лица)
   // ============================================================
-  function buildWeapon(kind) {
+  function buildWeapon(kind, skin) {
     const g = new THREE.Group();
-    const metal = M('gunmetal', 0x50555c, 0.42, 0.65);
-    const steel = M('gunsteel', 0x777d85, 0.32, 0.8);
-    const dark = M('polymer', 0x272a2e, 0.68, 0.12);
-    const wood = M('gunwood', 0x7d4a22, 0.7, 0.0);
+    // своя палитра на каждый вьюмодель, чтобы скин не влиял на бойцов
+    const sc = skin || { metal: 0x50555c, wood: 0x7d4a22, dark: 0x272a2e };
+    const metal = new THREE.MeshStandardMaterial({ color: sc.metal, roughness: 0.42, metalness: 0.65 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x777d85, roughness: 0.32, metalness: 0.8 });
+    const dark = new THREE.MeshStandardMaterial({ color: sc.dark, roughness: 0.68, metalness: 0.12 });
+    const wood = new THREE.MeshStandardMaterial({ color: sc.wood, roughness: 0.7, metalness: 0.0 });
     const glow = M('sightGlow', 0xff3a1e, 0.3, 0.0, 0xff2a10);
     const glove = M('glove', 0x35322c, 0.9, 0.0);
     const sleeve = M('sleeve', 0x4a4a3c, 0.9, 0.0);
+
+    if (kind === 'smg') {
+      // ---------- ПП ----------
+      bx(0.052, 0.082, 0.30, 0, 0, 0.02, metal, g);
+      bx(0.058, 0.062, 0.14, 0, -0.004, -0.22, dark, g);      // цевьё
+      cyl(0.012, 0.012, 0.16, 0, 0.014, -0.36, steel, g, 8);   // ствол
+      bx(0.036, 0.036, 0.10, 0, 0.014, -0.42, dark, g);        // кожух
+      bx(0.05, 0.046, 0.10, 0, 0.062, 0.02, dark, g);          // верх
+      // коллиматор
+      bx(0.042, 0.03, 0.06, 0, 0.095, -0.06, dark, g);
+      bx(0.012, 0.012, 0.008, 0, 0.095, -0.09, glow, g);
+      // магазин вертикальный
+      bx(0.038, 0.19, 0.06, 0, -0.13, -0.02, dark, g);
+      // рукоять и складной приклад
+      const grip = bx(0.04, 0.11, 0.055, 0, -0.075, 0.13, dark, g);
+      grip.rotation.x = -0.28;
+      bx(0.028, 0.05, 0.16, 0, -0.02, 0.24, steel, g);
+      bx(0.05, 0.075, 0.03, 0, -0.02, 0.32, dark, g);
+      // руки
+      const rh = bx(0.072, 0.08, 0.1, 0.004, -0.055, 0.11, glove, g);
+      rh.rotation.x = -0.3;
+      bx(0.085, 0.072, 0.12, -0.012, -0.012, -0.235, glove, g);
+      bx(0.07, 0.07, 0.17, 0.03, -0.13, 0.24, sleeve, g).rotation.x = 0.55;
+      bx(0.066, 0.066, 0.18, -0.05, -0.09, -0.1, sleeve, g).rotation.x = 0.65;
+      g.userData.muzzle = new THREE.Vector3(0, 0.014, -0.47);
+      g.userData.kick = 0.8;
+      return g;
+    }
+
+    if (kind === 'shotgun') {
+      // ---------- дробовик ----------
+      bx(0.05, 0.075, 0.26, 0, 0, 0.02, metal, g);             // коробка
+      bx(0.058, 0.06, 0.16, 0, 0.004, -0.2, wood, g);          // цевьё-помпа
+      cyl(0.014, 0.014, 0.44, 0, 0.026, -0.46, steel, g, 10);   // ствол
+      cyl(0.011, 0.011, 0.36, 0, -0.008, -0.42, steel, g, 8);   // подствольный магазин
+      bx(0.012, 0.03, 0.014, 0, 0.048, -0.66, glow, g);         // мушка
+      bx(0.038, 0.075, 0.24, 0, 0.004, 0.28, wood, g);          // приклад
+      bx(0.045, 0.09, 0.035, 0, 0.0, 0.41, dark, g);
+      const grip = bx(0.04, 0.1, 0.055, 0, -0.07, 0.13, wood, g);
+      grip.rotation.x = -0.3;
+      bx(0.03, 0.02, 0.09, 0, -0.05, -0.16, dark, g);           // спусковая скоба
+      // руки
+      const rh = bx(0.072, 0.082, 0.1, 0.004, -0.055, 0.11, glove, g);
+      rh.rotation.x = -0.3;
+      const lh = bx(0.09, 0.078, 0.14, -0.012, 0.0, -0.2, glove, g);
+      lh.rotation.x = 0.05;
+      bx(0.07, 0.07, 0.17, 0.03, -0.13, 0.25, sleeve, g).rotation.x = 0.55;
+      bx(0.07, 0.07, 0.19, -0.05, -0.1, -0.08, sleeve, g).rotation.x = 0.6;
+      g.userData.muzzle = new THREE.Vector3(0, 0.026, -0.68);
+      g.userData.kick = 1.6;
+      return g;
+    }
 
     if (kind === 'pistol') {
       bx(0.05, 0.07, 0.22, 0, 0, -0.02, metal, g);

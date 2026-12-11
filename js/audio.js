@@ -153,6 +153,7 @@ window.Snd = (function () {
     let cfg = { crack: 2600, body: 900, boom: 92, punch: 1.0, len: 0.24 };
     if (kind === 'pistol') cfg = { crack: 3400, body: 1200, boom: 140, punch: 0.62, len: 0.17 };
     else if (kind === 'smg') cfg = { crack: 3000, body: 1050, boom: 120, punch: 0.7, len: 0.19 };
+    else if (kind === 'shotgun') cfg = { crack: 1700, body: 470, boom: 58, punch: 1.75, len: 0.36 };
     else if (kind === 'sniper') cfg = { crack: 2200, body: 620, boom: 70, punch: 1.35, len: 0.42 };
 
     const v = 0.92 + Math.random() * 0.16;

@@ -7,7 +7,7 @@
    Реализован минимальный MQTT-клиент (CONNECT/SUBSCRIBE/PUBLISH/
    PINGREQ), чтобы не тянуть внешние библиотеки.
    ============================================================ */
-window.Net = (function () {
+window.NetMQTT = (function () {
   'use strict';
 
   const BROKERS = [
@@ -106,9 +106,23 @@ window.Net = (function () {
     return packet(3, 0, concat([strBytes(topic), payload]));
   }
 
+  // общий идентификатор на вкладку: переживает выбор транспорта
+  function clientId() {
+    try {
+      let id = sessionStorage.getItem('dustyard.cid.v1');
+      if (!id) {
+        id = Math.random().toString(36).slice(2, 7).toUpperCase();
+        sessionStorage.setItem('dustyard.cid.v1', id);
+      }
+      return id;
+    } catch (e) {
+      return Math.random().toString(36).slice(2, 7).toUpperCase();
+    }
+  }
+
   // ---------------- состояние ----------------
   const net = {
-    id: Math.random().toString(36).slice(2, 7).toUpperCase(),
+    id: clientId(),
     name: 'БОЕЦ',
     room: '',
     topic: '',
@@ -667,3 +681,6 @@ window.Net = (function () {
     get topic() { return net.topic; }
   };
 })();
+
+// по умолчанию — MQTT; game.js может переключить на Firebase
+window.Net = window.NetMQTT;

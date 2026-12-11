@@ -1,5 +1,6 @@
 /* ============================================================
-   DUST YARD — карта «Пыльный двор»
+   DUST YARD — карты
+   Три арены: «Пыльный двор», «Склад», «Ночные доки».
    Геометрия собирается из примитивов и сливается в один меш
    на материал (низкий draw call на телефоне).
    ============================================================ */
@@ -10,34 +11,69 @@ window.World = (function () {
   const buckets = new Map();     // material -> {pos:[],nor:[],uv:[]}
   let root = null;
   let groundMesh = null;
+  let groundMat = null;
+  let currentMap = 'yard';
+  let currentTheme = null;
+  let spawnsList = [];
+  const mapLights = [];
 
   const MATDEF = {
-    brick:    { tex: 'brick',    tile: 2.4, rough: 0.94, metal: 0.0, bump: 0.05 },
-    plaster:  { tex: 'plaster',  tile: 3.0, rough: 0.95, metal: 0.0, bump: 0.045 },
+    brick: { tex: 'brick', tile: 2.4, rough: 0.94, metal: 0.0, bump: 0.05 },
+    plaster: { tex: 'plaster', tile: 3.0, rough: 0.95, metal: 0.0, bump: 0.045 },
     concrete: { tex: 'concrete', tile: 2.2, rough: 0.93, metal: 0.0, bump: 0.04 },
-    wood:     { tex: 'wood',     tile: 1.3, rough: 0.88, metal: 0.0, bump: 0.03 },
-    burlap:   { tex: 'burlap',   tile: 1.1, rough: 1.0,  metal: 0.0, bump: 0.05 },
-    steel:    { tex: 'steel',    tile: 1.6, rough: 0.52, metal: 0.65, bump: 0.02 },
-    floor:    { tex: 'floor',    tile: 2.0, rough: 0.86, metal: 0.0, bump: 0.03 },
+    wood: { tex: 'wood', tile: 1.3, rough: 0.88, metal: 0.0, bump: 0.03 },
+    burlap: { tex: 'burlap', tile: 1.1, rough: 1.0, metal: 0.0, bump: 0.05 },
+    steel: { tex: 'steel', tile: 1.6, rough: 0.52, metal: 0.65, bump: 0.02, color: 0xc9ced4 },
+    floor: { tex: 'floor', tile: 2.0, rough: 0.86, metal: 0.0, bump: 0.03 },
     metalOrange: { tex: 'metalOrange', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.02 },
-    metalBlue:   { tex: 'metalBlue',   tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.02 },
-    metalGreen:  { tex: 'metalGreen',  tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.02 }
+    metalBlue: { tex: 'metalBlue', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.02 },
+    metalGreen: { tex: 'metalGreen', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.02 }
   };
 
   const materials = {};
 
+  // ============================================================
+  //  ТЕМЫ
+  // ============================================================
+  const THEMES = {
+    yard: {
+      skyTop: 0x79a6d8, skyMid: 0xe7d3aa, skyBot: 0xf0dcb4,
+      sun: 0xfff0d6, sunPos: [26, 54, 34], sunInt: 2.9,
+      hemiSky: 0xc3d8f0, hemiGround: 0xc39a63, hemiInt: 1.05,
+      ambient: 0xffe2bd, ambInt: 0.32,
+      fog: 0xd7c19a, fogNear: 55, fogFar: 165, exposure: 1.05,
+      ground: { tex: 'sand', repeat: 12.8, tint: 0xffffff, bump: 0.06 }
+    },
+    warehouse: {
+      skyTop: 0x39424b, skyMid: 0x5c6064, skyBot: 0x3a3733,
+      sun: 0xe6ecf2, sunPos: [-18, 46, 26], sunInt: 1.6,
+      hemiSky: 0xb9c4d2, hemiGround: 0x6a5f4e, hemiInt: 1.55,
+      ambient: 0xffe8c8, ambInt: 1.15,
+      fog: 0x4a4b48, fogNear: 26, fogFar: 95, exposure: 1.22,
+      ground: { tex: 'floor', repeat: 9, tint: 0xcac6bc, bump: 0.03 }
+    },
+    docks: {
+      skyTop: 0x0d1730, skyMid: 0x22345a, skyBot: 0x33343f,
+      sun: 0xa8c6ff, sunPos: [-34, 52, -22], sunInt: 1.15,
+      hemiSky: 0x7d92bc, hemiGround: 0x3a342c, hemiInt: 0.95,
+      ambient: 0x54689a, ambInt: 0.95,
+      fog: 0x1a2438, fogNear: 26, fogFar: 115, exposure: 1.28,
+      ground: { tex: 'concrete', repeat: 11, tint: 0xa2a2ad, bump: 0.04 }
+    }
+  };
+
   function buildMaterials() {
+    if (materials.brick) return;
     for (const key in MATDEF) {
       const d = MATDEF[key];
-      const m = new THREE.MeshStandardMaterial({
+      materials[key] = new THREE.MeshStandardMaterial({
         map: Tex.get(d.tex),
         bumpMap: Tex.bump(d.tex),
         bumpScale: d.bump,
         roughness: d.rough,
         metalness: d.metal,
-        color: 0xffffff
+        color: d.color || 0xffffff
       });
-      materials[key] = m;
     }
   }
 
@@ -77,7 +113,6 @@ window.World = (function () {
   const _v = new THREE.Vector3();
   const _s = new THREE.Vector3(1, 1, 1);
 
-  // бокс: (cx,cy,cz) — центр, размеры w,h,d, поворот вокруг Y в градусах
   // opt: collide, ry, bulletOnly (бьётся пулей, но не мешает ходьбе)
   function box(cx, cy, cz, w, h, d, mat, opt) {
     opt = opt || {};
@@ -93,7 +128,6 @@ window.World = (function () {
     emit(mat, ng, _m);
 
     if (opt.collide !== false) {
-      // AABB вокруг повёрнутого бокса
       const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry));
       const hw = (w * c + d * s) / 2, hd = (w * s + d * c) / 2;
       colliders.push({
@@ -107,7 +141,6 @@ window.World = (function () {
     return { cx, cy, cz, w, h, d };
   }
 
-  // опора на землю: cy = y0 + h/2
   function boxG(cx, cz, w, h, d, mat, y0, opt) {
     y0 = y0 || 0;
     return box(cx, y0 + h / 2, cz, w, h, d, mat, opt);
@@ -130,130 +163,64 @@ window.World = (function () {
     }
   }
 
-  // ============================================================
-  //  ПОСТРОЙКА
-  // ============================================================
-  function build(scene) {
-    buildMaterials();
-    root = new THREE.Group();
-    root.name = 'world';
-
-    buildGround();
-    buildOuterWalls();
-    buildCentralBuilding();
-    buildContainerYard();
-    buildWestLane();
-    buildEastLane();
-    buildSpawnA();
-    buildSpawnB();
-    buildPlatform();
-    buildClutter();
-
-    flushBuckets();
-    scene.add(root);
-
-    return { root: root, colliders: colliders };
+  function glowBox(cx, cy, cz, w, h, d, color) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshBasicMaterial({ color: color }));
+    m.position.set(cx, cy, cz);
+    root.add(m);
+    return m;
   }
 
+  function lamp(x, y, z, color, intensity, dist) {
+    glowBox(x, y, z, 0.6, 0.12, 0.6, color);
+    const l = new THREE.PointLight(color, intensity, dist, 2);
+    l.position.set(x, y - 0.3, z);
+    root.add(l);
+    mapLights.push(l);
+    return l;
+  }
+
+  // ============================================================
+  //  ЗЕМЛЯ
+  // ============================================================
   function buildGround() {
-    const g = new THREE.PlaneGeometry(90, 90, 1, 1);
-    const mat = new THREE.MeshStandardMaterial({
-      map: Tex.get('sand'),
-      bumpMap: Tex.bump('sand'),
-      bumpScale: 0.06,
-      roughness: 0.97,
-      metalness: 0.0
+    const th = currentTheme.ground;
+    const g = new THREE.PlaneGeometry(110, 110, 1, 1);
+    groundMat = new THREE.MeshStandardMaterial({
+      map: Tex.get(th.tex),
+      bumpMap: Tex.bump(th.tex),
+      bumpScale: th.bump,
+      roughness: 0.96,
+      metalness: 0.0,
+      color: th.tint
     });
-    mat.map.repeat.set(90 / 7, 90 / 7);
-    mat.bumpMap.repeat.set(90 / 7, 90 / 7);
-    groundMesh = new THREE.Mesh(g, mat);
+    groundMat.map.repeat.set(th.repeat, th.repeat);
+    groundMat.bumpMap.repeat.set(th.repeat, th.repeat);
+    groundMesh = new THREE.Mesh(g, groundMat);
     groundMesh.rotation.x = -Math.PI / 2;
     groundMesh.receiveShadow = true;
-    groundMesh.position.y = 0;
     root.add(groundMesh);
 
-    // «пятаки» утоптанной земли / бетона
+    // пятна утоптанной земли / лужи
+    const dark = currentMap === 'docks';
     const patchMat = new THREE.MeshStandardMaterial({
-      map: Tex.get('concrete'), roughness: .96, metalness: 0, color: 0xb6a888,
-      transparent: true, opacity: .55, depthWrite: false
+      map: Tex.get('concrete'),
+      roughness: 0.9, metalness: 0,
+      color: dark ? 0x2b3038 : 0xb6a888,
+      transparent: true, opacity: dark ? 0.55 : 0.5, depthWrite: false
     });
-    for (let i = 0; i < 7; i++) {
-      const s = 4 + Math.random() * 7;
+    for (let i = 0; i < 9; i++) {
+      const s = 3 + Math.random() * 8;
       const p = new THREE.Mesh(new THREE.CircleGeometry(s, 14), patchMat);
       p.rotation.x = -Math.PI / 2;
-      p.position.set((Math.random() - .5) * 46, 0.012 + i * 0.001, (Math.random() - .5) * 46);
+      p.position.set((Math.random() - .5) * 50, 0.012 + i * 0.001, (Math.random() - .5) * 50);
       root.add(p);
     }
   }
 
-  function buildOuterWalls() {
-    const H = 7.5, T = 1.0;
-    boxG(0, -30, 62, H, T, 'brick');
-    boxG(0, 30, 62, H, T, 'brick');
-    boxG(-30, 0, T, H, 60, 'brick');
-    boxG(30, 0, T, H, 60, 'brick');
-
-    // зубцы поверх стен
-    for (let i = -28; i <= 28; i += 2.6) {
-      boxG(i, -30, 0.9, 0.85, T * 0.85, 'brick', H);
-      boxG(i, 30, 0.9, 0.85, T * 0.85, 'brick', H);
-      boxG(-30, i, T * 0.85, 0.85, 0.9, 'brick', H);
-      boxG(30, i, T * 0.85, 0.85, 0.9, 'brick', H);
-    }
-    // угловые башни
-    [[-29, -29], [29, -29], [-29, 29], [29, 29]].forEach(function (c) {
-      boxG(c[0], c[1], 4.2, 9.5, 4.2, 'brick', 0);
-      boxG(c[0], c[1], 4.6, 0.5, 4.6, 'concrete', 9.5);
-    });
-  }
-
-  // -------- центральное здание с арками --------
-  function buildCentralBuilding() {
-    const H = 4.8, T = 0.7, X = 10, Z = 8, GAP = 1.7;
-
-    // запад/восток (стены вдоль Z)
-    [-X, X].forEach(function (x) {
-      boxG(x, -(Z + GAP) / 2, T, H, Z - GAP, 'plaster');
-      boxG(x, (Z + GAP) / 2, T, H, Z - GAP, 'plaster');
-      // перемычка над аркой
-      boxG(x, 0, T, H - 3.2, GAP * 2, 'plaster', 3.2);
-    });
-    // север/юг (стены вдоль X)
-    [-Z, Z].forEach(function (z) {
-      boxG(-(X + GAP) / 2, z, X - GAP, H, T, 'plaster');
-      boxG((X + GAP) / 2, z, X - GAP, H, T, 'plaster');
-      boxG(0, z, GAP * 2, H - 3.2, T, 'plaster', 3.2);
-    });
-    // угловые пилоны
-    [[-X, -Z], [X, -Z], [-X, Z], [X, Z]].forEach(function (p) {
-      boxG(p[0], p[1], 1.5, H + .5, 1.5, 'plaster');
-      boxG(p[0], p[1], 1.9, .3, 1.9, 'concrete', H + .5);
-    });
-
-    // балки под крышей
-    for (let i = -1; i <= 1; i++) {
-      box(0, 3.9, i * 3.4, 19.2, 0.3, 0.35, 'wood', { collide: false });
-    }
-    // внутренний подиум
-    boxG(0, 0, 4.6, 0.9, 4.6, 'floor');
-    boxG(0, 0, 4.2, 0.35, 4.2, 'concrete', 0.9);
-    // ящики на подиуме
-    boxG(-1.1, -1.1, 1.1, 1.1, 1.1, 'wood', 1.25);
-    boxG(1.2, 1.0, 1.1, 1.1, 1.1, 'wood', 1.25);
-    boxG(1.2, 1.0, 1.1, 1.1, 1.1, 'wood', 2.35);
-
-    // колонны внутри по углам
-    [[-7, -5], [7, -5], [-7, 5], [7, 5]].forEach(function (p) {
-      boxG(p[0], p[1], 0.8, H, 0.8, 'concrete');
-    });
-
-    // мешки с песком у южного входа
-    sandbagRow(-4.5, 9.6, 4, 0);
-    sandbagRow(4.0, 9.6, 3, 0);
-    // и у восточного входа
-    sandbagRow(11.2, 2.6, 3, 90);
-  }
-
+  // ============================================================
+  //  ОБЩИЕ ОБЪЕКТЫ
+  // ============================================================
   function sandbagRow(x, z, count, ry) {
     const dx = ry ? 0 : 1.05, dz = ry ? 1.05 : 0;
     for (let i = 0; i < count; i++) {
@@ -264,158 +231,6 @@ window.World = (function () {
     }
   }
 
-  // -------- контейнерный двор (северо-восток) --------
-  function buildContainerYard() {
-    const c = [
-      { x: 17, z: -19, w: 6.1, h: 2.6, d: 2.55, mat: 'metalOrange', ry: 0, y: 0 },
-      { x: 17, z: -19, w: 6.1, h: 2.6, d: 2.55, mat: 'metalBlue', ry: 0, y: 2.6 },
-      { x: 23.5, z: -13, w: 2.55, h: 2.6, d: 6.1, mat: 'metalGreen', ry: 0, y: 0 },
-      { x: 12.5, z: -10.5, w: 2.55, h: 2.6, d: 6.1, mat: 'metalOrange', ry: 0, y: 0 },
-      { x: 22, z: -23, w: 6.1, h: 2.6, d: 2.55, mat: 'metalBlue', ry: 0, y: 0 }
-    ];
-    c.forEach(function (b) {
-      boxG(b.x, b.z, b.w, b.h, b.d, b.mat, b.y);
-      // торцевые рёбра жёсткости
-      const along = b.w > b.d;
-      const ex = along ? b.w / 2 : 0, ez = along ? 0 : b.d / 2;
-      const ew = along ? 0.12 : b.w * 0.98, ed = along ? b.d * 0.98 : 0.12;
-      box(b.x + ex, b.y + b.h / 2, b.z + ez, ew, b.h * .96, ed, 'steel', { collide: false });
-      box(b.x - ex, b.y + b.h / 2, b.z - ez, ew, b.h * .96, ed, 'steel', { collide: false });
-      // крыша-рёбра
-      for (let i = -2; i <= 2; i++) {
-        box(b.x + (along ? i * 1.1 : 0), b.y + b.h + .04, b.z + (along ? 0 : i * 1.1),
-          along ? .1 : b.w * .95, .08, along ? b.d * .95 : .1, 'steel', { collide: false });
-      }
-    });
-
-    // лестница на контейнер: верхняя ступень упирается в торец (z = -7.45)
-    stairs(12.6, -4.09, 0, -1, 1.6, 13, 0.2, 0.28, 'steel');
-
-    // ящики между контейнерами
-    crateStack(19.5, -9.5, 2);
-    crateStack(9.0, -13.5, 1);
-    crateStack(26.0, -19.5, 2);
-    barrels(14.0, -22.5, 4);
-  }
-
-  // -------- западная линия --------
-  function buildWestLane() {
-    // грузовик
-    truck(-19.5, -3.0, 0);
-
-    // бетонные блоки-укрытия
-    boxG(-24, -12, 3.0, 1.15, 0.45, 'concrete');
-    boxG(-24.6, -11.4, 2.2, 0.55, 0.4, 'concrete');
-    boxG(-13, -15.5, 0.45, 1.15, 3.0, 'concrete');
-    boxG(-8.5, -20.5, 3.4, 1.2, 0.5, 'concrete');
-
-    crateStack(-14.5, -8.0, 3);
-    crateStack(-20.0, -19.0, 2);
-    barrels(-9.5, -24.5, 5);
-    barrels(-25.5, -18.5, 3);
-
-    // разрушенная стена
-    for (let i = 0; i < 5; i++) {
-      const h = 1.2 + Math.random() * 1.5;
-      boxG(-5.0, -26.0 + i * 0.9, 0.7, h, 0.8, 'brick');
-    }
-    // песчаные мешки
-    sandbagRow(-16.5, 4.0, 4, 0);
-    sandbagRow(-27.0, -7.0, 3, 90);
-  }
-
-  // -------- восточная линия --------
-  function buildEastLane() {
-    boxG(25, 6, 0.45, 1.2, 3.4, 'concrete');
-    boxG(19, 13, 3.4, 1.2, 0.45, 'concrete');
-    crateStack(26.5, 9.0, 2);
-    crateStack(16.5, 20.0, 3);
-    crateStack(9.5, 15.5, 1);
-    barrels(27.5, 15.0, 4);
-    barrels(13.0, 24.0, 3);
-    sandbagRow(21.0, -2.0, 4, 90);
-    sandbagRow(11.0, 21.0, 3, 0);
-
-    // маленькая пристройка
-    boxG(27.0, -2.0, 5.0, 3.2, 0.6, 'plaster');
-    boxG(27.0, -2.0, 5.0, 0.25, 4.0, 'concrete', 3.2);
-    boxG(24.7, -2.0, 0.6, 3.2, 3.4, 'plaster');
-    boxG(29.4, -2.0, 0.6, 3.2, 3.4, 'plaster');
-    boxG(24.7, -2.0, 0.6, 1.2, 3.4, 'plaster');
-  }
-
-  // -------- спавн A (северо-запад) --------
-  function buildSpawnA() {
-    boxG(-24, -26, 8.4, 2.6, 0.5, 'plaster');
-    boxG(-24, -26, 8.4, 0.2, 3.2, 'concrete', 2.6);
-    crateStack(-27.5, -23.0, 1);
-    crateStack(-20.0, -27.5, 1);
-    // знак
-    boxG(-24, -25.4, 1.6, 0.5, 0.08, 'steel', 2.0, { collide: false });
-  }
-
-  // -------- спавн B (юго-восток) --------
-  function buildSpawnB() {
-    boxG(24, 26, 8.4, 2.6, 0.5, 'plaster');
-    boxG(24, 26, 8.4, 0.2, 3.2, 'concrete', 2.6);
-    crateStack(27.2, 22.8, 1);
-    crateStack(20.2, 27.5, 1);
-    boxG(24, 25.4, 1.6, 0.5, 0.08, 'steel', 2.0, { collide: false });
-  }
-
-  // -------- платформа (юго-запад) --------
-  function buildPlatform() {
-    const y = 2.9;
-    boxG(-21, 16, 11.0, 0.45, 8.0, 'concrete', y - 0.45);
-    // опоры
-    [[-26, 12.5], [-16.2, 12.5], [-26, 19.5], [-16.2, 19.5]].forEach(function (p) {
-      boxG(p[0], p[1], 0.6, y - 0.45, 0.6, 'concrete');
-    });
-    // ограждение
-    for (let i = 0; i < 5; i++) {
-      boxG(-26 + i * 2.4, 12.1, 2.2, 1.05, 0.15, 'steel', y);
-    }
-    boxG(-15.5, 16, 0.15, 1.05, 8.0, 'steel', y);
-    // лестница с юга: ступени поднимаются к краю площадки (z = 20)
-    stairs(-21, 24.2, 0, -1, 2.2, 15, 0.194, 0.3, 'concrete');
-    // ящики на платформе
-    crateStack(-24.5, 18.2, 1, y);
-    crateStack(-18.0, 18.6, 2, y);
-  }
-
-  // -------- мелкий декор --------
-  function buildClutter() {
-    const rnd = Math.random;
-    // покрышки
-    for (let i = 0; i < 8; i++) {
-      const x = (rnd() - .5) * 44, z = (rnd() - .5) * 44;
-      if (Math.abs(x) < 12 && Math.abs(z) < 10) continue;
-      const t = new THREE.TorusGeometry(0.42, 0.16, 6, 12);
-      t.rotateX(Math.PI / 2);
-      const ng = t.toNonIndexed(); t.dispose();
-      _e.set(0, rnd() * 3, 0); _q.setFromEuler(_e);
-      _m.compose(_v.set(x, 0.16 + (rnd() < .3 ? 0.32 : 0), z), _q, _s);
-      emit('steel', ng, _m);
-      colliders.push({ x0: x - .55, x1: x + .55, y0: 0, y1: .42, z0: z - .55, z1: z + .55, mat: 'steel', metal: true });
-    }
-    // поддоны
-    for (let i = 0; i < 6; i++) {
-      const x = (rnd() - .5) * 40, z = (rnd() - .5) * 40;
-      boxG(x, z, 1.4, 0.16, 1.1, 'wood', 0, { collide: false, ry: rnd() * 90 });
-    }
-    // обломки
-    for (let i = 0; i < 26; i++) {
-      const x = (rnd() - .5) * 52, z = (rnd() - .5) * 52;
-      const s = 0.2 + rnd() * 0.45;
-      boxG(x, z, s, s * .7, s * 1.2, 'concrete', 0, { collide: false, ry: rnd() * 180 });
-    }
-    // трубы вдоль стен
-    for (let i = 0; i < 3; i++) {
-      cylinder(-29.2, 1.4 + i * 0.9, -12 + i * 9, 0.16, 9, 'steel', 8, { collide: false });
-    }
-  }
-
-  // ---------- составные объекты ----------
   function crateStack(x, z, levels, y0) {
     y0 = y0 || 0;
     for (let l = 0; l < levels; l++) {
@@ -426,7 +241,6 @@ window.World = (function () {
         box(x + off, y0 + l * 1.18 + 0.59, z + (Math.random() - .5) * .3, 1.18, 1.18, 1.18, 'wood', { ry: ry });
       }
     }
-    // малый ящик-ступенька
     boxG(x + 1.4, z + 1.1, 0.6, 0.55, 0.6, 'wood', y0);
   }
 
@@ -443,14 +257,10 @@ window.World = (function () {
   }
 
   function truck(x, z, ry) {
-    // кабина
     box(x - 2.6, 1.35, z, 2.2, 2.1, 2.4, 'metalBlue');
     box(x - 2.6, 2.55, z, 2.0, 0.5, 2.2, 'metalBlue', { collide: false });
-    // стекло
     box(x - 3.62, 1.75, z, 0.12, 0.85, 1.9, 'steel', { collide: false });
-    // кузов
     box(x + 1.1, 1.45, z, 4.6, 2.5, 2.5, 'metalOrange');
-    // колёса
     [[-2.8, -1.25], [-2.8, 1.25], [2.2, -1.25], [2.2, 1.25]].forEach(function (w) {
       const g = new THREE.CylinderGeometry(0.55, 0.55, 0.4, 12);
       g.rotateZ(Math.PI / 2);
@@ -461,8 +271,19 @@ window.World = (function () {
     });
   }
 
-  // Ступени: видимая геометрия + невидимый пандус для физики.
-  // Пандус даёт плавный подъём без «прыжков» на каждой ступеньке.
+  function container(x, z, w, h, d, y, mat) {
+    boxG(x, z, w, h, d, mat, y);
+    const along = w > d;
+    const ex = along ? w / 2 : 0, ez = along ? 0 : d / 2;
+    const ew = along ? 0.12 : w * 0.98, ed = along ? d * 0.98 : 0.12;
+    box(x + ex, y + h / 2, z + ez, ew, h * .96, ed, 'steel', { collide: false });
+    box(x - ex, y + h / 2, z - ez, ew, h * .96, ed, 'steel', { collide: false });
+    for (let i = -2; i <= 2; i++) {
+      box(x + (along ? i * 1.1 : 0), y + h + .04, z + (along ? 0 : i * 1.1),
+        along ? .1 : w * .95, .08, along ? d * .95 : .1, 'steel', { collide: false });
+    }
+  }
+
   function stairs(x, z, dx, dz, width, steps, stepH, stepD, mat) {
     const totalH = steps * stepH;
     const totalD = steps * stepD;
@@ -489,7 +310,394 @@ window.World = (function () {
     });
   }
 
-  // ---------- финализация ----------
+  // ============================================================
+  //  КАРТА 1 — ПЫЛЬНЫЙ ДВОР
+  // ============================================================
+  function buildYard() {
+    const H = 7.5, T = 1.0;
+    boxG(0, -30, 62, H, T, 'brick');
+    boxG(0, 30, 62, H, T, 'brick');
+    boxG(-30, 0, T, H, 60, 'brick');
+    boxG(30, 0, T, H, 60, 'brick');
+
+    for (let i = -28; i <= 28; i += 2.6) {
+      boxG(i, -30, 0.9, 0.85, T * 0.85, 'brick', H);
+      boxG(i, 30, 0.9, 0.85, T * 0.85, 'brick', H);
+      boxG(-30, i, T * 0.85, 0.85, 0.9, 'brick', H);
+      boxG(30, i, T * 0.85, 0.85, 0.9, 'brick', H);
+    }
+    [[-29, -29], [29, -29], [-29, 29], [29, 29]].forEach(function (c) {
+      boxG(c[0], c[1], 4.2, 9.5, 4.2, 'brick', 0);
+      boxG(c[0], c[1], 4.6, 0.5, 4.6, 'concrete', 9.5);
+    });
+
+    // центральное здание
+    const BH = 4.8, BT = 0.7, X = 10, Z = 8, GAP = 1.7;
+    [-X, X].forEach(function (x) {
+      boxG(x, -(Z + GAP) / 2, BT, BH, Z - GAP, 'plaster');
+      boxG(x, (Z + GAP) / 2, BT, BH, Z - GAP, 'plaster');
+      boxG(x, 0, BT, BH - 3.2, GAP * 2, 'plaster', 3.2);
+    });
+    [-Z, Z].forEach(function (z) {
+      boxG(-(X + GAP) / 2, z, X - GAP, BH, BT, 'plaster');
+      boxG((X + GAP) / 2, z, X - GAP, BH, BT, 'plaster');
+      boxG(0, z, GAP * 2, BH - 3.2, BT, 'plaster', 3.2);
+    });
+    [[-X, -Z], [X, -Z], [-X, Z], [X, Z]].forEach(function (p) {
+      boxG(p[0], p[1], 1.5, BH + .5, 1.5, 'plaster');
+      boxG(p[0], p[1], 1.9, .3, 1.9, 'concrete', BH + .5);
+    });
+    for (let i = -1; i <= 1; i++) box(0, 3.9, i * 3.4, 19.2, 0.3, 0.35, 'wood', { collide: false });
+    boxG(0, 0, 4.6, 0.9, 4.6, 'floor');
+    boxG(0, 0, 4.2, 0.35, 4.2, 'concrete', 0.9);
+    boxG(-1.1, -1.1, 1.1, 1.1, 1.1, 'wood', 1.25);
+    boxG(1.2, 1.0, 1.1, 1.1, 1.1, 'wood', 1.25);
+    boxG(1.2, 1.0, 1.1, 1.1, 1.1, 'wood', 2.35);
+    [[-7, -5], [7, -5], [-7, 5], [7, 5]].forEach(function (p) {
+      boxG(p[0], p[1], 0.8, BH, 0.8, 'concrete');
+    });
+    sandbagRow(-4.5, 9.6, 4, 0);
+    sandbagRow(4.0, 9.6, 3, 0);
+    sandbagRow(11.2, 2.6, 3, 90);
+
+    // контейнерный двор
+    const cont = [
+      { x: 17, z: -19, w: 6.1, h: 2.6, d: 2.55, mat: 'metalOrange', y: 0 },
+      { x: 17, z: -19, w: 6.1, h: 2.6, d: 2.55, mat: 'metalBlue', y: 2.6 },
+      { x: 23.5, z: -13, w: 2.55, h: 2.6, d: 6.1, mat: 'metalGreen', y: 0 },
+      { x: 12.5, z: -10.5, w: 2.55, h: 2.6, d: 6.1, mat: 'metalOrange', y: 0 },
+      { x: 22, z: -23, w: 6.1, h: 2.6, d: 2.55, mat: 'metalBlue', y: 0 }
+    ];
+    cont.forEach(function (b) { container(b.x, b.z, b.w, b.h, b.d, b.y, b.mat); });
+    stairs(12.6, -4.09, 0, -1, 1.6, 13, 0.2, 0.28, 'steel');
+    crateStack(19.5, -9.5, 2);
+    crateStack(9.0, -13.5, 1);
+    crateStack(26.0, -19.5, 2);
+    barrels(14.0, -22.5, 4);
+
+    // западная линия
+    truck(-19.5, -3.0, 0);
+    boxG(-24, -12, 3.0, 1.15, 0.45, 'concrete');
+    boxG(-24.6, -11.4, 2.2, 0.55, 0.4, 'concrete');
+    boxG(-13, -15.5, 0.45, 1.15, 3.0, 'concrete');
+    boxG(-8.5, -20.5, 3.4, 1.2, 0.5, 'concrete');
+    crateStack(-14.5, -8.0, 3);
+    crateStack(-20.0, -19.0, 2);
+    barrels(-9.5, -24.5, 5);
+    barrels(-25.5, -18.5, 3);
+    for (let i = 0; i < 5; i++) boxG(-5.0, -26.0 + i * 0.9, 0.7, 1.2 + Math.random() * 1.5, 0.8, 'brick');
+    sandbagRow(-16.5, 4.0, 4, 0);
+    sandbagRow(-27.0, -7.0, 3, 90);
+
+    // восточная линия
+    boxG(25, 6, 0.45, 1.2, 3.4, 'concrete');
+    boxG(19, 13, 3.4, 1.2, 0.45, 'concrete');
+    crateStack(26.5, 9.0, 2);
+    crateStack(16.5, 20.0, 3);
+    crateStack(9.5, 15.5, 1);
+    barrels(27.5, 15.0, 4);
+    barrels(13.0, 24.0, 3);
+    sandbagRow(21.0, -2.0, 4, 90);
+    sandbagRow(11.0, 21.0, 3, 0);
+    boxG(27.0, -2.0, 5.0, 3.2, 0.6, 'plaster');
+    boxG(27.0, -2.0, 5.0, 0.25, 4.0, 'concrete', 3.2);
+    boxG(24.7, -2.0, 0.6, 3.2, 3.4, 'plaster');
+    boxG(29.4, -2.0, 0.6, 3.2, 3.4, 'plaster');
+
+    // спавны
+    boxG(-24, -26, 8.4, 2.6, 0.5, 'plaster');
+    boxG(-24, -26, 8.4, 0.2, 3.2, 'concrete', 2.6);
+    crateStack(-27.5, -23.0, 1);
+    crateStack(-20.0, -27.5, 1);
+    boxG(24, 26, 8.4, 2.6, 0.5, 'plaster');
+    boxG(24, 26, 8.4, 0.2, 3.2, 'concrete', 2.6);
+    crateStack(27.2, 22.8, 1);
+    crateStack(20.2, 27.5, 1);
+
+    // эстакада
+    const PY = 2.9;
+    boxG(-21, 16, 11.0, 0.45, 8.0, 'concrete', PY - 0.45);
+    [[-26, 12.5], [-16.2, 12.5], [-26, 19.5], [-16.2, 19.5]].forEach(function (p) {
+      boxG(p[0], p[1], 0.6, PY - 0.45, 0.6, 'concrete');
+    });
+    for (let i = 0; i < 5; i++) boxG(-26 + i * 2.4, 12.1, 2.2, 1.05, 0.15, 'steel', PY);
+    boxG(-15.5, 16, 0.15, 1.05, 8.0, 'steel', PY);
+    stairs(-21, 24.2, 0, -1, 2.2, 15, 0.194, 0.3, 'concrete');
+    crateStack(-24.5, 18.2, 1, PY);
+    crateStack(-18.0, 18.6, 2, PY);
+
+    // мелочь
+    scatterClutter();
+  }
+
+  function scatterClutter() {
+    const rnd = Math.random;
+    for (let i = 0; i < 8; i++) {
+      const x = (rnd() - .5) * 44, z = (rnd() - .5) * 44;
+      if (Math.abs(x) < 12 && Math.abs(z) < 10) continue;
+      const t = new THREE.TorusGeometry(0.42, 0.16, 6, 12);
+      t.rotateX(Math.PI / 2);
+      const ng = t.toNonIndexed(); t.dispose();
+      _e.set(0, rnd() * 3, 0); _q.setFromEuler(_e);
+      _m.compose(_v.set(x, 0.16 + (rnd() < .3 ? 0.32 : 0), z), _q, _s);
+      emit('steel', ng, _m);
+      colliders.push({ x0: x - .55, x1: x + .55, y0: 0, y1: .42, z0: z - .55, z1: z + .55, mat: 'steel', metal: true });
+    }
+    for (let i = 0; i < 6; i++) {
+      const x = (rnd() - .5) * 40, z = (rnd() - .5) * 40;
+      boxG(x, z, 1.4, 0.16, 1.1, 'wood', 0, { collide: false, ry: rnd() * 90 });
+    }
+    for (let i = 0; i < 26; i++) {
+      const x = (rnd() - .5) * 52, z = (rnd() - .5) * 52;
+      const s = 0.2 + rnd() * 0.45;
+      boxG(x, z, s, s * .7, s * 1.2, 'concrete', 0, { collide: false, ry: rnd() * 180 });
+    }
+  }
+
+  // ============================================================
+  //  КАРТА 2 — СКЛАД
+  // ============================================================
+  function buildWarehouse() {
+    const W = 16, H = 9.2, T = 1.0;
+
+    // стены и крыша
+    boxG(0, -W, 2 * W + T, H, T, 'concrete');
+    boxG(0, W, 2 * W + T, H, T, 'concrete');
+    boxG(-W, 0, T, H, 2 * W, 'brick');
+    boxG(W, 0, T, H, 2 * W, 'brick');
+    box(0, H + 0.35, 0, 2 * W + 1.4, 0.7, 2 * W + 1.4, 'concrete', { collide: true });
+
+    // балки
+    for (let i = -12; i <= 12; i += 4) {
+      box(i, H - 0.45, 0, 0.35, 0.5, 2 * W - 1, 'steel', { collide: false });
+    }
+    // фонари под потолком
+    [-10, 0, 10].forEach(function (x) {
+      lamp(x, H - 0.9, 0, 0xfff0c8, 170, 30);
+    });
+
+
+    // стеллажи: два ряда
+    for (let row = -1; row <= 1; row += 2) {
+      for (let i = -1; i <= 1; i++) {
+        const x = i * 6.2, z = row * 8.2;
+        boxG(x, z, 5.0, 2.7, 1.1, 'metalOrange');
+        boxG(x - 2.4, z, 0.16, 2.7, 1.05, 'steel', 0, { collide: false });
+        boxG(x + 2.4, z, 0.16, 2.7, 1.05, 'steel', 0, { collide: false });
+        for (let k = 0; k < 3; k++) {
+          boxG(x - 1.7 + k * 1.7, z, 1.5, 0.16, 1.5, 'steel', 2.7);
+          if (Math.random() < 0.7) boxG(x - 1.7 + k * 1.7, z + (Math.random() - .5) * .2, 1.1, 1.0, 1.1, 'wood', 2.86);
+        }
+        crateStack(x - 2.9, z + 1.6, 1);
+      }
+    }
+
+    // центральный проход: паллеты и погрузчик
+    for (let i = 0; i < 4; i++) {
+      boxG(-6 + i * 4, -1.5 + (i % 2) * 3.2, 1.3, 0.15, 1.1, 'wood', 0, { collide: false, ry: i * 25 });
+    }
+    forklift(7.5, 1.5);
+
+    // разгрузочная платформа на юге
+    boxG(-8, 12.2, 11.0, 1.2, 4.2, 'concrete');
+    stairs(-8, 14.6, 0, 1, 2.4, 6, 0.2, 0.32, 'concrete');
+    boxG(-3.2, 12.2, 0.3, 1.2, 4.2, 'steel');
+    crateStack(-11.5, 12.4, 1, 1.2);
+    crateStack(-5.0, 12.4, 1, 1.2);
+
+    // офис в северо-восточном углу
+    boxG(11.5, -13.2, 8.0, 3.0, 0.3, 'plaster');
+    boxG(11.5, -9.0, 8.0, 3.0, 0.3, 'plaster');
+    boxG(7.6, -11.1, 0.3, 3.0, 4.5, 'plaster');
+    boxG(15.4, -11.1, 0.3, 3.0, 4.5, 'plaster');
+    boxG(11.5, -11.1, 8.4, 0.25, 4.9, 'concrete', 3.0);
+    glowBox(11.5, 2.2, -11.1, 3.0, 1.2, 0.06, 0x9fd0ff);
+    // стеклянная дверь
+    boxG(9.2, -11.1, 0.06, 2.0, 1.2, 'steel', 0, { collide: false });
+
+    // грузовые ворота
+    for (let i = -1; i <= 1; i += 2) {
+      boxG(i * 9, -15.4, 4.6, 4.6, 0.2, 'steel');
+      glowBox(i * 9, 4.7, -15.3, 1.4, 0.25, 0.1, 0xffc070);
+    }
+
+    // ящики и бочки по углам
+    crateStack(-13.0, -12.5, 2);
+    crateStack(-13.5, 4.0, 2);
+    crateStack(12.8, 6.5, 1);
+    barrels(-12.5, 8.5, 4);
+    barrels(13.5, -4.0, 3);
+    sandbagRow(2.0, 12.6, 3, 0);
+    sandbagRow(-12.0, -3.0, 3, 90);
+
+    // стойки у входа
+    boxG(-2.5, -15.0, 0.5, 3.2, 0.5, 'steel');
+    boxG(2.5, -15.0, 0.5, 3.2, 0.5, 'steel');
+  }
+
+  function forklift(x, z) {
+    boxG(x, z, 2.0, 1.5, 1.2, 'metalOrange');
+    box(x, 1.75, z + 0.15, 1.4, 0.5, 0.9, 'steel', { collide: false });
+    box(x, 2.1, z + 0.5, 1.2, 0.9, 0.15, 'steel', { collide: false });
+    box(x - 1.1, 1.9, z, 0.12, 2.6, 0.5, 'steel', { collide: false });
+    box(x - 1.1, 3.2, z, 0.12, 0.12, 1.6, 'steel', { collide: false });
+    cylinder(x + 0.6, 0.35, z + 0.7, 0.35, 0.25, 'steel', 10);
+    cylinder(x + 0.6, 0.35, z - 0.7, 0.35, 0.25, 'steel', 10);
+    cylinder(x - 0.6, 0.35, z + 0.7, 0.35, 0.25, 'steel', 10);
+    cylinder(x - 0.6, 0.35, z - 0.7, 0.35, 0.25, 'steel', 10);
+  }
+
+  // ============================================================
+  //  КАРТА 3 — НОЧНЫЕ ДОКИ
+  // ============================================================
+  function buildDocks() {
+    const W = 20, H = 4.6;
+    // ограждение
+    boxG(0, -W, 2 * W, H, 0.6, 'concrete');
+    boxG(0, W, 2 * W, H, 0.6, 'concrete');
+    boxG(-W, 0, 0.6, H, 2 * W, 'concrete');
+    boxG(W, 0, 0.6, H, 2 * W, 'concrete');
+    // вышки ограждения
+    [[-W, -W], [W, -W], [-W, W], [W, W]].forEach(function (p) {
+      boxG(p[0], p[1], 1.6, 6.4, 1.6, 'concrete');
+      glowBox(p[0], 6.5, p[1], 0.5, 0.2, 0.5, 0xff5040);
+      const l = new THREE.PointLight(0xff6a4a, 40, 18, 2);
+      l.position.set(p[0], 6.2, p[1]);
+      root.add(l); mapLights.push(l);
+    });
+
+    // склад-фасад на севере
+    boxG(0, -18.5, 26, 7.0, 1.0, 'brick');
+    boxG(0, -18.5, 26, 0.3, 2.4, 'concrete', 7.0);
+    for (let i = -1; i <= 1; i++) {
+      box(i * 8, 2.4, -18.0, 5.0, 4.4, 0.12, 'steel', { collide: false });
+      glowBox(i * 8, 4.75, -17.85, 1.6, 0.22, 0.08, 0xffc070);
+      if (i !== 0) {
+        const l = new THREE.PointLight(0xffb060, 90, 22, 2);
+        l.position.set(i * 8, 4.2, -16.8);
+        root.add(l); mapLights.push(l);
+      }
+    }
+
+    // фонарные столбы
+    [[-11, 8], [11, 8], [-12, -7], [13, -6]].forEach(function (p, idx) {
+      cylinder(p[0], 3.0, p[1], 0.13, 6.0, 'steel', 8);
+      boxG(p[0], p[1], 0.8, 0.18, 0.8, 'steel', 5.9, { collide: false });
+      lamp(p[0], 5.85, p[1], 0xffe0a8, idx === 0 ? 220 : 150, 30);
+    });
+
+    // контейнерный лабиринт
+    container(-13, 2, 6.1, 2.6, 2.55, 0, 'metalBlue');
+    container(-13, 2, 6.1, 2.6, 2.55, 2.6, 'metalOrange');
+    container(-7, 6.5, 2.55, 2.6, 6.1, 0, 'metalGreen');
+    container(2, -6, 6.1, 2.6, 2.55, 0, 'metalOrange');
+    container(2, -6, 6.1, 2.6, 2.55, 2.6, 'metalBlue');
+    container(9, 1, 2.55, 2.6, 6.1, 0, 'metalGreen');
+    container(15, -8, 6.1, 2.6, 2.55, 0, 'metalBlue');
+    container(-2, 12, 6.1, 2.6, 2.55, 0, 'metalGreen');
+    container(-2, 12, 6.1, 2.6, 2.55, 2.6, 'metalOrange');
+
+    stairs(-7, 9.55, 0, -1, 1.6, 13, 0.2, 0.28, 'steel');
+
+    // грузовик и штабели
+    truck(13, 12, 0);
+    crateStack(-16, -10, 2);
+    crateStack(6, 9, 2);
+    crateStack(16, -14, 1);
+    crateStack(-4, -12, 1);
+    barrels(-9, -14, 5);
+    barrels(17, 4, 4);
+    barrels(3, 15, 3);
+    sandbagRow(-16, 14, 4, 0);
+    sandbagRow(12, -2, 3, 90);
+    boxG(5, 3, 0.45, 1.2, 3.2, 'concrete');
+    boxG(-4, 2, 3.2, 1.2, 0.45, 'concrete');
+
+    // «вода» за оградой — тёмная плоскость
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(90, 40),
+      new THREE.MeshStandardMaterial({ color: 0x0a1422, roughness: 0.18, metalness: 0.75 })
+    );
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(0, -0.4, 34);
+    root.add(water);
+
+    scatterClutter();
+  }
+
+  // ============================================================
+  //  СБОРКА
+  // ============================================================
+  const MAPS = {
+    yard: {
+      name: 'ПЫЛЬНЫЙ ДВОР',
+      build: buildYard,
+      spawns: [
+        { x: -24, y: 0, z: -23 }, { x: -21, y: 0, z: -26 }, { x: -27, y: 0, z: -21 },
+        { x: 24, y: 0, z: 23 }, { x: 21, y: 0, z: 26 }, { x: 27, y: 0, z: 21 },
+        { x: -20, y: 0, z: 2 }, { x: 18, y: 0, z: -4 }, { x: 2, y: 0, z: 19 }, { x: -2, y: 0, z: -19 }
+      ]
+    },
+    warehouse: {
+      name: 'СКЛАД',
+      build: buildWarehouse,
+      spawns: [
+        { x: -13, y: 0, z: -13 }, { x: -10, y: 0, z: -13.5 }, { x: -13, y: 0, z: -10 },
+        { x: 12, y: 0, z: 12 }, { x: 9, y: 0, z: 12.5 }, { x: 13, y: 0, z: 9 },
+        { x: 0, y: 0, z: -14 }, { x: -13, y: 0, z: 0 }, { x: 13, y: 0, z: 0 }, { x: 0, y: 0, z: 8 }
+      ]
+    },
+    docks: {
+      name: 'НОЧНЫЕ ДОКИ',
+      build: buildDocks,
+      spawns: [
+        { x: -16, y: 0, z: 16 }, { x: -13, y: 0, z: 17 }, { x: -17, y: 0, z: 13 },
+        { x: 16, y: 0, z: -16 }, { x: 13, y: 0, z: -17 }, { x: 17, y: 0, z: -13 },
+        { x: -16, y: 0, z: -4 }, { x: 8, y: 0, z: 16 }, { x: 0, y: 0, z: 3 }, { x: -2, y: 0, z: -10 }
+      ]
+    }
+  };
+
+  const MAP_ORDER = ['yard', 'warehouse', 'docks'];
+
+  function buildMaterialsOnce() { buildMaterials(); }
+
+  function build(scene, id) {
+    dispose();
+    currentMap = MAPS[id] ? id : 'yard';
+    currentTheme = THEMES[currentMap];
+    spawnsList = MAPS[currentMap].spawns;
+    buckets.clear();
+    buildMaterialsOnce();
+
+    root = new THREE.Group();
+    root.name = 'world-' + currentMap;
+
+    buildGround();
+    MAPS[currentMap].build();
+    flushBuckets();
+
+    scene.add(root);
+    return { root: root, colliders: colliders, theme: currentTheme };
+  }
+
+  function dispose() {
+    if (root && root.parent) root.parent.remove(root);
+    if (root) {
+      root.traverse(function (o) {
+        if ((o.isMesh || o.isPoints) && o.geometry) o.geometry.dispose();
+      });
+    }
+    if (groundMesh && groundMesh.geometry) groundMesh.geometry.dispose();
+    if (groundMat) groundMat.dispose();
+    groundMesh = null;
+    groundMat = null;
+    root = null;
+    colliders.length = 0;
+    buckets.clear();
+    mapLights.length = 0;
+  }
+
   function flushBuckets() {
     buckets.forEach(function (b, mat) {
       const g = new THREE.BufferGeometry();
@@ -509,8 +717,6 @@ window.World = (function () {
   // ============================================================
   //  КОЛЛИЗИИ И ЛУЧИ
   // ============================================================
-  // Высота пола под точкой. pad расширяет footprint — чтобы можно было
-  // встать на край ступеньки, когда центр тела ещё чуть сзади.
   function groundHeightAt(x, z, fromY, stepUp, pad) {
     let best = -Infinity;
     const p = pad || 0;
@@ -533,10 +739,8 @@ window.World = (function () {
     return best;
   }
 
-  // луч vs AABB (slab), возвращает t и нормаль
   function rayBox(ox, oy, oz, dx, dy, dz, c, maxT) {
     let tmin = 0, tmax = maxT, axis = -1, sign = 1;
-    // X
     if (Math.abs(dx) < 1e-8) {
       if (ox < c.x0 || ox > c.x1) return null;
     } else {
@@ -546,7 +750,6 @@ window.World = (function () {
       if (t2 < tmax) tmax = t2;
       if (tmin > tmax) return null;
     }
-    // Y
     if (Math.abs(dy) < 1e-8) {
       if (oy < c.y0 || oy > c.y1) return null;
     } else {
@@ -556,7 +759,6 @@ window.World = (function () {
       if (t2 < tmax) tmax = t2;
       if (tmin > tmax) return null;
     }
-    // Z
     if (Math.abs(dz) < 1e-8) {
       if (oz < c.z0 || oz > c.z1) return null;
     } else {
@@ -567,7 +769,6 @@ window.World = (function () {
       if (tmin > tmax) return null;
     }
     if (tmin < 0 || tmin > maxT) return null;
-
     const n = [0, 0, 0];
     if (axis >= 0) n[axis] = sign;
     else return null;
@@ -581,7 +782,6 @@ window.World = (function () {
       const h = rayBox(ox, oy, oz, dx, dy, dz, colliders[i], best ? best.t : maxDist);
       if (h && (!best || h.t < best.t)) best = h;
     }
-    // земля
     if (dy < -1e-6) {
       const t = -oy / dy;
       if (t > 0 && t < (best ? best.t : maxDist)) {
@@ -596,7 +796,6 @@ window.World = (function () {
     return best;
   }
 
-  // точка свободна от геометрии
   function pointBlocked(x, y, z) {
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
@@ -606,28 +805,19 @@ window.World = (function () {
     return null;
   }
 
-  // ---------- точки появления ----------
-  const spawns = [
-    { x: -24, y: 0, z: -23, yaw: 135 },
-    { x: -21, y: 0, z: -26, yaw: 150 },
-    { x: -27, y: 0, z: -21, yaw: 120 },
-    { x: 24, y: 0, z: 23, yaw: -45 },
-    { x: 21, y: 0, z: 26, yaw: -30 },
-    { x: 27, y: 0, z: 21, yaw: -60 },
-    { x: -20, y: 0, z: 2, yaw: 90 },
-    { x: 18, y: 0, z: -4, yaw: -90 },
-    { x: 2, y: 0, z: 19, yaw: 180 },
-    { x: -2, y: 0, z: -19, yaw: 0 }
-  ];
-
   return {
     build: build,
+    dispose: dispose,
     colliders: colliders,
-    spawns: spawns,
+    list: MAP_ORDER,
+    get spawns() { return spawnsList; },
+    get mapId() { return currentMap; },
+    get mapName() { return (MAPS[currentMap] && MAPS[currentMap].name) || ''; },
+    get theme() { return currentTheme; },
+    get root() { return root; },
     materials: materials,
     groundHeightAt: groundHeightAt,
     raycast: raycast,
-    pointBlocked: pointBlocked,
-    get root() { return root; }
+    pointBlocked: pointBlocked
   };
 })();
