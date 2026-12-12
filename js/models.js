@@ -274,6 +274,14 @@ window.Models = (function () {
     const body = new THREE.Group();       // для анимации падения
     root.add(body);
 
+    // верхняя часть тела вращается вокруг пояса: наклон по прицелу и присед
+    const upperPivot = new THREE.Group();
+    upperPivot.position.y = 0.95;
+    body.add(upperPivot);
+    const upper = new THREE.Group();
+    upper.position.y = -0.95;
+    upperPivot.add(upper);
+
     // ---------- ноги ----------
     const legL = new THREE.Group();
     const legR = new THREE.Group();
@@ -300,13 +308,13 @@ window.Models = (function () {
     });
 
     // ---------- торс ----------
-    const torso = cap(0.195, 0.32, 0, 1.08, 0, mt.fur, body, 18);
+    const torso = cap(0.195, 0.32, 0, 1.08, 0, mt.fur, upper, 18);
     torso.scale.z = 0.88;
     // светлый живот и грудь
-    const belly = cap(0.105, 0.18, 0, 1.07, -0.115, mt.belly, body, 14);
+    const belly = cap(0.105, 0.18, 0, 1.07, -0.115, mt.belly, upper, 14);
     belly.scale.z = 0.7;
     // бронежилет
-    const vest = cap(0.212, 0.24, 0, 1.12, 0.035, mt.vest, body, 16);
+    const vest = cap(0.212, 0.24, 0, 1.12, 0.035, mt.vest, upper, 16);
     vest.scale.z = 0.82;
     // подсумки
     for (let i = -1; i <= 1; i++) {
@@ -325,13 +333,13 @@ window.Models = (function () {
     belt.position.y = 0.92;
     belt.scale.set(1, 0.88, 1);
     belt.castShadow = true;
-    body.add(belt);
+    upper.add(belt);
     bx(0.055, 0.042, 0.02, 0, 0.92, -0.176, mt.accent, body);
 
     // ---------- голова ----------
     const head = new THREE.Group();
     head.position.y = 1.46;
-    body.add(head);
+    upper.add(head);
 
     const neck = cap(0.075, 0.04, 0, -0.145, 0, mt.fur, head, 12);
     neck.scale.z = 0.9;
@@ -406,7 +414,7 @@ window.Models = (function () {
     const armL = new THREE.Group(), armR = new THREE.Group();
     armL.position.set(-0.225, 1.28, 0);
     armR.position.set(0.225, 1.28, 0);
-    body.add(armL); body.add(armR);
+    upper.add(armL); upper.add(armR);
     [[armL, -1, -0.34, 0.16], [armR, 1, -0.42, 0.1]].forEach(function (pair) {
       const g = pair[0], s = pair[1];
       sph(0.072, 0, 0, 0, mt.fur, g, 12);                 // плечо
@@ -473,12 +481,12 @@ window.Models = (function () {
     stock.position.set(0, 0, 0.3); gun.add(stock);
     gun.position.set(0.125, 1.16, -0.3);
     gun.rotation.y = 0.1;
-    body.add(gun);
+    upper.add(gun);
 
     // позиции для попаданий
     root.userData.parts = {
       head: head, body: body, legL: legL, legR: legR,
-      armL: armL, armR: armR, gun: gun, tail: tail, tailSegs: tailSegs
+      armL: armL, armR: armR, gun: gun, tail: tail, tailSegs: tailSegs, upper: upperPivot
     };
     root.userData.cat = mt.c;
     root.userData.catIndex = idx;

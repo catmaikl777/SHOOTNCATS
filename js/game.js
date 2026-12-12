@@ -46,7 +46,7 @@
   const STAND_H = 1.72;
   const CROUCH_H = 1.15;
   const GRAVITY = 21;
-  const JUMP_V = 6.1;
+  const JUMP_V = 7.15;
 
   // ============================================================
   //  СОСТОЯНИЕ
@@ -370,9 +370,13 @@
   //  ФИЗИКА ИГРОКА
   // ============================================================
   function overlaps(c, x, z, y, r, h) {
+    if (!(y + h > c.y0 && y < c.y1)) return false;
+    if (c.shape === 'circle') {
+      const dx = x - c.cx, dz = z - c.cz;
+      return dx * dx + dz * dz < (r + c.r) * (r + c.r);
+    }
     return x + r > c.x0 && x - r < c.x1 &&
-      z + r > c.z0 && z - r < c.z1 &&
-      y + h > c.y0 && y < c.y1;
+      z + r > c.z0 && z - r < c.z1;
   }
 
   function anyOverlap(p, r, h) {
@@ -396,6 +400,21 @@
       if (axis !== 'y' && c.y1 <= p.pos.y + 0.06) continue;
       if (!overlaps(c, p.pos.x, p.pos.z, p.pos.y, r, h)) continue;
       hits++;
+      if (c.shape === 'circle') {
+        // выталкиваем по радиусу: бочка круглая, углов у неё нет
+        let dx = p.pos.x - c.cx, dz = p.pos.z - c.cz;
+        const need = c.r + r;
+        let d = Math.hypot(dx, dz);
+        if (d < need) {
+          if (d < 1e-4) { dx = 1; dz = 0; d = 1; }
+          const nx = dx / d, nz = dz / d;
+          p.pos.x = c.cx + nx * need;
+          p.pos.z = c.cz + nz * need;
+          const vn = p.vel.x * nx + p.vel.z * nz;
+          if (vn < 0) { p.vel.x -= vn * nx; p.vel.z -= vn * nz; }
+        }
+        continue;
+      }
       if (axis === 'x') {
         const dl = (p.pos.x + r) - c.x0;
         const dr = c.x1 - (p.pos.x - r);
@@ -507,7 +526,7 @@
     if (aiming()) speed *= 0.62;
     const targetVX = wx * speed, targetVZ = wz * speed;
 
-    const accel = p.onGround ? 14 : 3.2;
+    const accel = p.onGround ? 15 : 4.4;
     const k = 1 - Math.exp(-accel * dt);
     p.vel.x += (targetVX - p.vel.x) * k;
     p.vel.z += (targetVZ - p.vel.z) * k;
@@ -515,10 +534,21 @@
     if (p.onGround) p.vel.y = Math.max(p.vel.y - GRAVITY * dt, -1);
     else p.vel.y -= GRAVITY * dt;
 
-    if (input.jump && p.onGround) {
+    // прыжок с буфером и «коойот-таймом»: нажатие за пару кадров до/после
+    // приземления не теряется
+    if (p.onGround) G.coyote = 0.12;
+    else G.coyote = Math.max(0, (G.coyote || 0) - dt);
+    if (input.jump) {
+      G.jumpBuf = 0.16;
+      input.jump = false;
+    } else {
+      G.jumpBuf = Math.max(0, (G.jumpBuf || 0) - dt);
+    }
+    if (G.jumpBuf > 0 && G.coyote > 0) {
       p.vel.y = JUMP_V;
       p.onGround = false;
-      input.jump = false;
+      G.coyote = 0;
+      G.jumpBuf = 0;
       Snd.footstep('sand', 0, 0, true);
     }
 
@@ -1328,9 +1358,24 @@
     p.walkPhase += Math.min(spd, 6) * dt * 2.2;
     const parts = p.model.userData.parts;
     const swing = Math.sin(p.walkPhase) * Math.min(0.55, spd * 0.12);
-    parts.legL.rotation.x = swing;
-    parts.legR.rotation.x = -swing;
-    parts.body.position.y = Math.abs(Math.sin(p.walkPhase)) * Math.min(0.045, spd * 0.01);
+
+    // присед: ноги поджимаются, корпус опускается
+    const crouch = p.crouchAmt || 0;
+    const bob = Math.abs(Math.sin(p.walkPhase)) * Math.min(0.045, spd * 0.01);
+    parts.legL.rotation.x = swing + crouch * 0.25;
+    parts.legR.rotation.x = -swing + crouch * 0.25;
+    if (parts.legL.scale) {
+      parts.legL.scale.y = 1 - crouch * 0.38;
+      parts.legR.scale.y = 1 - crouch * 0.38;
+    }
+    parts.body.position.y = bob - crouch * 0.36;
+
+    // корпус наклоняется по прицелу и при приседе
+    if (parts.upper) {
+      parts.upper.position.y = 0.95 - crouch * 0.06;
+      parts.upper.rotation.x = (p.pitch || 0) * 0.55 + crouch * 0.1;
+    }
+
     if (parts.armL && parts.armR) {
       parts.armL.rotation.x = -0.34 - swing * 0.16;
       parts.armR.rotation.x = -0.42 + swing * 0.16;
@@ -1955,7 +2000,16 @@
   }
 
   function handleNetMessage(msg) {
+    if (msg.t === 'map') {
+      if (msg.m && World.list.indexOf(msg.m) >= 0) {
+        G.roomMap = msg.m;
+        updateLobbyMap();
+        renderLobbyMapPick();
+      }
+      return;
+    }
     if (msg.t === 'match') {
+      if (msg.m && World.list.indexOf(msg.m) >= 0) G.roomMap = msg.m;
       if (G.state !== 'play') startMatch(true);
       return;
     }
@@ -2380,7 +2434,7 @@
       for (let i = 0; i < 3; i++) createBot(i);
       respawn(G.me);
     } else {
-      if (!fromNet) Net.send({ t: 'match' });
+      if (!fromNet) Net.send({ t: 'match', m: pickMap() });
       // у сетевых игроков один и тот же список участников — стартуем по индексу,
       // чтобы никто не оказался в одной точке
       const roster = [];
@@ -2973,7 +3027,7 @@
   }
 
   function pickMap() {
-    if (G.mode === 'online') return mapForRoom(Net.room);
+    if (G.mode === 'online') return G.roomMap || mapForRoom(Net.room);
     const m = Profile.data.map;
     if (m && m !== 'auto' && World.list.indexOf(m) >= 0) return m;
     return World.list[Math.floor(Math.random() * World.list.length)];
@@ -3006,8 +3060,37 @@
     if (!el) return;
     if (G.mode !== 'online') { el.textContent = '—'; return; }
     const room = Net.room || $('roomCode').textContent;
-    const id = mapForRoom(room);
+    const id = G.roomMap || mapForRoom(room);
     el.textContent = MAP_NAMES[id] || id;
+  }
+
+  function renderLobbyMapPick() {
+    const box = $('lobbyMapPick');
+    if (!box) return;
+    const host = !!(window.Net && Net.isHost && Net.isHost());
+    box.innerHTML = '';
+    World.list.forEach(function (id) {
+      const b = document.createElement('button');
+      b.className = 'chip' + (G.roomMap === id ? ' on' : '') + (host ? '' : ' locked');
+      b.textContent = MAP_NAMES[id] || id;
+      b.addEventListener('click', function () {
+        Snd.resume(); Snd.ui();
+        if (!Net.isHost || !Net.isHost()) return;
+        setRoomMap(id, true);
+      });
+      box.appendChild(b);
+    });
+  }
+
+  function setRoomMap(id, broadcast) {
+    if (World.list.indexOf(id) < 0) return;
+    G.roomMap = id;
+    Profile.setMap(id);
+    updateLobbyMap();
+    renderLobbyMapPick();
+    if (broadcast && G.mode === 'online' && Net.connected) {
+      Net.send({ t: 'map', m: id });
+    }
   }
 
   function randomRoom() {
@@ -3451,6 +3534,12 @@
       if (!Net.connected) { setLobbyStatus('Нет связи с брокером. Ждём переподключения…', 'bad'); return; }
       if (!Net.suback) { setLobbyStatus('Комната ' + Net.room + ' · брокер не подтверждает подписку…', 'bad'); return; }
       const n = Net.peers().length;
+      renderLobbyMapPick();
+      // хост раз в 3 с подтверждает карту комнаты — так её видят и опоздавшие
+      if (Net.isHost && Net.isHost && Net.isHost()) {
+        if (!G.roomMap) G.roomMap = mapForRoom(Net.room || 'ROOM');
+        Net.send({ t: 'map', m: G.roomMap });
+      }
       if (!G.searchDone) setLobbyStatus('Ищем свободную комнату…', 'wait');
       else if (n >= 2) setLobbyStatus('Комната ' + Net.room + ' · игроков: ' + n, 'ok');
       else setLobbyStatus('Комната ' + Net.room + ' · ждём игроков…', 'wait');
@@ -3476,13 +3565,17 @@
     G.state = 'lobby';
     G.quickMatch = false;
     G.searchDone = true;
+    G.roomMap = null;
     cancelAutoStart();
     showScreen('lobby');
     $('lobbyTitle').textContent = 'ЛОББИ';
     $('roomCode').textContent = code;
     $('lobbyCountdown').classList.add('hidden');
     setLobbyStatus('Подключение к публичному брокеру…', 'wait');
+    // хост задаёт карту по своему выбору, остальные принимают её
+    if (Profile.data.map && Profile.data.map !== 'auto') G.roomMap = Profile.data.map;
     updateLobbyMap();
+    renderLobbyMapPick();
     lobbyHandlers();
     Net.connect(code, G.me.name);
     startLobbyTicker();
@@ -3494,8 +3587,10 @@
     G.state = 'lobby';
     G.quickMatch = true;
     G.searchDone = false;
+    G.roomMap = (Profile.data.map && Profile.data.map !== 'auto') ? Profile.data.map : null;
     cancelAutoStart();
     showScreen('lobby');
+    renderLobbyMapPick();
     $('lobbyTitle').textContent = 'ПОДБОР МАТЧА';
     $('roomCode').textContent = '···';
     $('playerList').innerHTML = '';
@@ -3687,6 +3782,8 @@
   G._fireOnce = tapFire;
   G._applyTouchUi = applyTouchUi;
   G._spawnPoint = spawnPoint;
+  G._setRoomMap = setRoomMap;
+  G._pickMap = pickMap;
   G._netMessage = handleNetMessage;
   G._physics = physics;
   G._navFind = navFind;

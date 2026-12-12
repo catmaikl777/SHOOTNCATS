@@ -157,6 +157,7 @@ window.World = (function () {
     emit(mat, ng, _m);
     if (opt.collide !== false) {
       colliders.push({
+        shape: 'circle', cx: cx, cz: cz, r: r,
         x0: cx - r, x1: cx + r, y0: cy - h / 2, y1: cy + h / 2,
         z0: cz - r, z1: cz + r, mat: mat, metal: true
       });
@@ -723,7 +724,10 @@ window.World = (function () {
     const up = stepUp || 0.001;
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
-      if (x < c.x0 - p || x > c.x1 + p || z < c.z0 - p || z > c.z1 + p) continue;
+      if (c.shape === 'circle') {
+        const dx = x - c.cx, dz = z - c.cz;
+        if (dx * dx + dz * dz > (c.r + p) * (c.r + p)) continue;
+      } else if (x < c.x0 - p || x > c.x1 + p || z < c.z0 - p || z > c.z1 + p) continue;
       let h;
       if (c.ramp) {
         const v = c.axis === 'z' ? z : x;
@@ -739,7 +743,49 @@ window.World = (function () {
     return best;
   }
 
+  function rayCylinder(ox, oy, oz, dx, dy, dz, c, maxT) {
+    let ty0 = 0, ty1 = maxT;
+    if (Math.abs(dy) < 1e-8) {
+      if (oy < c.y0 || oy > c.y1) return null;
+    } else {
+      let a = (c.y0 - oy) / dy, b = (c.y1 - oy) / dy;
+      if (a > b) { const t = a; a = b; b = t; }
+      ty0 = Math.max(0, a); ty1 = Math.min(maxT, b);
+      if (ty0 > ty1) return null;
+    }
+    const fx = ox - c.cx, fz = oz - c.cz;
+    const qa = dx * dx + dz * dz;
+    let t0, t1;
+    if (qa < 1e-9) {
+      if (fx * fx + fz * fz > c.r * c.r) return null;
+      t0 = 0; t1 = maxT;
+    } else {
+      const b = 2 * (fx * dx + fz * dz);
+      const cc = fx * fx + fz * fz - c.r * c.r;
+      const disc = b * b - 4 * qa * cc;
+      if (disc < 0) return null;
+      const sq = Math.sqrt(disc);
+      t0 = (-b - sq) / (2 * qa);
+      t1 = (-b + sq) / (2 * qa);
+      if (t1 < 0) return null;
+      if (t0 < 0) t0 = 0;
+    }
+    const tmin = Math.max(t0, ty0);
+    const tmax2 = Math.min(t1, ty1);
+    if (tmin > tmax2) return null;
+    let nx = 0, ny = 0, nz = 0;
+    if (ty0 > t0) {
+      ny = dy > 0 ? -1 : 1;
+    } else {
+      const hx = ox + dx * tmin - c.cx, hz = oz + dz * tmin - c.cz;
+      const hl = Math.hypot(hx, hz) || 1;
+      nx = hx / hl; nz = hz / hl;
+    }
+    return { t: tmin, nx: nx, ny: ny, nz: nz, col: c };
+  }
+
   function rayBox(ox, oy, oz, dx, dy, dz, c, maxT) {
+    if (c.shape === 'circle') return rayCylinder(ox, oy, oz, dx, dy, dz, c, maxT);
     let tmin = 0, tmax = maxT, axis = -1, sign = 1;
     if (Math.abs(dx) < 1e-8) {
       if (ox < c.x0 || ox > c.x1) return null;
@@ -800,7 +846,13 @@ window.World = (function () {
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
       if (c.ramp) continue;
-      if (x > c.x0 && x < c.x1 && y > c.y0 && y < c.y1 && z > c.z0 && z < c.z1) return c;
+      if (y <= c.y0 || y >= c.y1) continue;
+      if (c.shape === 'circle') {
+        const dx = x - c.cx, dz = z - c.cz;
+        if (dx * dx + dz * dz < c.r * c.r) return c;
+        continue;
+      }
+      if (x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return c;
     }
     return null;
   }
