@@ -312,6 +312,16 @@ window.Tex = (function () {
   }
 
   // ---------------- спрайты ----------------
+  function drawGlow() {
+    const S = 128, c = cv(S, S), x = c.getContext('2d');
+    const g = x.createRadialGradient(S/2, S/2, 0, S/2, S/2, S/2);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.18, 'rgba(255,250,235,0.75)');
+    g.addColorStop(0.45, 'rgba(255,240,210,0.22)');
+    g.addColorStop(1, 'rgba(255,235,200,0)');
+    x.fillStyle = g; x.fillRect(0, 0, S, S);
+    return c;
+  }
   function drawFlash() {
     const S = 128, c = cv(S, S), x = c.getContext('2d');
     const g = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
@@ -437,6 +447,7 @@ window.Tex = (function () {
     else if (name === 'smoke') c = drawSmoke();
     else if (name === 'hole') c = drawHole();
     else if (name === 'spark') c = drawSpark();
+    else if (name === 'glow') c = drawGlow();
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;

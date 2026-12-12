@@ -10,27 +10,33 @@
   const WEAPONS = {
     ak: {
       id: 'ak', name: 'AK-74', mag: 30, reserve: 90, rpm: 600, auto: true,
-      dmg: 27, headMul: 4.3, range: 130, spreadHip: 1.35, spreadAim: 0.45,
+      dmg: 31, headMul: 4.0, range: 130, spreadHip: 1.35, spreadAim: 0.45,
       moveSpread: 1.6, recoil: 1.0, reload: 2.35, kick: 1.0, sound: 'rifle',
       pellets: 1, slot: 'primary'
     },
     smg: {
       id: 'smg', name: 'ПП-9 «ОСА»', mag: 30, reserve: 120, rpm: 900, auto: true,
-      dmg: 18, headMul: 3.2, range: 75, spreadHip: 1.9, spreadAim: 0.75,
+      dmg: 15, headMul: 3.0, range: 75, spreadHip: 1.9, spreadAim: 0.75,
       moveSpread: 1.2, recoil: 0.6, reload: 1.95, kick: 0.8, sound: 'smg',
       pellets: 1, slot: 'primary'
     },
     shotgun: {
       id: 'shotgun', name: 'ТОЗ-97', mag: 6, reserve: 24, rpm: 75, auto: false,
-      dmg: 12, headMul: 2.2, range: 34, spreadHip: 4.6, spreadAim: 3.1,
+      dmg: 9, headMul: 2.2, range: 30, spreadHip: 4.6, spreadAim: 3.1,
       moveSpread: 1.4, recoil: 1.7, reload: 3.4, kick: 1.6, sound: 'shotgun',
       pellets: 8, falloff: 0.78, slot: 'primary'
     },
     pistol: {
       id: 'pistol', name: 'ПМ-9', mag: 12, reserve: 48, rpm: 340, auto: false,
-      dmg: 26, headMul: 3.8, range: 80, spreadHip: 1.1, spreadAim: 0.55,
+      dmg: 38, headMul: 3.2, range: 80, spreadHip: 1.1, spreadAim: 0.55,
       moveSpread: 1.1, recoil: 0.85, reload: 1.55, kick: 0.8, sound: 'pistol',
       pellets: 1, slot: 'secondary'
+    },
+    knife: {
+      id: 'knife', name: 'НОЖ', mag: 1, reserve: 0, rpm: 150, auto: false,
+      dmg: 150, headMul: 1, range: 1.9, spreadHip: 0, spreadAim: 0,
+      moveSpread: 0, recoil: 0, reload: 99, kick: 0.3, sound: 'melee',
+      pellets: 0, melee: true, slot: 'knife'
     }
   };
 
@@ -46,7 +52,7 @@
   const STAND_H = 1.72;
   const CROUCH_H = 1.15;
   const GRAVITY = 21;
-  const JUMP_V = 7.15;
+  const JUMP_V = 8;
 
   // ============================================================
   //  СОСТОЯНИЕ
@@ -131,21 +137,31 @@
         top: { value: new THREE.Color(0x79a6d8) },
         mid: { value: new THREE.Color(0xe7d3aa) },
         bot: { value: new THREE.Color(0xf0dcb4) },
-        sun: { value: new THREE.Vector3(26, 54, 34).normalize() }
+        sun: { value: new THREE.Vector3(26, 54, 34).normalize() },
+        stars: { value: 0.0 },
+        sunCol: { value: new THREE.Color(0xfff0d6) }
       },
       vertexShader: [
         'varying vec3 vDir;',
         'void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }'
       ].join('\n'),
       fragmentShader: [
-        'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; uniform vec3 sun;',
+        'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; uniform vec3 sun; uniform vec3 sunCol; uniform float stars;',
         'varying vec3 vDir;',
         'void main(){',
         '  float h = clamp(vDir.y, -1.0, 1.0);',
         '  vec3 c = h > 0.0 ? mix(mid, top, smoothstep(0.0, 0.62, h)) : mix(mid, bot, smoothstep(0.0, 0.35, -h));',
         '  float d = max(dot(normalize(vDir), normalize(sun)), 0.0);',
-        '  c += vec3(1.0, 0.82, 0.55) * pow(d, 22.0) * 0.9;',
-        '  c += vec3(1.0, 0.9, 0.72) * pow(d, 4.0) * 0.10;',
+        '  c += sunCol * pow(d, 22.0) * 1.1;',
+        '  c += sunCol * pow(d, 4.0) * 0.12;',
+        '  vec3 sd = normalize(vDir);',
+        '  vec2 st = vec2(atan(sd.z, sd.x) * 45.0, asin(clamp(sd.y, -1.0, 1.0)) * 45.0);',
+        '  vec2 cell = floor(st);',
+        '  vec2 gv = fract(st) - 0.5;',
+        '  float sn = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);',
+        '  float star = step(0.985, sn) * smoothstep(0.24, 0.0, length(gv));',
+        '  star *= smoothstep(0.02, 0.35, sd.y) * stars;',
+        '  c += vec3(0.86, 0.92, 1.0) * star;',
         '  gl_FragColor = vec4(c, 1.0);',
         '}'
       ].join('\n')
@@ -154,6 +170,16 @@
     sky.frustumCulled = false;
     scene.add(sky);
     G.sky = sky;
+
+    // ---- ореол солнца/луны ----
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: Tex.sprite('glow'), color: 0xffe6b0,
+      blending: THREE.AdditiveBlending, transparent: true,
+      depthWrite: false, fog: false, opacity: 0.38
+    }));
+    halo.scale.setScalar(34);
+    scene.add(halo);
+    G.sunHalo = halo;
 
     // ---- свет ----
     const hemi = new THREE.HemisphereLight(0xc3d8f0, 0xc39a63, 1.05);
@@ -224,8 +250,16 @@
       u.mid.value.setHex(t.skyMid);
       u.bot.value.setHex(t.skyBot);
       u.sun.value.set(t.sunPos[0], t.sunPos[1], t.sunPos[2]).normalize();
+      if (u.stars) u.stars.value = t.stars || 0;
+      if (u.sunCol) u.sunCol.value.setHex(t.sun);
     }
     G.renderer.toneMappingExposure = t.exposure || 1.05;
+    if (G.sunHalo) {
+      const sd = new THREE.Vector3(t.sunPos[0], t.sunPos[1], t.sunPos[2]).normalize();
+      G.sunHalo.position.copy(sd.multiplyScalar(150));
+      G.sunHalo.material.color.setHex(t.sun);
+      G.sunHalo.material.opacity = (t.stars ? 0.5 : 0.38);
+    }
   }
 
   function clearEffects() {
@@ -269,7 +303,8 @@
         ak: { ammo: WEAPONS.ak.mag, reserve: WEAPONS.ak.reserve },
         smg: { ammo: WEAPONS.smg.mag, reserve: WEAPONS.smg.reserve },
         shotgun: { ammo: WEAPONS.shotgun.mag, reserve: WEAPONS.shotgun.reserve },
-        pistol: { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve }
+        pistol: { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve },
+      knife: { ammo: 1, reserve: 0 }
       },
       reloading: 0, nextShot: 0, recoilIdx: 0,
       recPitch: 0, recYaw: 0,
@@ -427,7 +462,9 @@
         p.vel.z = 0;
       } else {
         if (p.vel.y > 0) {
-          // потолок
+          // потолок только если его низ выше ног; иначе это стена,
+          // и прыжок у стены телепортировал игрока вниз
+          if (c.y0 <= p.pos.y + 0.2) continue;
           p.pos.y = c.y0 - h - 0.001;
           p.vel.y = 0;
         } else {
@@ -471,16 +508,21 @@
 
     moveAxis(p, 'x', p.vel.x * dt, r, h);
     moveAxis(p, 'z', p.vel.z * dt, r, h);
-    p.pos.y += p.vel.y * dt;
+
+    // вертикаль: запоминаем, где были ноги до шага, и ищем пол на всю
+    // глубину падения — иначе на большой скорости игрок проскакивает сквозь
+    const fromY = p.pos.y;
+    const dy = p.vel.y * dt;
+    p.pos.y += dy;
     resolveAxis(p, 'y', r, h);
 
     if (p.vel.y <= 0.001) {
-      // площадка под ногами ищем строго под игроком: широкий запас
-      // цеплялся за край соседнего ящика и подбрасывал в сторону
-      const gy = World.groundHeightAt(p.pos.x, p.pos.z, p.pos.y, STEP_HEIGHT, 0.06);
+      const down = Math.max(0.7, -dy + 0.35);
+      const gy = World.groundHeightAt(p.pos.x, p.pos.z, fromY + 0.02, 0.3, 0.06, down);
       const ground = gy > -Infinity ? gy : 0;
-      if (ground <= p.pos.y + 0.12 &&
-          (p.pos.y <= ground + 0.001 || (p.pos.y - ground) < 0.14)) {
+      const landed = ground <= fromY + 0.3 &&
+        (p.pos.y <= ground + 0.001 || (p.pos.y - ground) < 0.14);
+      if (landed) {
         p.pos.y = ground;
         p.vel.y = 0;
         p.onGround = true;
@@ -617,8 +659,10 @@
   function switchWeapon() {
     const p = G.me;
     if (p.reloading > 0) return;
-    // слоты: основное оружие ↔ пистолет
+    // слоты: основное оружие → пистолет → нож → основное
     if (p.weapon === 'pistol') {
+      p.weapon = 'knife';
+    } else if (p.weapon === 'knife') {
       p.weapon = WEAPONS[p.primary] ? p.primary : 'ak';
     } else {
       p.weapon = 'pistol';
@@ -626,7 +670,7 @@
     p.nextShot = 0;
     p.reloading = 0;
     buildViewmodel();
-    Snd.switchWeapon();
+    if (p.weapon === 'knife') Snd.knifeOut(); else Snd.switchWeapon();
     updateAmmoHud();
     $('weaponName').textContent = WEAPONS[p.weapon].name;
   }
@@ -651,25 +695,43 @@
 
     if (input.reload) { input.reload = false; startReload(); }
     if (input.switchW) { input.switchW = false; switchWeapon(); }
+    if (input.knife) {
+      input.knife = false;
+      if (p.weapon !== 'knife') {
+        p.weapon = 'knife';
+        p.nextShot = 0;
+        p.reloading = 0;
+        buildViewmodel();
+        Snd.knifeOut();
+        updateAmmoHud();
+      }
+    }
 
-    if (input.fire && p.reloading <= 0) {
-      const w = currentWeapon();
+    const wNow = currentWeapon();
+    if (wNow.melee) {
+      if (input.fire && G.time >= p.nextShot) {
+        meleeAttack(p, wNow);
+        input.fire = false;
+      }
+    } else if (input.fire && p.reloading <= 0) {
+      const w = wNow;
       const st = p.weapons[p.weapon];
       const now = G.time;
-      if (now >= p.nextShot) {
+      // одиночные (пистолет, дробовик): строго один выстрел на нажатие
+      const canFire = w.auto || !p.fireLatch;
+      if (canFire && now >= p.nextShot) {
         if (st.ammo > 0) {
           fireShot(p, w, st);
           p.nextShot = now + 60 / w.rpm;
-          if (!w.auto) input.fire = false;
+          if (!w.auto) p.fireLatch = true;
         } else {
-          if (now >= p.nextShot) {
-            p.nextShot = now + 0.25;
-            Snd.empty();
-            startReload();
-          }
+          p.nextShot = now + 0.25;
+          Snd.empty();
+          startReload();
         }
       }
     }
+    if (!input.fire) p.fireLatch = false;
 
     // анимация рук
     updateViewmodel(dt);
@@ -689,6 +751,29 @@
     }
     fireShot(p, w, st);
     p.nextShot = G.time + 60 / w.rpm;
+  }
+
+  // удар ножом: короткая дистанция, попадание в секторе перед собой
+  function meleeAttack(p, w) {
+    p.nextShot = G.time + 60 / w.rpm;
+    G.vmSwingT = 0.36;
+    Snd.melee();
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    let best = null, bestD = 1e9;
+    G.players.forEach(function (o) {
+      if (o === p || o.dead) return;
+      const dx = o.pos.x - p.pos.x, dz = o.pos.z - p.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > w.range || Math.abs(o.pos.y - p.pos.y) > 1.3) return;
+      const dot = d < 0.001 ? 1 : (dx * fx + dz * fz) / d;
+      if (dot < 0.4) return;
+      if (d < bestD) { bestD = d; best = o; }
+    });
+    if (best) {
+      applyDamage(best, { dmg: w.dmg, headMul: 1 }, bestD, false, p.id, p.name, 'knife');
+      Snd.meleeHit();
+      hitFeedback(false);
+    }
   }
 
   function fireShot(p, w, st) {
@@ -1231,11 +1316,18 @@
     const skin = Profile.skinById(Profile.data.skin);
     const w = Models.buildWeapon(G.me.weapon, skin, Profile.data.cat);
     w.position.set(0.21, -0.18, -0.78);
-    w.rotation.set(0.035, 0.13, 0);
+    if (G.me.weapon === 'knife') {
+      w.position.set(0.19, -0.2, -0.7);
+      w.rotation.set(-0.32, 0.28, 0.16);
+    } else {
+      w.rotation.set(0.035, 0.13, 0);
+    }
     w.scale.setScalar(0.9);
     G.viewCamera.add(w);
     G.weaponMesh = w;
     G.vmBase = w.position.clone();
+    G.vmSwingT = 0;
+    G.vmMelee = !!(WEAPONS[G.me.weapon] && WEAPONS[G.me.weapon].melee);
     G.vmKick = 0;
     G.vmBob = 0;
     G.vmReloadT = 0;
@@ -1314,6 +1406,39 @@
       -0.02 + ry * 0.2,
       ry * 0.5
     );
+
+    // анимация ножа: замах → быстрый удар → возврат
+    if (G.vmMelee && G.vmSwingT > 0) {
+      G.vmSwingT = Math.max(0, G.vmSwingT - dt);
+      const DUR = 0.36;
+      const t = 1 - G.vmSwingT / DUR;
+      let pitch = 0, yaw = 0, roll = 0, push = 0;
+      if (t < 0.24) {
+        const u = t / 0.24;
+        const e = u * u * (3 - 2 * u);
+        pitch = 0.55 * e; yaw = -0.55 * e; roll = 0.35 * e; push = 0.06 * e;
+      } else if (t < 0.5) {
+        const u = (t - 0.24) / 0.26;
+        const e = 1 - Math.pow(1 - u, 3);
+        pitch = 0.55 - 1.2 * e;
+        yaw = -0.55 + 1.55 * e;
+        roll = 0.35 - 1.05 * e;
+        push = 0.06 - 0.3 * e;
+      } else {
+        const u = (t - 0.5) / 0.5;
+        const e = u * u * (3 - 2 * u);
+        pitch = -0.65 * (1 - e);
+        yaw = 1.0 * (1 - e);
+        roll = -0.7 * (1 - e);
+        push = -0.24 * (1 - e);
+      }
+      G.weaponMesh.rotation.x += pitch;
+      G.weaponMesh.rotation.y += yaw;
+      G.weaponMesh.rotation.z += roll;
+      G.weaponMesh.position.z += push;
+      G.weaponMesh.position.x += yaw * 0.06;
+      G.weaponMesh.position.y += pitch * 0.04;
+    }
   }
 
   // ============================================================
@@ -1801,7 +1926,7 @@
     } else {
       b.yaw += Math.sin(G.time * 0.7 + b.skill * 20) * 0.6 * dt;
     }
-    b.pitch += (0 - b.pitch) * Math.min(1, 3 * dt);
+    b.pitch += (Math.sin(G.time * 0.5 + b.skill * 9) * 0.16 - b.pitch) * Math.min(1, 2 * dt);
   }
 
   // Приоритет: отход → бой → поиск → патруль
@@ -1867,6 +1992,15 @@
       if (!b.lastSeen) b.lastSeen = { x: b.pos.x, z: b.pos.z, t: -99 };
       if (b.reactT === undefined) b.reactT = 0;
       b.reactT = Math.max(0, b.reactT - dt);
+
+      // поза: боты иногда приседают, чтобы бой выглядел живее
+      b.crouchT = (b.crouchT || 0) - dt;
+      if (b.crouchT <= 0) {
+        const near = b.aimAt && !b.aimAt.dead;
+        b.crouch = !b.crouch && !!near && Math.random() < 0.3;
+        b.crouchT = b.crouch ? (0.9 + Math.random() * 0.9) : (2 + Math.random() * 2.5);
+      }
+      b.crouchAmt += ((b.crouch ? 1 : 0) - (b.crouchAmt || 0)) * Math.min(1, 10 * dt);
 
       // --- восприятие: ближайший видимый противник ---
       b.losT = (b.losT || 0) - dt;
@@ -2002,9 +2136,15 @@
   function handleNetMessage(msg) {
     if (msg.t === 'map') {
       if (msg.m && World.list.indexOf(msg.m) >= 0) {
-        G.roomMap = msg.m;
-        updateLobbyMap();
-        renderLobbyMapPick();
+        if (msg.h) {
+          // выбор хоста — принимаем
+          G.roomMap = msg.m;
+          updateLobbyMap();
+          renderLobbyMapPick();
+        } else if (Net.isHost && Net.isHost()) {
+          // предложение от другого игрока: хост принимает и подтверждает
+          setRoomMap(msg.m, true);
+        }
       }
       return;
     }
@@ -2133,11 +2273,18 @@
   function updateAmmoHud() {
     const p = G.me;
     if (!p) return;
+    const w = WEAPONS[p.weapon];
     const st = p.weapons[p.weapon];
-    el.ammoVal.textContent = st.ammo;
-    el.ammoRes.textContent = '/ ' + st.reserve;
-    el.ammoVal.classList.toggle('low', st.ammo <= Math.ceil(WEAPONS[p.weapon].mag * 0.25));
-    el.weaponName.textContent = WEAPONS[p.weapon].name;
+    if (w.melee) {
+      el.ammoVal.textContent = '∞';
+      el.ammoRes.textContent = '';
+      el.ammoVal.classList.remove('low');
+    } else {
+      el.ammoVal.textContent = st.ammo;
+      el.ammoRes.textContent = '/ ' + st.reserve;
+      el.ammoVal.classList.toggle('low', st.ammo <= Math.ceil(w.mag * 0.25));
+    }
+    el.weaponName.textContent = w.name;
   }
 
   function updateHud(dt) {
@@ -2733,6 +2880,7 @@
       if (G.state !== 'play') return;
       if (e.code === 'KeyR') input.reload = true;
       if (e.code === 'KeyQ') input.switchW = true;
+      if (e.code === 'Digit3' || e.code === 'KeyV') input.knife = true;
       if (e.code === 'Space') { input.jump = true; e.preventDefault(); }
       if (e.code === 'ControlLeft' || e.code === 'KeyC') input.crouch = true;
       if (e.code === 'Tab') e.preventDefault();
@@ -3067,15 +3215,14 @@
   function renderLobbyMapPick() {
     const box = $('lobbyMapPick');
     if (!box) return;
-    const host = !!(window.Net && Net.isHost && Net.isHost());
     box.innerHTML = '';
     World.list.forEach(function (id) {
       const b = document.createElement('button');
-      b.className = 'chip' + (G.roomMap === id ? ' on' : '') + (host ? '' : ' locked');
+      b.className = 'chip' + (G.roomMap === id ? ' on' : '');
       b.textContent = MAP_NAMES[id] || id;
       b.addEventListener('click', function () {
         Snd.resume(); Snd.ui();
-        if (!Net.isHost || !Net.isHost()) return;
+        // выбрать может любой: хост подтвердит выбор и разошлёт остальным
         setRoomMap(id, true);
       });
       box.appendChild(b);
@@ -3089,7 +3236,8 @@
     updateLobbyMap();
     renderLobbyMapPick();
     if (broadcast && G.mode === 'online' && Net.connected) {
-      Net.send({ t: 'map', m: id });
+      const host = !!(Net.isHost && Net.isHost());
+      Net.send({ t: 'map', m: id, h: host ? 1 : 0 });
     }
   }
 
@@ -3538,7 +3686,7 @@
       // хост раз в 3 с подтверждает карту комнаты — так её видят и опоздавшие
       if (Net.isHost && Net.isHost && Net.isHost()) {
         if (!G.roomMap) G.roomMap = mapForRoom(Net.room || 'ROOM');
-        Net.send({ t: 'map', m: G.roomMap });
+        Net.send({ t: 'map', m: G.roomMap, h: 1 });
       }
       if (!G.searchDone) setLobbyStatus('Ищем свободную комнату…', 'wait');
       else if (n >= 2) setLobbyStatus('Комната ' + Net.room + ' · игроков: ' + n, 'ok');

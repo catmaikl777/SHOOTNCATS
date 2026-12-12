@@ -9,12 +9,21 @@ window.Snd = (function () {
   const S = {
     ctx: null, master: null, comp: null, revIn: null, rev: null,
     noise: null, ambGain: null, ambOn: false,
-    volume: 0.9, ready: false
+    volume: 0.9, ready: false, voices: 0
   };
 
   const SPEED_OF_SOUND = 343;
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+  // ограничитель полифонии: на телефоне десятки одновременных голосов
+  // (особенно реверберация) перегружают аудио-поток и звук начинает рваться
+  function canPlay(limit) {
+    if (S.voices >= (limit || 22)) return false;
+    S.voices++;
+    setTimeout(function () { S.voices = Math.max(0, S.voices - 1); }, 750);
+    return true;
+  }
 
   // ---------- инициализация ----------
   function init() {
@@ -39,12 +48,12 @@ window.Snd = (function () {
 
     // ---------- реверб: имитация открытого двора ----------
     const rev = ctx.createConvolver();
-    rev.buffer = makeIR(ctx, 1.5, 2.4);
+    rev.buffer = makeIR(ctx, 0.6, 2.6);
     const revIn = ctx.createGain();
-    revIn.gain.value = 0.9;
+    revIn.gain.value = 0.7;
     revIn.connect(rev);
     const revOut = ctx.createGain();
-    revOut.gain.value = 0.34;
+    revOut.gain.value = 0.2;
     rev.connect(revOut);
     revOut.connect(master);
 
@@ -60,21 +69,33 @@ window.Snd = (function () {
     S.revIn = revIn;
     S.rev = rev;
     S.ready = true;
+    ctx.onstatechange = function () {
+      if (ctx.state === 'suspended' && !document.hidden) ctx.resume();
+    };
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) resume();
+    });
+  }
+  if (typeof window !== 'undefined') {
+    // любой тап по экрану чинит «заснувший» после звонка/сворачивания контекст
+    window.addEventListener('pointerdown', function () { resume(); }, { passive: true });
   }
 
   function makeIR(ctx, seconds, decay) {
     const rate = ctx.sampleRate;
     const len = Math.floor(rate * seconds);
-    const buf = ctx.createBuffer(2, len, rate);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = buf.getChannelData(ch);
-      for (let i = 0; i < len; i++) {
-        const t = i / len;
-        // ранние отражения + затухающий шум
-        let v = (Math.random() * 2 - 1) * Math.pow(1 - t, decay);
-        if (i < rate * 0.05) v *= 0.4;
-        d[i] = v * 0.9;
-      }
+    // моно: вдвое дешевле свёртка, для короткого «двора» этого хватает
+    const buf = ctx.createBuffer(1, len, rate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      // ранние отражения + затухающий шум
+      let v = (Math.random() * 2 - 1) * Math.pow(1 - t, decay);
+      if (i < rate * 0.05) v *= 0.4;
+      d[i] = v * 0.9;
     }
     return buf;
   }
@@ -131,6 +152,7 @@ window.Snd = (function () {
   // ============================================================
   function shot(kind, dist, pan, isLocal) {
     if (!S.ready) return;
+    if (!canPlay(18)) return;
     const ctx = S.ctx;
     dist = dist || 0;
     const delay = isLocal ? 0 : Math.min(dist / SPEED_OF_SOUND, 0.35);
@@ -243,6 +265,7 @@ window.Snd = (function () {
   // ============================================================
   function footstep(surface, dist, pan, isLocal) {
     if (!S.ready) return;
+    if (!canPlay(14)) return;
     const ctx = S.ctx;
     dist = dist || 0;
     const t = now() + (isLocal ? 0 : Math.min(dist / SPEED_OF_SOUND, 0.2));
@@ -328,6 +351,65 @@ window.Snd = (function () {
     click(now(), 3200, 0.3, 0.02, 0.1);
   }
 
+  // свист ножа: шумовой «фьюить» + тонкий металлический призвук
+  function melee() {
+    if (!S.ready) return;
+    const ctx = S.ctx, t = now();
+    const n = noiseBurst(t, 0.16, 1.6);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.Q.value = 1.8;
+    bp.frequency.setValueAtTime(700, t);
+    bp.frequency.exponentialRampToValueAtTime(2400, t + 0.12);
+    const ng = ctx.createGain();
+    env(ng, t, 0.006, 0.13, 0.45);
+    n.connect(bp); bp.connect(ng); ng.connect(S.master);
+    const o = ctx.createOscillator();
+    const og = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(1500, t);
+    o.frequency.exponentialRampToValueAtTime(600, t + 0.14);
+    env(og, t, 0.004, 0.12, 0.08);
+    o.connect(og); og.connect(S.master);
+    o.start(t); o.stop(t + 0.18);
+  }
+
+  // попадание ножом: глухой удар + короткий металлический звон
+  function meleeHit() {
+    if (!S.ready) return;
+    const ctx = S.ctx, t = now();
+    const out = ctx.createGain();
+    out.gain.value = 0.75;
+    out.connect(S.master);
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(160, t);
+    o.frequency.exponentialRampToValueAtTime(58, t + 0.12);
+    const og = ctx.createGain();
+    env(og, t, 0.002, 0.16, 0.7);
+    o.connect(og); og.connect(out);
+    o.start(t); o.stop(t + 0.2);
+    const n = noiseBurst(t, 0.1, 1.1);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 1800;
+    const ng = ctx.createGain();
+    env(ng, t, 0.001, 0.09, 0.35);
+    n.connect(hp); hp.connect(ng); ng.connect(out);
+    const ring = ctx.createOscillator();
+    ring.type = 'triangle';
+    ring.frequency.setValueAtTime(2400, t);
+    ring.frequency.exponentialRampToValueAtTime(1500, t + 0.25);
+    const rg = ctx.createGain();
+    env(rg, t, 0.002, 0.28, 0.12);
+    ring.connect(rg); rg.connect(out);
+    ring.start(t); ring.stop(t + 0.32);
+  }
+
+  // достаём нож
+  function knifeOut() {
+    if (!S.ready) return;
+    click(now(), 2400, 0.22, 0.03, 0.1);
+    click(now() + 0.07, 900, 0.18, 0.05, 0.1);
+  }
   function switchWeapon() {
     if (!S.ready) return;
     const t = now();
@@ -358,6 +440,7 @@ window.Snd = (function () {
 
   function impact(dist, pan, metal) {
     if (!S.ready) return;
+    if (!canPlay(16)) return;
     const ctx = S.ctx;
     dist = dist || 0;
     const t = now() + Math.min(dist / SPEED_OF_SOUND, 0.25);
@@ -386,6 +469,7 @@ window.Snd = (function () {
 
   function whizz(pan) {
     if (!S.ready) return;
+    if (!canPlay(12)) return;
     const ctx = S.ctx, t = now();
     const out = ctx.createGain();
     out.gain.value = 0.5;
@@ -514,7 +598,7 @@ window.Snd = (function () {
 
   return {
     init, resume, shot, footstep, reload, empty, switchWeapon, hitmarker,
-    impact, whizz, hurt, death, killConfirmed, spawn, ui, ambient, setVolume,
+    impact, whizz, hurt, death, killConfirmed, spawn, ui, ambient, setVolume, melee, meleeHit, knifeOut,
     get ctx() { return S.ctx; }
   };
 })();

@@ -53,7 +53,7 @@ window.World = (function () {
       ground: { tex: 'floor', repeat: 9, tint: 0xcac6bc, bump: 0.03 }
     },
     docks: {
-      skyTop: 0x0d1730, skyMid: 0x22345a, skyBot: 0x33343f,
+      skyTop: 0x0d1730, skyMid: 0x22345a, skyBot: 0x33343f, stars: 1,
       sun: 0xa8c6ff, sunPos: [-34, 52, -22], sunInt: 1.15,
       hemiSky: 0x7d92bc, hemiGround: 0x3a342c, hemiInt: 0.95,
       ambient: 0x54689a, ambInt: 0.95,
@@ -295,6 +295,14 @@ window.World = (function () {
       const w = dx ? stepD : width;
       const d = dz ? stepD : width;
       boxG(cx, cz, w, h, d, mat, 0, { bulletOnly: true });
+      // боковины: сквозь лестницу сбоку пройти нельзя
+      if (dx) {
+        boxG(cx, z - width / 2, stepD, h, 0.12, mat, 0);
+        boxG(cx, z + width / 2, stepD, h, 0.12, mat, 0);
+      } else {
+        boxG(x - width / 2, cz, 0.12, h, stepD, mat, 0);
+        boxG(x + width / 2, cz, 0.12, h, stepD, mat, 0);
+      }
     }
     const a = dx ? x : z;
     const b = a + (dx ? dx : dz) * totalD;
@@ -370,7 +378,7 @@ window.World = (function () {
       { x: 22, z: -23, w: 6.1, h: 2.6, d: 2.55, mat: 'metalBlue', y: 0 }
     ];
     cont.forEach(function (b) { container(b.x, b.z, b.w, b.h, b.d, b.y, b.mat); });
-    stairs(12.6, -4.09, 0, -1, 1.6, 13, 0.2, 0.28, 'steel');
+    stairs(12.6, -3.86, 0, -1, 1.6, 13, 0.2, 0.28, 'steel');
     crateStack(19.5, -9.5, 2);
     crateStack(9.0, -13.5, 1);
     crateStack(26.0, -19.5, 2);
@@ -501,7 +509,7 @@ window.World = (function () {
 
     // разгрузочная платформа на юге
     boxG(-8, 12.2, 11.0, 1.2, 4.2, 'concrete');
-    stairs(-8, 14.6, 0, 1, 2.4, 6, 0.2, 0.32, 'concrete');
+    stairs(-0.58, 12.2, -1, 0, 2.4, 6, 0.2, 0.32, 'concrete');
     boxG(-3.2, 12.2, 0.3, 1.2, 4.2, 'steel');
     crateStack(-11.5, 12.4, 1, 1.2);
     crateStack(-5.0, 12.4, 1, 1.2);
@@ -598,7 +606,7 @@ window.World = (function () {
     container(-2, 12, 6.1, 2.6, 2.55, 0, 'metalGreen');
     container(-2, 12, 6.1, 2.6, 2.55, 2.6, 'metalOrange');
 
-    stairs(-7, 9.55, 0, -1, 1.6, 13, 0.2, 0.28, 'steel');
+    stairs(-7, 13.19, 0, -1, 1.6, 13, 0.2, 0.28, 'steel');
 
     // грузовик и штабели
     truck(13, 12, 0);
@@ -718,10 +726,11 @@ window.World = (function () {
   // ============================================================
   //  КОЛЛИЗИИ И ЛУЧИ
   // ============================================================
-  function groundHeightAt(x, z, fromY, stepUp, pad) {
+  function groundHeightAt(x, z, fromY, stepUp, pad, down) {
     let best = -Infinity;
     const p = pad || 0;
     const up = stepUp || 0.001;
+    const dn = down || 0.65;
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
       if (c.shape === 'circle') {
@@ -738,7 +747,7 @@ window.World = (function () {
         if (c.bulletOnly) continue;
         h = c.y1;
       }
-      if (h <= fromY + up && h >= fromY - 0.65 && h > best) best = h;
+      if (h <= fromY + up && h >= fromY - dn && h > best) best = h;
     }
     return best;
   }

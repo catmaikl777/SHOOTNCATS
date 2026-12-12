@@ -201,6 +201,26 @@ window.Models = (function () {
       return g;
     }
 
+    if (kind === 'knife') {
+      const bladeM = new THREE.MeshStandardMaterial({ color: 0xdde6f0, roughness: 0.22, metalness: 0.5 });
+      // рукоять и гарда
+      bx(0.036, 0.05, 0.13, 0, -0.012, 0.10, dark, g);
+      bx(0.078, 0.018, 0.032, 0, 0.014, 0.028, steel, g);
+      // клинок и остриё
+      bx(0.014, 0.055, 0.30, 0, 0.034, -0.15, bladeM, g);
+      bx(0.004, 0.012, 0.27, 0, 0.062, -0.15, steel, g);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.031, 0.085, 4), bladeM);
+      tip.rotation.x = -Math.PI / 2;
+      tip.rotation.z = Math.PI / 4;
+      tip.position.set(0, 0.034, -0.34);
+      g.add(tip);
+      // лапа на рукояти
+      paw(0.002, -0.04, 0.10, -0.2, 0.1, 0.12, true);
+      forearm(0.03, -0.13, 0.2, 0.5, 0.14);
+      g.userData.muzzle = new THREE.Vector3(0, 0.034, -0.38);
+      g.userData.kick = 0.45;
+      return g;
+    }
     if (kind === 'pistol') {
       bx(0.05, 0.07, 0.22, 0, 0, -0.02, metal, g);
       bx(0.044, 0.10, 0.07, 0, -0.08, 0.05, dark, g).rotation.x = -0.2;
