@@ -847,6 +847,14 @@
     if (bot.dead) return;
     bot.hp -= dmg;
     bot.lastHit = G.time;
+    // запомнили, откуда прилетело: бот пойдёт проверять
+    if (fromId) {
+      const src = G.players.get(fromId);
+      if (src && !src.dead) {
+        bot.lastSeen = { x: src.pos.x, z: src.pos.z, t: G.time };
+        bot.reactT = Math.min(bot.reactT || 0, 0.25);
+      }
+    }
     if (bot.hp <= 0) {
       bot.hp = 0;
       bot.dead = true;
@@ -1355,7 +1363,450 @@
     return p;
   }
 
+  // ============================================================
+  //  НАВИГАЦИОННАЯ СЕТКА ДЛЯ БОТОВ
+  // ============================================================
+  const NAV_CELL = 1.0, NAV_X0 = -29, NAV_Z0 = -29, NAV_W = 59, NAV_H = 59;
+  let navGrid = null, navForMap = null;
+
+  function navBuild() {
+    if (navGrid && navForMap === World.mapId) return;
+    navForMap = World.mapId;
+    const g = new Uint8Array(NAV_W * NAV_H);
+    const R = PLAYER_R + 0.06;
+    const cols = World.colliders;
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (c.ramp || c.bulletOnly) continue;
+      if (c.y0 > 1.45 || c.y1 < STEP_HEIGHT) continue;   // низкое перешагиваем
+      const x0 = Math.max(0, Math.floor((c.x0 - R - NAV_X0) / NAV_CELL));
+      const x1 = Math.min(NAV_W - 1, Math.floor((c.x1 + R - NAV_X0) / NAV_CELL));
+      const z0 = Math.max(0, Math.floor((c.z0 - R - NAV_Z0) / NAV_CELL));
+      const z1 = Math.min(NAV_H - 1, Math.floor((c.z1 + R - NAV_Z0) / NAV_CELL));
+      for (let z = z0; z <= z1; z++) {
+        for (let x = x0; x <= x1; x++) g[z * NAV_W + x] = 1;
+      }
+    }
+    navGrid = g;
+  }
+
+  function navIdx(x, z) {
+    const gx = Math.floor((x - NAV_X0) / NAV_CELL);
+    const gz = Math.floor((z - NAV_Z0) / NAV_CELL);
+    if (gx < 0 || gx >= NAV_W || gz < 0 || gz >= NAV_H) return -1;
+    return gz * NAV_W + gx;
+  }
+
+  function navFreeAt(x, z) {
+    navBuild();
+    const i = navIdx(x, z);
+    return i >= 0 && navGrid[i] === 0;
+  }
+
+  function navNearestFree(x, z) {
+    const i0 = navIdx(x, z);
+    if (i0 < 0) return -1;
+    if (!navGrid[i0]) return i0;
+    const cx = i0 % NAV_W, cz = (i0 / NAV_W) | 0;
+    for (let r = 1; r <= 4; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+          const nx = cx + dx, nz = cz + dz;
+          if (nx < 0 || nx >= NAV_W || nz < 0 || nz >= NAV_H) continue;
+          const ni = nz * NAV_W + nx;
+          if (!navGrid[ni]) return ni;
+        }
+      }
+    }
+    return -1;
+  }
+
+  function navClear(x0, z0, x1, z1) {
+    const d = Math.hypot(x1 - x0, z1 - z0);
+    const steps = Math.max(1, Math.ceil(d / 0.35));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      if (!navFreeAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t)) return false;
+    }
+    return true;
+  }
+
+  // A* по сетке. Возвращает массив точек {x,z} или null.
+  function navFind(sx, sz, tx, tz) {
+    navBuild();
+    if (!navClear(sx, sz, tx, tz)) {
+      // цель вне сетки — не страшно, идём по клеткам
+    }
+    let s = navNearestFree(sx, sz);
+    let t = navNearestFree(tx, tz);
+    if (s < 0 || t < 0) return null;
+    if (s === t) return [{ x: tx, z: tz }];
+
+    const n = NAV_W * NAV_H;
+    const gScore = new Float32Array(n);
+    for (let i = 0; i < n; i++) gScore[i] = Infinity;
+    const came = new Int32Array(n);
+    for (let i = 0; i < n; i++) came[i] = -1;
+    const closed = new Uint8Array(n);
+    const hx = t % NAV_W, hz = (t / NAV_W) | 0;
+    const heur = function (i) {
+      const x = i % NAV_W, z = (i / NAV_W) | 0;
+      const dx = Math.abs(x - hx), dz = Math.abs(z - hz);
+      return (dx + dz) + (Math.SQRT2 - 2) * Math.min(dx, dz);
+    };
+
+    const heap = [];
+    function hpush(f, i) {
+      heap.push([f, i]);
+      let k = heap.length - 1;
+      while (k > 0) {
+        const p = (k - 1) >> 1;
+        if (heap[p][0] <= heap[k][0]) break;
+        const tmp = heap[p]; heap[p] = heap[k]; heap[k] = tmp;
+        k = p;
+      }
+    }
+    function hpop() {
+      const top = heap[0];
+      const last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        let k = 0;
+        for (;;) {
+          let l = k * 2 + 1, r = l + 1, m = k;
+          if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+          if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+          if (m === k) break;
+          const tmp = heap[m]; heap[m] = heap[k]; heap[k] = tmp;
+          k = m;
+        }
+      }
+      return top;
+    }
+
+    gScore[s] = 0;
+    hpush(heur(s), s);
+    const dirs = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+                  [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142]];
+    let guard = 0;
+    while (heap.length && guard++ < 4000) {
+      const cur = hpop()[1];
+      if (closed[cur]) continue;
+      closed[cur] = 1;
+      if (cur === t) break;
+      const cx = cur % NAV_W, cz = (cur / NAV_W) | 0;
+      for (let di = 0; di < 8; di++) {
+        const d = dirs[di];
+        const nx = cx + d[0], nz = cz + d[1];
+        if (nx < 0 || nx >= NAV_W || nz < 0 || nz >= NAV_H) continue;
+        const ni = nz * NAV_W + nx;
+        if (navGrid[ni] || closed[ni]) continue;
+        // по диагонали не срезаем углы
+        if (d[0] && d[1] && (navGrid[cz * NAV_W + nx] || navGrid[nz * NAV_W + cx])) continue;
+        const ng = gScore[cur] + d[2];
+        if (ng < gScore[ni]) {
+          gScore[ni] = ng;
+          came[ni] = cur;
+          hpush(ng + heur(ni), ni);
+        }
+      }
+    }
+    if (came[t] === -1) return null;
+    const path = [];
+    let cur = t;
+    while (cur !== -1 && cur !== s) {
+      path.push({
+        x: NAV_X0 + ((cur % NAV_W) + 0.5) * NAV_CELL,
+        z: NAV_Z0 + (((cur / NAV_W) | 0) + 0.5) * NAV_CELL
+      });
+      cur = came[cur];
+    }
+    path.reverse();
+    if (!navGrid[t]) path.push({ x: tx, z: tz });
+
+    // сглаживание: выбрасываем точки, до которых есть прямая
+    if (path.length > 2) {
+      const out = [path[0]];
+      let i = 0;
+      while (i < path.length - 1) {
+        let j = path.length - 1;
+        for (; j > i + 1; j--) {
+          if (navClear(path[i].x, path[i].z, path[j].x, path[j].z)) break;
+        }
+        out.push(path[j]);
+        i = j;
+      }
+      return out;
+    }
+    return path;
+  }
+
+  function botRepath(b, gx, gz) {
+    if (b.pathGoal && G.time < (b.pathT || 0) &&
+        Math.hypot(b.pathGoal.x - gx, b.pathGoal.z - gz) < 1.2) return;
+    b.path = navFind(b.pos.x, b.pos.z, gx, gz);
+    b.pathI = 0;
+    b.pathGoal = { x: gx, z: gz };
+    b.pathT = G.time + 1.3;
+  }
+
+  function botFollow(b, gx, gz, speed, dt) {
+    botRepath(b, gx, gz);
+    if (!b.path || !b.path.length) {
+      // путь не нашёлся — идём напрямую, физика не даст пройти сквозь стену
+      const sdx = gx - b.pos.x, sdz = gz - b.pos.z;
+      const sd = Math.hypot(sdx, sdz) || 1;
+      botDirect(b, sdx / sd * speed * 0.8, sdz / sd * speed * 0.8, dt);
+      return;
+    }
+    let wp = b.path && b.path[b.pathI];
+    let guard = 0;
+    while (wp && Math.hypot(wp.x - b.pos.x, wp.z - b.pos.z) < 0.5 && guard++ < 8) {
+      b.pathI++;
+      wp = b.path[b.pathI];
+    }
+    if (!wp) {
+      b.vel.x *= 0.86;
+      b.vel.z *= 0.86;
+      return;
+    }
+    const dx = wp.x - b.pos.x, dz = wp.z - b.pos.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const k = Math.min(1, 9 * dt);
+    b.vel.x += ((dx / d) * speed - b.vel.x) * k;
+    b.vel.z += ((dz / d) * speed - b.vel.z) * k;
+  }
+
+  function botDirect(b, vx, vz, dt) {
+    const k = Math.min(1, 10 * dt);
+    b.vel.x += (vx - b.vel.x) * k;
+    b.vel.z += (vz - b.vel.z) * k;
+  }
+
+  // ============================================================
+  //  ДЕРЕВО ПОВЕДЕНИЯ БОТА (behavior3js)
+  // ============================================================
+  const B3 = window.b3;
+  let botDt = 0.016;
+
+  // цель бота с теми же ограничениями, что были в старом коде
+  function botTarget(b) {
+    const t = b.aimAt;
+    if (!t || t.dead || t.pos.distanceTo(b.pos) > 40) return null;
+    return t;
+  }
+
+  function btAction(name, fn) {
+    return new (class extends B3.Action {
+      constructor() { super({ name: name }); }
+      tick(tick) { return fn(tick.target, tick) || B3.SUCCESS; }
+    })();
+  }
+
+  function btCondition(name, fn) {
+    return new (class extends B3.Condition {
+      constructor() { super({ name: name }); }
+      tick(tick) { return fn(tick.target, tick) ? B3.SUCCESS : B3.FAILURE; }
+    })();
+  }
+
+  // --- действия дерева ---
+
+  function actEnsureRetreat(b) {
+    const t = botTarget(b);
+    if (!t || b.retreat) return B3.SUCCESS;
+    const ang = Math.atan2(b.pos.x - t.pos.x, b.pos.z - t.pos.z);
+    let best = null, bd = -1;
+    for (let k = 0; k < 10; k++) {
+      const a = ang + (Math.random() - 0.5) * 1.8;
+      const gx = b.pos.x + Math.sin(a) * 9;
+      const gz = b.pos.z + Math.cos(a) * 9;
+      if (gx > 27.5 || gx < -27.5 || gz > 27.5 || gz < -27.5) continue;
+      if (!navFreeAt(gx, gz)) continue;
+      const dd = Math.hypot(gx - t.pos.x, gz - t.pos.z);
+      if (dd > bd) { bd = dd; best = { x: gx, z: gz }; }
+    }
+    b.retreat = best || { x: b.pos.x + Math.sin(ang) * 6, z: b.pos.z + Math.cos(ang) * 6 };
+    b.retreatT = 2.4;
+    return B3.SUCCESS;
+  }
+
+  function actRetreatMove(b) {
+    if (!b.retreat) return B3.FAILURE;
+    b.retreatT -= botDt;
+    botFollow(b, b.retreat.x, b.retreat.z, 4.7, botDt);
+    if (b.retreatT <= 0 || Math.hypot(b.retreat.x - b.pos.x, b.retreat.z - b.pos.z) < 1.8) b.retreat = null;
+    return B3.SUCCESS;
+  }
+
+  function actCombatMove(b) {
+    const t = botTarget(b);
+    if (!t) return B3.FAILURE;
+    const tD = t.pos.distanceTo(b.pos);
+    if (tD > 13) {
+      if (hasLOS(b, t)) {
+        botDirect(b, (t.pos.x - b.pos.x) / tD * 4.6, (t.pos.z - b.pos.z) / tD * 4.6, botDt);
+      } else {
+        botFollow(b, t.pos.x, t.pos.z, 4.4, botDt);
+      }
+    } else if (!hasLOS(b, t) && tD > 4) {
+      botFollow(b, t.pos.x, t.pos.z, 4.2, botDt);
+    } else {
+      // бой: стрейф и подход/отход
+      b.strafeT -= botDt;
+      if (b.strafeT <= 0) {
+        b.strafeT = 0.45 + Math.random() * 0.9;
+        b.strafe = Math.random() < 0.5 ? -1 : 1;
+      }
+      const dx = (t.pos.x - b.pos.x) / tD;
+      const dz = (t.pos.z - b.pos.z) / tD;
+      const px = -dz, pz = dx;
+      const adv = tD > 8 ? 0.6 : (tD < 4.5 ? -0.7 : 0.1);
+      botDirect(b, (px * b.strafe * 0.95 + dx * adv) * 4.2,
+                   (pz * b.strafe * 0.95 + dz * adv) * 4.2, botDt);
+    }
+    return B3.SUCCESS;
+  }
+
+  function actAimShoot(b) {
+    const t = botTarget(b);
+    if (!t) return B3.FAILURE;
+    const tD = t.pos.distanceTo(b.pos);
+
+    const wantYaw = Math.atan2(-(t.pos.x - b.pos.x), -(t.pos.z - b.pos.z));
+    let dy = wantYaw - b.yaw;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    const turn = (3.0 + b.skill * 3.0) * botDt;
+    b.yaw += Math.max(-turn, Math.min(turn, dy));
+
+    const wantPitch = Math.atan2(
+      (t.pos.y + (t.crouch ? 0.82 : 1.16)) - (b.pos.y + 1.42),
+      Math.max(0.1, tD)
+    );
+    b.pitch += (wantPitch - b.pitch) * Math.min(1, 8 * botDt);
+
+    const aligned = Math.abs(dy) < 0.15;
+    b.fireT -= botDt;
+    if (!b.burst) b.burst = 0;
+    if (aligned && b.reactT <= 0 && b.fireT <= 0) {
+      if (b.burst <= 0) {
+        b.burst = 3 + Math.floor(Math.random() * 3);
+        b.fireT = 0.16 + Math.random() * 0.22;
+      } else {
+        botShoot(b, t, tD);
+        b.burst--;
+        b.fireT = 0.15;
+        if (b.burst <= 0) b.fireT = 0.75 + Math.random() * 0.7;
+      }
+    }
+    return B3.SUCCESS;
+  }
+
+  function actHuntMove(b) {
+    botFollow(b, b.lastSeen.x, b.lastSeen.z, 4.5, botDt);
+    if (Math.hypot(b.lastSeen.x - b.pos.x, b.lastSeen.z - b.pos.z) < 1.2) {
+      b.lastSeen.t = -99;
+      return B3.FAILURE;   // пришли — цель исчезла, дальше патруль
+    }
+    return B3.SUCCESS;
+  }
+
+  function actPickPatrol(b) {
+    if (!b.waypoint || G.time > (b.wpT || 0) ||
+        Math.hypot(b.waypoint.x - b.pos.x, b.waypoint.z - b.pos.z) < 1.6) {
+      const base = (G.me && !G.me.dead) ? G.me.pos : null;
+      let wp = null;
+      for (let k = 0; k < 8; k++) {
+        const bx = base ? base.x : (Math.random() - 0.5) * 40;
+        const bz = base ? base.z : (Math.random() - 0.5) * 40;
+        const gx = bx + (Math.random() - 0.5) * 22;
+        const gz = bz + (Math.random() - 0.5) * 22;
+        if (gx > 27 || gx < -27 || gz > 27 || gz < -27) continue;
+        if (!navFreeAt(gx, gz)) continue;
+        wp = { x: gx, z: gz };
+        break;
+      }
+      if (!wp) {
+        const s = World.spawns[Math.floor(Math.random() * World.spawns.length)];
+        wp = { x: s.x, z: s.z };
+      }
+      b.waypoint = wp;
+      b.wpT = G.time + 7;
+    }
+    return B3.SUCCESS;
+  }
+
+  function actPatrolMove(b) {
+    if (!b.waypoint) return B3.FAILURE;
+    botFollow(b, b.waypoint.x, b.waypoint.z, 3.4, botDt);
+    return B3.SUCCESS;
+  }
+
+  // без цели смотрим по движению или оглядываемся
+  function botLookIdle(b, dt) {
+    const sp = Math.hypot(b.vel.x, b.vel.z);
+    if (sp > 0.6) {
+      const wantYaw = Math.atan2(-b.vel.x, -b.vel.z);
+      let dy = wantYaw - b.yaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      b.yaw += Math.max(-2.6 * dt, Math.min(2.6 * dt, dy));
+    } else {
+      b.yaw += Math.sin(G.time * 0.7 + b.skill * 20) * 0.6 * dt;
+    }
+    b.pitch += (0 - b.pitch) * Math.min(1, 3 * dt);
+  }
+
+  // Приоритет: отход → бой → поиск → патруль
+  function makeBotTree() {
+    const tree = new B3.BehaviorTree();
+    tree.root = new B3.Priority({
+      name: 'BotBrain',
+      children: [
+        new B3.Sequence({
+          name: 'Retreat',
+          children: [
+            btCondition('HurtAndClose', function (b) {
+              const t = botTarget(b);
+              return !!(b.hp < 38 && t && b.pos.distanceTo(t.pos) < 10);
+            }),
+            btAction('EnsureRetreatPoint', actEnsureRetreat),
+            btAction('RetreatMove', actRetreatMove),
+            btAction('AimShoot', actAimShoot)
+          ]
+        }),
+        new B3.Sequence({
+          name: 'Fight',
+          children: [
+            btCondition('HasTarget', function (b) { return !!botTarget(b); }),
+            btAction('CombatMove', actCombatMove),
+            btAction('AimShoot', actAimShoot)
+          ]
+        }),
+        new B3.Sequence({
+          name: 'Hunt',
+          children: [
+            btCondition('SawEnemyRecently', function (b) { return G.time - b.lastSeen.t < 7; }),
+            btAction('HuntMove', actHuntMove)
+          ]
+        }),
+        new B3.Sequence({
+          name: 'Patrol',
+          children: [
+            btAction('PickPatrolPoint', actPickPatrol),
+            btAction('PatrolMove', actPatrolMove)
+          ]
+        })
+      ]
+    });
+    return tree;
+  }
+
   function updateBots(dt) {
+    navBuild();
+    botDt = dt;
     G.players.forEach(function (b) {
       if (!b.isBot) return;
 
@@ -1368,73 +1819,40 @@
         return;
       }
 
-      // цель: ближайший видимый противник (проверка линии видимости 5 раз/с)
+      if (!b.lastSeen) b.lastSeen = { x: b.pos.x, z: b.pos.z, t: -99 };
+      if (b.reactT === undefined) b.reactT = 0;
+      b.reactT = Math.max(0, b.reactT - dt);
+
+      // --- восприятие: ближайший видимый противник ---
       b.losT = (b.losT || 0) - dt;
       if (b.losT <= 0) {
         b.losT = 0.2;
         let best = null, bd = 1e9;
         G.players.forEach(function (o) {
           if (o === b || o.dead) return;
-          const d = o.pos.distanceTo(b.pos);
-          if (d < bd && d < 42 && hasLOS(b, o)) { bd = d; best = o; }
+          const raw = o.pos.distanceTo(b.pos);
+          if (raw > 34) return;
+          // живого игрока боты выбирают охотнее, чем друг друга
+          const score = raw * (o.isMe ? 0.78 : 1);
+          if (score < bd && hasLOS(b, o)) { bd = score; best = o; }
         });
+        if (best && best !== b.aimAt) b.reactT = 0.22 + Math.random() * 0.3;
         b.aimAt = best;
       }
-      let target = b.aimAt;
-      if (target && (target.dead || target.pos.distanceTo(b.pos) > 48)) target = null;
-      const bestD = target ? target.pos.distanceTo(b.pos) : 1e9;
-
+      const target = botTarget(b);
       if (target) {
-        const dx = target.pos.x - b.pos.x;
-        const dz = target.pos.z - b.pos.z;
-        const wantYaw = Math.atan2(-dx, -dz);
-        let dy0 = wantYaw - b.yaw;
-        while (dy0 > Math.PI) dy0 -= Math.PI * 2;
-        while (dy0 < -Math.PI) dy0 += Math.PI * 2;
-        const turn = (2.4 + b.skill * 2.6) * dt;
-        b.yaw += Math.max(-turn, Math.min(turn, dy0));
-
-        const eyeT = target.pos.y + (target.crouch ? 0.8 : 1.2);
-        const dist = Math.max(0.1, bestD);
-        const wantPitch = Math.atan2(eyeT - (b.pos.y + 1.42), dist);
-        b.pitch += (wantPitch - b.pitch) * Math.min(1, 8 * dt);
-
-        // стрельба
-        b.fireT -= dt;
-        const aligned = Math.abs(dy0) < 0.12;
-        if (aligned && b.fireT <= 0 && Math.abs(wantPitch - b.pitch) < 0.08) {
-          botShoot(b, target, dist);
-          b.fireT = 0.42 + Math.random() * 0.5;
-        }
-
-        // стрейф
-        b.strafeT -= dt;
-        if (b.strafeT <= 0) { b.strafeT = 0.8 + Math.random() * 1.4; b.strafe = Math.random() < .5 ? -1 : 1; }
-        const rx = Math.cos(b.yaw), rz = -Math.sin(b.yaw);
-        const fw = bestD > 14 ? 1 : (bestD < 6 ? -0.6 : 0);
-        const vx = (rx * b.strafe * 0.7 + (-Math.sin(b.yaw)) * fw) * 3.1;
-        const vz = (rz * b.strafe * 0.7 + (-Math.cos(b.yaw)) * fw) * 3.1;
-        b.vel.x += (vx - b.vel.x) * Math.min(1, 8 * dt);
-        b.vel.z += (vz - b.vel.z) * Math.min(1, 8 * dt);
-      } else {
-        // патруль
-        if (!b.waypoint || b.pos.distanceTo(b.waypoint) < 1.4) {
-          const s = World.spawns[Math.floor(Math.random() * World.spawns.length)];
-          b.waypoint = new THREE.Vector3(s.x + (Math.random() - .5) * 6, 0, s.z + (Math.random() - .5) * 6);
-        }
-        const dx = b.waypoint.x - b.pos.x, dz = b.waypoint.z - b.pos.z;
-        const d = Math.hypot(dx, dz);
-        if (d > 0.4) {
-          const wantYaw = Math.atan2(-dx, -dz);
-          let dy0 = wantYaw - b.yaw;
-          while (dy0 > Math.PI) dy0 -= Math.PI * 2;
-          while (dy0 < -Math.PI) dy0 += Math.PI * 2;
-          b.yaw += Math.max(-2 * dt, Math.min(2 * dt, dy0));
-          b.vel.x += ((dx / d) * 2.6 - b.vel.x) * Math.min(1, 5 * dt);
-          b.vel.z += ((dz / d) * 2.6 - b.vel.z) * Math.min(1, 5 * dt);
-        }
-        b.pitch += (0 - b.pitch) * Math.min(1, 3 * dt);
+        b.lastSeen.x = target.pos.x;
+        b.lastSeen.z = target.pos.z;
+        b.lastSeen.t = G.time;
       }
+
+      // --- решение дерева поведения ---
+      if (!b.bt) {
+        b.bt = makeBotTree();
+        b.bb = new B3.Blackboard();
+      }
+      b.bt.tick(b, b.bb);
+      if (!target) botLookIdle(b, dt);
 
       b.vel.y -= GRAVITY * dt;
       physics(b, dt);
@@ -1443,7 +1861,7 @@
   }
 
   function hasLOS(a, b) {
-    const ox = a.pos.x, oy = a.pos.y + 1.5, oz = a.pos.z;
+    const ox = a.pos.x, oy = a.pos.y + 1.42, oz = a.pos.z;
     const dx = b.pos.x - ox, dy = (b.pos.y + 1.2) - oy, dz = b.pos.z - oz;
     const d = Math.hypot(dx, dy, dz);
     if (d < 0.2) return true;
@@ -1452,10 +1870,10 @@
   }
 
   function botShoot(b, target, dist) {
-    const eye = new THREE.Vector3(b.pos.x, b.pos.y + 1.55, b.pos.z);
-    const aimY = target.pos.y + (Math.random() < 0.12 ? 1.55 : 1.15);
+    const eye = new THREE.Vector3(b.pos.x, b.pos.y + 1.45, b.pos.z);
+    const aimY = target.pos.y + (Math.random() < 0.12 ? 1.46 : 1.15);
     const dir = new THREE.Vector3(target.pos.x - eye.x, aimY - eye.y, target.pos.z - eye.z).normalize();
-    const err = (1 - b.skill) * 0.07;
+    const err = (1 - b.skill) * 0.12;
     dir.x += (Math.random() - .5) * err * 2;
     dir.y += (Math.random() - .5) * err * 1.4;
     dir.z += (Math.random() - .5) * err * 2;
@@ -1472,8 +1890,8 @@
     Snd.shot('rifle', distToMe, panOf(b.pos), false);
 
     if (ph) {
-      const w = { dmg: 11 + b.skill * 7, headMul: 2.2 };
-      let dmg = w.dmg;
+      const w = { dmg: 5 + b.skill * 4, headMul: 2.0 };
+      let dmg = w.dmg * Math.pow(0.99, Math.max(0, dist - 10));
       if (ph.head) dmg *= w.headMul;
       dmg = Math.round(dmg);
       if (ph.p.isMe) {
@@ -3271,6 +3689,8 @@
   G._spawnPoint = spawnPoint;
   G._netMessage = handleNetMessage;
   G._physics = physics;
+  G._navFind = navFind;
+  G._navFreeAt = navFreeAt;
   G._ctlOpen = ctlOpen;
   G._ctlLayout = function () { return ctlLayout; };
   G._raycastPlayers = raycastPlayers;
