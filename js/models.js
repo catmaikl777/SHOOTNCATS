@@ -434,7 +434,7 @@ window.Models = (function () {
     // ---------- хвост ----------
     const tail = new THREE.Group();
     tail.position.set(0, 0.9, 0.19);
-    tail.rotation.x = 1.2;
+    tail.rotation.x = 0.72;
     body.add(tail);
     const tailSegs = [];
     let parentSeg = tail;
@@ -442,8 +442,8 @@ window.Models = (function () {
     for (let i = 0; i < TAIL_N; i++) {
       const seg = new THREE.Group();
       seg.position.y = i === 0 ? 0 : 0.105;
-      seg.rotation.x = -0.13;
-      seg.userData.baseX = -0.13;
+      seg.rotation.x = -0.1;
+      seg.userData.baseX = -0.1;
       const m = new THREE.Mesh(
         new THREE.CapsuleGeometry(0.029 - i * 0.0025, 0.082, 4, 10),
         i >= TAIL_N - 1 ? mt.belly : mt.fur

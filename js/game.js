@@ -42,7 +42,7 @@
   const RESPAWN_TIME = 3.0;
 
   const STEP_HEIGHT = 0.56;
-  const PLAYER_R = 0.33;
+  const PLAYER_R = 0.37;
   const STAND_H = 1.72;
   const CROUCH_H = 1.15;
   const GRAVITY = 21;
@@ -407,8 +407,18 @@
         if (dl < dr) p.pos.z = c.z0 - r; else p.pos.z = c.z1 + r;
         p.vel.z = 0;
       } else {
-        if (p.vel.y > 0) { p.pos.y = c.y0 - h - 0.001; p.vel.y = 0; }
-        else { p.pos.y = c.y1; p.vel.y = 0; p.onGround = true; }
+        if (p.vel.y > 0) {
+          // потолок
+          p.pos.y = c.y0 - h - 0.001;
+          p.vel.y = 0;
+        } else {
+          // приземление только если ноги у самой кромки: иначе это стенка,
+          // и «затягивать» игрока наверх нельзя
+          if (c.y1 - p.pos.y > 0.34) continue;
+          p.pos.y = c.y1;
+          p.vel.y = 0;
+          p.onGround = true;
+        }
       }
     }
     return hits;
@@ -426,7 +436,7 @@
     p.pos.x = sx; p.pos.z = sz; p.pos.y = sy + STEP_HEIGHT;
     p.pos[axis] += delta;
     if (!anyOverlap(p, r, h)) {
-      const gy = World.groundHeightAt(p.pos.x, p.pos.z, p.pos.y, STEP_HEIGHT + 0.015, 0.28);
+      const gy = World.groundHeightAt(p.pos.x, p.pos.z, p.pos.y, STEP_HEIGHT + 0.015, 0.1);
       p.pos.y = (gy > -Infinity && gy <= p.pos.y + 0.001) ? gy : p.pos.y;
       return;
     }
@@ -446,9 +456,12 @@
     resolveAxis(p, 'y', r, h);
 
     if (p.vel.y <= 0.001) {
-      const gy = World.groundHeightAt(p.pos.x, p.pos.z, p.pos.y, STEP_HEIGHT, 0.28);
+      // площадка под ногами ищем строго под игроком: широкий запас
+      // цеплялся за край соседнего ящика и подбрасывал в сторону
+      const gy = World.groundHeightAt(p.pos.x, p.pos.z, p.pos.y, STEP_HEIGHT, 0.06);
       const ground = gy > -Infinity ? gy : 0;
-      if (p.pos.y <= ground + 0.001 || (p.pos.y - ground) < 0.14) {
+      if (ground <= p.pos.y + 0.12 &&
+          (p.pos.y <= ground + 0.001 || (p.pos.y - ground) < 0.14)) {
         p.pos.y = ground;
         p.vel.y = 0;
         p.onGround = true;
@@ -1346,6 +1359,9 @@
     G.players.forEach(function (b) {
       if (!b.isBot) return;
 
+      // модель бота живёт так же, как у сетевых игроков: ходьба, хвост, падение
+      updateRemoteModel(b, dt);
+
       if (b.dead) {
         b.respawnT -= dt;
         if (b.respawnT <= 0) { respawn(b); }
@@ -1536,6 +1552,7 @@
       p.target.x = msg.x; p.target.y = msg.y; p.target.z = msg.z;
       p.target.yaw = msg.yaw; p.target.pitch = msg.pitch || 0;
       p.target.crouch = !!msg.c;
+      const wasDead = p.dead;
       p.dead = !!msg.d;
       p.lastSeen = G.time;
       if (!p._init) {
@@ -1544,6 +1561,15 @@
         p.yaw = msg.yaw;
         p.lastPos.copy(p.pos);
         if (p.model) p.model.position.copy(p.pos);
+      }
+      // игрок возродился: убираем позу трупа и возвращаем модель в стойку
+      if (wasDead && !p.dead && p.model) {
+        p.deathT = 0;
+        p.model.visible = true;
+        p.model.userData.parts.body.rotation.x = 0;
+        p.model.userData.parts.body.position.y = 0;
+        p.model.position.copy(p.pos);
+        p.lastPos.copy(p.pos);
       }
       if (p.model && !p.model.visible && !p.dead) p.model.visible = true;
       return;
@@ -2188,7 +2214,7 @@
   function ctlSize(delta) {
     if (!ctlEditing || !ctlSel || !ctlLayout) return;
     const b = ctlLayout[ctlSel];
-    b.s = Math.max(36, Math.min(150, b.s + delta));
+    b.s = Math.max(10, Math.min(600, b.s + delta));
     ctlApply(ctlLayout);
   }
 
@@ -3243,6 +3269,8 @@
   G._fireOnce = tapFire;
   G._applyTouchUi = applyTouchUi;
   G._spawnPoint = spawnPoint;
+  G._netMessage = handleNetMessage;
+  G._physics = physics;
   G._ctlOpen = ctlOpen;
   G._ctlLayout = function () { return ctlLayout; };
   G._raycastPlayers = raycastPlayers;
