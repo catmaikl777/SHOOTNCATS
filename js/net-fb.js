@@ -499,7 +499,7 @@ window.NetFB = (function () {
       return publish(obj);
     },
     stop: function () {
-      publish({ t: 'bye', f: st.id, n: st.name });
+      publish({ t: 'bye', f: st.id, n: st.name, ts: Date.now() });
       stopTimers();
       Object.keys(st.listeners).forEach(unsubscribe);
       st.connected = false;

@@ -2716,9 +2716,10 @@
     }
     if (msg.t === 'round') {
       // раунды ведёт хост: закупка, бой, итоги
+      const rn = (typeof msg.rn === 'number' && msg.rn > 0) ? msg.rn : G.round;
       if (msg.ph === 'buy') {
-        G.round = msg.n || 1;
-        startRound(G.round, true);
+        G.round = rn;
+        startRound(rn, true);
       } else if (msg.ph === 'live') {
         beginLive();
       } else if (msg.ph === 'end') {
@@ -3729,7 +3730,7 @@
     showKillBanner('РАУНД ' + n + ' / ' + ROUNDS_TOTAL);
     updateRoundHud();
     if (G.mode === 'practice' || isHost()) {
-      if (!fromNet) Net.send({ t: 'round', n: n, ph: 'buy' });
+      if (!fromNet) Net.send({ t: 'round', rn: n, ph: 'buy' });
     }
     // магазин открывается сам — закупка идёт первые 15 секунд
     openShop(true);
@@ -3759,7 +3760,7 @@
     Snd.ui();
     updateRoundHud();
     if ((G.mode === 'practice' || isHost()) && !G.buyNetSkip) {
-      Net.send({ t: 'round', n: G.round, ph: 'live' });
+      Net.send({ t: 'round', rn: G.round, ph: 'live' });
     }
     G.buyNetSkip = false;
   }
@@ -3805,7 +3806,7 @@
     updateRoundHud();
     Snd.killConfirmed();
     if ((G.mode === 'practice' || isHost())) {
-      Net.send({ t: 'round', n: G.round, ph: 'end', w: winner || null, r: G.roundReason || null });
+      Net.send({ t: 'round', rn: G.round, ph: 'end', w: winner || null, r: G.roundReason || null });
     }
   }
   function nextRound() {
@@ -4412,7 +4413,7 @@
     Net.send({
       t: 'sync',
       tm: teamsPayload(),
-      n: G.round, ph: G.phase,
+      rn: G.round, ph: G.phase,
       b: +G.buyTime.toFixed(1), rt: +G.roundTime.toFixed(1),
       tw: { atk: G.teamWins.atk || 0, def: G.teamWins.def || 0 },
       bo: (B && isBombMode()) ? {
@@ -4459,7 +4460,7 @@
 
   function applySync(msg) {
     if (msg.tm) applyTeams(msg.tm);
-    if (typeof msg.n === 'number' && msg.n > 0) G.round = msg.n;
+    if (typeof msg.rn === 'number' && msg.rn > 0) G.round = msg.rn;
     if (typeof msg.b === 'number') G.buyTime = msg.b;
     if (typeof msg.rt === 'number') G.roundTime = msg.rt;
     if (msg.tw) G.teamWins = { atk: msg.tw.atk || 0, def: msg.tw.def || 0 };
@@ -4486,9 +4487,9 @@
     }
     if (msg.dr && G.mode === 'online' && !isHost()) syncDrops(msg.dr);
     if (msg.ph && msg.ph !== G.phase) {
-      if (msg.ph === 'buy') { hideRoundEnd(); startRound(msg.n || G.round, true); }
+      if (msg.ph === 'buy') { hideRoundEnd(); startRound(msg.rn || G.round, true); }
       else if (msg.ph === 'live') {
-        if (G.phase !== 'buy') { hideRoundEnd(); startRound(msg.n || G.round, true); }
+        if (G.phase !== 'buy') { hideRoundEnd(); startRound(msg.rn || G.round, true); }
         beginLive();
       }
     }
