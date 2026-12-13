@@ -3513,6 +3513,15 @@
   //  МАТЧ: 5 РАУНДОВ ПО 4 МИНУТЫ, ЗАКУПКА И ДЕНЬГИ
   // ============================================================
   function startMatch(fromNet) {
+    // «Рыбабомба» онлайн: только 1×1 или 2×2
+    if (!fromNet && G.mode === 'online' &&
+        ((G.roomMode || Profile.data.mode) === 'bomb')) {
+      const cnt = Net.peers().length;
+      if (!bombSquadOk(cnt)) {
+        setLobbyStatus(lobbySquadStatus(cnt), 'bad');
+        return;
+      }
+    }
     stopLobbyTicker();
     G.state = 'play';
     G.paused = false;
@@ -3860,6 +3869,7 @@
     B.x = by.pos.x;
     B.z = by.pos.z;
     B.fuse = BOMB_FUSE;
+    B.plantT = G.time;
     B.plant = 0;
     B.planter = null;
     B.defuse = 0;
@@ -3899,6 +3909,16 @@
       if (boom.dispose) boom.dispose();
     }, 800);
     Snd.bombExplode();
+    showKillBanner('РЫБА ВЗОРВАЛАСЬ');
+    const fl = document.getElementById('boomFlash');
+    if (fl) { fl.style.opacity = '0.92'; clearTimeout(fl._t); fl._t = setTimeout(function () { fl.style.opacity = '0'; }, 260); }
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0xff8b3a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    ball.position.set(B.x, 0.9, B.z);
+    ball.scale.setScalar(0.4);
+    G.scene.add(ball);
+    G._booms = G._booms || [];
+    G._booms.push({ mesh: ball, t0: G.time });
     if (bombVis.mesh) bombVis.mesh.visible = false;
     if (G.mode === 'online') Net.send({ t: 'bomb', a: 'boom' });
     endRound('atk', 'РЫБА ВЗОРВАЛАСЬ');
@@ -3964,6 +3984,8 @@
     } else {
       // --- обезвреживание ---
       let who = null;
+      // защитникам нужно время среагировать на закладку
+      if (G.time - (B.plantT || 0) < 1.5) { B.defuse = 0; return; }
       if (G.me && !G.me.dead && G.me.team === 'def' && nearBombXZ(G.me) <= BOMB_USE_RANGE && input.use) who = G.me;
       if (!who) {
         G.players.forEach(function (p) {
@@ -4023,7 +4045,24 @@
     updateCarrierVisuals();
   }
 
+  function updateBooms() {
+    if (!G._booms || !G._booms.length) return;
+    for (let i = G._booms.length - 1; i >= 0; i--) {
+      const b = G._booms[i];
+      const k = (G.time - b.t0) / 0.65;
+      if (k >= 1) {
+        if (b.mesh.parent) b.mesh.parent.remove(b.mesh);
+        disposeObj(b.mesh);
+        G._booms.splice(i, 1);
+      } else {
+        b.mesh.scale.setScalar(0.4 + k * 4.2);
+        b.mesh.material.opacity = 0.95 * (1 - k);
+      }
+    }
+  }
+
   function updateBomb(dt) {
+    updateBooms();
     if (!isBombMode()) return;
     const B = G.bomb;
     if (!B) return;
@@ -4111,7 +4150,7 @@
     if (b.team === 'def' && B.planted && !B.defused) {
       const d = Math.hypot(b.pos.x - B.x, b.pos.z - B.z);
       if (d <= 1.75) {
-        if (tD > 7) { b.bombHold = true; b.vel.x *= 0.6; b.vel.z *= 0.6; return true; }
+        if (tD > 9) { b.bombHold = true; b.vel.x *= 0.6; b.vel.z *= 0.6; return true; }
         return false;
       }
       if (tD > 7) { botFollow(b, B.x, B.z, 4.8, dt); return true; }
@@ -4801,7 +4840,7 @@
     const hint = $('modeHint');
     if (!hint) return;
     hint.textContent = (G.gameMode === 'bomb')
-      ? 'РЫБАБОМБА: атакующие закладывают рыбу на A или B, защитники её разминируют. Одна жизнь на раунд.'
+      ? 'РЫБАБОМБА: 1×1 или 2×2. Атакующие закладывают рыбу на A или B, защитники разминируют. Одна жизнь на раунд.'
       : 'БОЙНЯ: свободный бой, респавн через 3 секунды, побеждает тот, кто наберёт больше убийств.';
   }
 
@@ -4949,6 +4988,10 @@
 
     $('btnStart').addEventListener('click', function () {
       Snd.ui();
+      if (G.mode === 'online' && lobbyBombMode()) {
+        const n = Net.peers().length;
+        if (!bombSquadOk(n)) { setLobbyStatus(lobbySquadStatus(n), 'bad'); return; }
+      }
       cancelAutoStart();
       startMatch(false);
     });
@@ -5319,7 +5362,8 @@
         Net.send({ t: 'map', m: G.roomMap, h: 1 });
         Net.send({ t: 'mode', m: G.roomMode || Profile.data.mode || 'dm', h: 1 });
       }
-      if (!G.searchDone) setLobbyStatus('Ищем свободную комнату…', 'wait');
+      if (G.searchDone && lobbyBombMode() && !bombSquadOk(n)) setLobbyStatus(lobbySquadStatus(n), 'bad');
+      else if (!G.searchDone) setLobbyStatus('Ищем свободную комнату…', 'wait');
       else if (n >= 2) setLobbyStatus('Комната ' + Net.room + ' · игроков: ' + n, 'ok');
       else setLobbyStatus('Комната ' + Net.room + ' · ждём игроков…', 'wait');
     }, 3000);
@@ -5428,15 +5472,35 @@
     maybeAutoStart();
   }
 
+  // «Рыбабомба» играется только 1×1 или 2×2
+  function lobbyBombMode() {
+    return (G.mode === 'online' ? (G.roomMode || Profile.data.mode) : Profile.data.mode) === 'bomb';
+  }
+  function bombSquadOk(n) { return n === 2 || n === 4; }
+  function lobbySquadStatus(n) {
+    return 'РЫБАБОМБА: НУЖНО 2 ИЛИ 4 ИГРОКА · СЕЙЧАС ' + n;
+  }
   function maybeAutoStart() {
     if (!G.quickMatch || G.state !== 'lobby' || !G.searchDone) return;
-    if (Net.peers().length < 2) return;
+    const n = Net.peers().length;
+    if (lobbyBombMode() && !bombSquadOk(n)) {
+      cancelAutoStart();
+      setLobbyStatus(lobbySquadStatus(n), 'bad');
+      return;
+    }
+    if (n < 2) return;
     if (G._autoT) return;
     let left = 5;
     const el = $('lobbyCountdown');
     el.classList.remove('hidden');
     const tick = function () {
       if (G.state !== 'lobby') { cancelAutoStart(); return; }
+      const now = Net.peers().length;
+      if (lobbyBombMode() && !bombSquadOk(now)) {
+        cancelAutoStart();
+        setLobbyStatus(lobbySquadStatus(now), 'bad');
+        return;
+      }
       if (left <= 0) {
         cancelAutoStart();
         startMatch(false);
@@ -5577,6 +5641,9 @@
   G._resetBomb = resetBomb;
   G._assignCarrier = assignCarrier;
   G._updateBomb = updateBomb;
+  G._startMatch = startMatch;
+  G._bombSquadOk = bombSquadOk;
+  G._lobbyBombMode = lobbyBombMode;
   G._dropWeapons = dropWeapons;
   G._spawnDrop = spawnDrop;
   G._pickupDrop = pickupDrop;

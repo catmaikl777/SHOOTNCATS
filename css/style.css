@@ -32,6 +32,11 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;background:
   background:radial-gradient(ellipse at center,transparent 45%,rgba(0,0,0,.55) 100%);
   mix-blend-mode:multiply;
 }
+#boomFlash{
+  position:absolute;inset:0;z-index:40;opacity:0;pointer-events:none;
+  background:radial-gradient(circle at 50% 50%,rgba(255,235,180,.95),rgba(255,120,40,.65) 45%,rgba(255,60,20,0) 78%);
+  mix-blend-mode:screen;transition:opacity .25s linear;
+}
 #damageFlash{
   position:absolute;inset:0;opacity:0;
   background:radial-gradient(ellipse at center,transparent 35%,rgba(190,20,10,.85) 100%);
