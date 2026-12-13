@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    SHOOT'N'CATS — процедурный звук (Web Audio API)
    Ни одного .wav: выстрелы, шаги, попадания, перезарядка и ветер
    синтезируются из шума и осцилляторов в момент воспроизведения.
@@ -489,6 +489,25 @@ window.Snd = (function () {
     n.connect(bp); bp.connect(g); g.connect(out);
   }
 
+  // сердцебиение при низком здоровье: два глухих удара
+  function heartbeat(k) {
+    if (!S.ready) return;
+    const ctx = S.ctx, t = now();
+    const out = ctx.createGain();
+    out.gain.value = 0.28 + 0.22 * Math.max(0, Math.min(1, k || 0));
+    out.connect(S.master);
+    [0, 0.19].forEach(function (off, i) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(62, t + off);
+      o.frequency.exponentialRampToValueAtTime(38, t + off + 0.13);
+      const g = ctx.createGain();
+      env(g, t + off, 0.006, 0.16, i ? 0.55 : 1);
+      o.connect(g); g.connect(out);
+      o.start(t + off); o.stop(t + off + 0.22);
+    });
+  }
+
   function hurt() {
     if (!S.ready) return;
     const ctx = S.ctx, t = now();
@@ -708,7 +727,7 @@ window.Snd = (function () {
 
   return {
     init, resume, shot, footstep, reload, empty, switchWeapon, hitmarker,
-    impact, whizz, hurt, death, killConfirmed, spawn, ui, buy, scopeIn, bombBeep, bombExplode, bombTick, ambient, setVolume, melee, meleeHit, knifeOut,
+    impact, whizz, hurt, heartbeat, death, killConfirmed, spawn, ui, buy, scopeIn, bombBeep, bombExplode, bombTick, ambient, setVolume, melee, meleeHit, knifeOut,
     get ctx() { return S.ctx; }
   };
 })();

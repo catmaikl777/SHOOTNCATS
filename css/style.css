@@ -1,4 +1,4 @@
-﻿:root{
+:root{
   --accent:#ff9d2e;
   --accent-dim:#c9761c;
   --bg:#0a0c0e;
@@ -32,6 +32,12 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;background:
   background:radial-gradient(ellipse at center,transparent 45%,rgba(0,0,0,.55) 100%);
   mix-blend-mode:multiply;
 }
+#vignette.low{
+  animation:lowHp 1.15s ease-in-out infinite;
+  background:radial-gradient(ellipse at center,transparent 28%,rgba(120,4,4,.72) 100%);
+}
+@keyframes lowHp{0%,100%{opacity:calc(var(--pulse,.8) * .6)}50%{opacity:var(--pulse,.8)}}
+#hpText.low{color:#ff5a4a;text-shadow:0 0 10px rgba(255,60,40,.75)}
 #boomFlash{
   position:absolute;inset:0;z-index:40;opacity:0;pointer-events:none;
   background:radial-gradient(circle at 50% 50%,rgba(255,235,180,.95),rgba(255,120,40,.65) 45%,rgba(255,60,20,0) 78%);
@@ -439,7 +445,8 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;background:
   display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:5px;
   background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05);font-size:11px;
 }
-.player-list .pl-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 6px currentColor}
+.player-list .pl-dot{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.16);box-shadow:none;transition:background .18s,box-shadow .18s}
+.player-list .pl-dot.ready{background:var(--ok);box-shadow:0 0 6px var(--ok)}
 .player-list .pl-host{margin-left:auto;font-size:8px;color:var(--accent);letter-spacing:.15em}
 .player-list .pl-you{font-size:8px;color:var(--muted);letter-spacing:.12em}
 

@@ -1008,6 +1008,12 @@ window.World = (function () {
     get sites() { return sitesList; },
     get teams() { return teamSpawns; },
     get mapId() { return currentMap; },
+    // покрытие под ногами: по нему выбирается звук шага
+    get surface() {
+      if (currentMap === 'warehouse') return 'concrete';
+      if (currentMap === 'docks') return 'wood';
+      return 'sand';
+    },
     get mapName() { return (MAPS[currentMap] && MAPS[currentMap].name) || ''; },
     get theme() { return currentTheme; },
     get root() { return root; },

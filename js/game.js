@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    SHOOT'N'CATS — игровая логика
    ============================================================ */
 (function () {
@@ -538,6 +538,7 @@
     p.dead = false;
     p.deathT = 0;
     p.crouch = false;
+    p.useHold = false;
     p.reloading = 0;
     p.recoilIdx = 0;
     p.recPitch = 0; p.recYaw = 0;
@@ -787,11 +788,19 @@
       p.onGround = false;
       G.coyote = 0;
       G.jumpBuf = 0;
-      Snd.footstep('sand', 0, 0, true);
+      Snd.footstep(World.surface || 'sand', 0, 0, true);
     }
 
     p.speed2d = Math.hypot(p.vel.x, p.vel.z);
+    const wasGround = p.onGround;
+    const fallV = p.vel.y;
     physics(p, dt);
+
+    // приземление после падения: звук покрытия и лёгкий кивок камеры
+    if (!wasGround && p.onGround && fallV < -5.5) {
+      Snd.footstep(World.surface || 'sand', 0, 0, true);
+      G.landKick = Math.min(0.09, Math.abs(fallV) * 0.007);
+    }
 
     // шаги: один звук на длину шага в метрах (примерно 3 шага в секунду бегом)
     const moved = p.speed2d * dt;
@@ -801,7 +810,7 @@
       const stride = p.crouch ? 1.25 : (aiming() ? 1.15 : 1.8);
       if (p.stepDist >= stride) {
         p.stepDist = 0;
-        Snd.footstep('sand', 0, 0, true);
+        Snd.footstep(World.surface || 'sand', 0, 0, true);
       }
     } else {
       p.stepDist = 0;
@@ -818,6 +827,14 @@
     }
     G.camera.position.set(p.pos.x, G.camY, p.pos.z);
     G.camera.rotation.set(p.pitch + p.recPitch, p.yaw + p.recYaw, 0);
+
+    // мягкая просадка камеры после приземления
+    if (G.landKick > 0.0002) {
+      G.camera.position.y -= G.landKick;
+      G.landKick *= Math.pow(0.0009, dt);
+    } else {
+      G.landKick = 0;
+    }
 
     // тряска от выстрелов и урона
     if (G.shake > 0.002) {
@@ -996,6 +1013,11 @@
     if (slot === 'primary') p.primary = d.kind;
     else p.secondary = d.kind;
     removeDrop(d);
+    if (G.mode === 'online') {
+      G._recentPick = G._recentPick || [];
+      G._recentPick.push({ k: d.kind, x: d.x, z: d.z, t: G.time });
+      if (G._recentPick.length > 8) G._recentPick.shift();
+    }
     equipWeapon(d.kind);
     Snd.buy();
     if (G.mode === 'online') Net.send({ t: 'pick', k: d.kind, s: slot, x: +d.x.toFixed(1), z: +d.z.toFixed(1) });
@@ -2574,8 +2596,11 @@
     addScore(id, p.name, 0, 0);
     // подключился в бою: сразу выдаём команду
     if (isBombMode()) {
-      const a = countTeam('atk'), d = countTeam('def');
-      p.team = (a <= d) ? 'atk' : 'def';
+      if (G.teamMap && G.teamMap[id]) p.team = G.teamMap[id];
+      else {
+        const a = countTeam('atk'), d = countTeam('def');
+        p.team = (a <= d) ? 'atk' : 'def';
+      }
       if (G.matchActive && G.phase === 'live') respawn(p);
     }
     return p;
@@ -2619,7 +2644,36 @@
     if (msg.t === 'match') {
       if (msg.m && World.list.indexOf(msg.m) >= 0) G.roomMap = msg.m;
       if (msg.g) G.roomMode = msg.g;
+      if (msg.tm) applyTeams(msg.tm);
       if (G.state !== 'play') startMatch(true);
+      else if (msg.tm) applyTeams(msg.tm);
+      return;
+    }
+    if (msg.t === 'teams') { applyTeams(msg.tm); return; }
+    if (msg.t === 'sync') { if (!isHost()) applySync(msg); return; }
+    if (msg.t === 'buse') {
+      const u = G.players.get(msg.f);
+      if (u) u.useHold = !!msg.on;
+      return;
+    }
+    if (msg.t === 'ready') {
+      if (!G.ready) G.ready = {};
+      G.ready[msg.f] = !!msg.on;
+      const rp = G.players.get(msg.f);
+      if (rp) rp.ready = !!msg.on;
+      renderStartButton();
+      updateShopReadyLabel();
+      if (G.state === 'lobby' && Net.peers) renderLobbyPlayers(Net.peers());
+      // хост может начать бой досрочно, когда готовы все
+      if (isHost() && G.phase === 'buy' && G.matchActive) {
+        const c = readyCount();
+        if (c.total > 0 && c.ready >= c.total) beginLive();
+      }
+      return;
+    }
+    if (msg.t === 'dropReq') {
+      if (!isHost() || !msg.list) return;
+      msg.list.forEach(function (d) { spawnDrop(d.w, d.a, d.r, d.x, d.z, d.s); });
       return;
     }
     if (msg.t === 'pick') {
@@ -2732,7 +2786,8 @@
         victim.respawnT = RESPAWN_TIME;
         if (victim.model) victim.model.userData.parts.body.rotation.x = -Math.PI / 2.2;
       }
-      if (msg.f !== Net.id && msg.drop) {
+      // лежащее оружие создаёт только хост, остальные ждут sync
+      if (isHost() && msg.f !== Net.id && msg.drop) {
         msg.drop.forEach(function (d) { spawnDrop(d.w, d.a, d.r, d.x, d.z, d.s); });
       }
       if (msg.byId && msg.byId !== 'undefined') addScore(msg.byId, msg.by || '?', 1, 0);
@@ -2830,6 +2885,7 @@
     if (box) box.classList.remove('hidden');
     if (G.matchActive && G.phase === 'buy') G.me.phaseFreeze = true;
     renderShop();
+    updateShopReadyLabel();
   }
 
   function closeShop(silent) {
@@ -3170,6 +3226,21 @@
     el.hpText.textContent = Math.max(0, Math.round(p.hp));
     drawHealthBar(p.hp);
 
+    // низкое здоровье: пульсирующая виньетка и сердцебиение
+    const lowK = (!p.dead && p.hp <= 35) ? Math.max(0, Math.min(1, (35 - p.hp) / 30)) : 0;
+    const vg = $('vignette');
+    if (vg) {
+      vg.classList.toggle('low', lowK > 0);
+      if (lowK > 0) vg.style.setProperty('--pulse', (0.55 + 0.45 * lowK).toFixed(2));
+    }
+    if (el.hpText) el.hpText.classList.toggle('low', lowK > 0.25);
+    if (lowK > 0) {
+      G.hbT = (G.hbT || 0) - dt;
+      if (G.hbT <= 0) { G.hbT = 1.1 - 0.5 * lowK; Snd.heartbeat(lowK); }
+    } else {
+      G.hbT = 0;
+    }
+
     // индикация включённых режимов на сенсорных кнопках
     const aimBtn = $('btnAim');
     if (aimBtn) aimBtn.classList.toggle('on', !!input.aimToggle);
@@ -3502,11 +3573,13 @@
     ul.innerHTML = '';
     list.forEach(function (p) {
       const li = document.createElement('li');
-      li.innerHTML = '<span class="pl-dot"></span><span>' + esc(p.name) + '</span>' +
+      const ready = p.me ? !!(G.ready && G.ready[Net.id]) : !!(G.ready && G.ready[p.id]);
+      li.innerHTML = '<span class="pl-dot' + (ready ? ' ready' : '') + '"></span><span>' + esc(p.name) + '</span>' +
         (p.host ? '<span class="pl-host">ХОСТ</span>' : '') +
         (p.me ? '<span class="pl-you">ВЫ</span>' : '');
       ul.appendChild(li);
     });
+    renderStartButton();
   }
 
   // ============================================================
@@ -3526,6 +3599,7 @@
     G.state = 'play';
     G.paused = false;
     G.matchActive = true;
+    clearReady();
     G.scores.clear();
     G.me.kills = 0;
     G.me.deaths = 0;
@@ -3564,10 +3638,17 @@
 
     if (G.mode === 'practice') {
       for (let i = 0; i < 3; i++) createBot(i);
-    } else {
-      if (!fromNet) Net.send({ t: 'match', m: pickMap(), g: G.gameMode });
     }
-    assignTeams();
+    // команды назначает только хост; клиент принимает карту команд
+    if (G.mode !== 'online' || isHost()) {
+      assignTeams();
+      if (G.mode === 'online' && !fromNet) {
+        Net.send({ t: 'match', m: pickMap(), g: G.gameMode, tm: teamsPayload() });
+      }
+    } else {
+      if (G.teamMap && Object.keys(G.teamMap).length) applyTeams(G.teamMap);
+      else assignTeams();
+    }
     startRound(1, fromNet);
     buildViewmodel();
     updateAmmoHud();
@@ -3576,6 +3657,8 @@
   function startRound(n, fromNet) {
     G.roundReason = null;
     G.liveT = 0;
+    G._lastUse = null;
+    clearReady();
     G.round = n;
     G.phase = 'buy';
     G.buyTime = BUY_TIME;
@@ -3601,13 +3684,9 @@
     // расставляем всех по точкам
     G.players.forEach(function (p) { respawn(p, p.isBot ? -1 : undefined); });
 
-    // бомба: сброс и выбор носильщика рыбы
-    if (isBombMode()) {
-      resetBomb();
-      assignCarrier();
-    } else {
-      resetBomb();
-    }
+    // бомба: сброс; носильщика выбирает хост, клиент получает его в sync
+    resetBomb();
+    if (isBombMode() && roundHost()) assignCarrier();
 
     showKillBanner('РАУНД ' + n + ' / ' + ROUNDS_TOTAL);
     updateRoundHud();
@@ -3727,6 +3806,7 @@
 
   function assignTeams() {
     G.players.forEach(function (p) { p.team = null; });
+    G.teamMap = {};
     if (!isBombMode()) return;
     const humans = [];
     G.players.forEach(function (p) { if (!p.isBot) humans.push(p); });
@@ -3749,6 +3829,19 @@
       G.players.forEach(function (p) { if (p.team === 'atk' && p.isBot) dudes.push(p); });
       if (dudes.length) dudes[dudes.length - 1].team = 'def';
     }
+    G.players.forEach(function (p) { if (!p.isBot) G.teamMap[p.id] = p.team || 'atk'; });
+  }
+
+  function teamsPayload() {
+    const out = {};
+    G.players.forEach(function (p) { if (!p.isBot) out[p.id] = p.team || 'atk'; });
+    return out;
+  }
+
+  function applyTeams(map) {
+    if (!map) return;
+    G.teamMap = map;
+    G.players.forEach(function (p) { if (!p.isBot && map[p.id]) p.team = map[p.id]; });
   }
 
   function resetBomb() {
@@ -3783,6 +3876,7 @@
     G.bomb.carrier = pick.id;
     G.bomb.dropped = false;
     updateCarrierVisuals();
+    if (G.mode === 'online' && isHost()) Net.send({ t: 'bomb', a: 'carry', id: pick.id });
   }
 
   function ensureBombMesh() {
@@ -3966,7 +4060,9 @@
       }
       if (!who) {
         G.players.forEach(function (p) {
-          if (who || p.dead || !p.isBot || p.team !== 'atk' || B.carrier !== p.id || !p.bombHold) return;
+          if (who || p.dead || p.isMe || p.team !== 'atk' || B.carrier !== p.id) return;
+          const hold = p.isBot ? p.bombHold : p.useHold;
+          if (!hold) return;
           const s = siteAt(p.pos.x, p.pos.z);
           if (s) { who = p; site = s; }
         });
@@ -3989,8 +4085,11 @@
       if (G.me && !G.me.dead && G.me.team === 'def' && nearBombXZ(G.me) <= BOMB_USE_RANGE && input.use) who = G.me;
       if (!who) {
         G.players.forEach(function (p) {
-          if (who || p.dead || !p.isBot || p.team !== 'def' || !p.bombHold) return;
-          if (nearBombXZ(p) <= 1.7) who = p;
+          if (who || p.dead || p.isMe || p.team !== 'def') return;
+          const hold = p.isBot ? p.bombHold : p.useHold;
+          if (!hold) return;
+          const lim = p.isBot ? 1.7 : BOMB_USE_RANGE;
+          if (nearBombXZ(p) <= lim) who = p;
         });
       }
       if (who) {
@@ -4108,14 +4207,31 @@
           else if (!defAlive) endRound('atk', 'ЗАЩИТА УНИЧТОЖЕНА');
         }
       } else {
-        // клиент: свои действия для отзывчивости, состояние придёт от хоста
-        updateBombActors(dt);
+        // клиент: прогресс считает хост, здесь только визуал и запрос удержания
+        if (input.use !== G._lastUse) {
+          G._lastUse = input.use;
+          Net.send({ t: 'buse', f: G.me.id, on: input.use ? 1 : 0 });
+        }
+        if (B.planted) {
+          // плавный прогноз полосы между сообщениями хоста
+          if (G.me && !G.me.dead && G.me.team === 'def' && input.use &&
+              nearBombXZ(G.me) <= BOMB_USE_RANGE && !B.defused && !B.exploded) {
+            B.defuse = Math.min(BOMB_DEFUSE - 0.05, (B.defuse || 0) + dt);
+            useHoldTick(dt, true, B.defuse, BOMB_DEFUSE);
+          } else if (G.me) {
+            G.useTickT = 0;
+          }
+        } else if (G.me && !G.me.dead && G.me.team === 'atk' && B.carrier === G.me.id && input.use) {
+          const site = siteAt(G.me.pos.x, G.me.pos.z);
+          if (site) useHoldTick(dt, false, B.plant || 0.01, BOMB_PLANT);
+        }
         if (B.planted && !B.defused && !B.exploded) {
           B.fuse = Math.max(0, B.fuse - dt);
           B.beep -= dt;
           if (B.beep <= 0) {
             B.beep = Math.max(0.22, Math.min(1.15, B.fuse / 16));
-            Snd.bombBeep(0.5);
+            const d = G.me ? Math.hypot(G.me.pos.x - B.x, G.me.pos.z - B.z) : 99;
+            if (d < 28) Snd.bombBeep(Math.max(0.2, 1 - d / 30));
           }
         }
       }
@@ -4177,6 +4293,163 @@
   }
   function isHost() {
     return !!(G.mode === 'online' && Net.isHost && Net.isHost());
+  }
+  // кто ведёт раунд: тренировка — всегда локально, онлайн — только хост
+  function roundHost() {
+    return G.mode !== 'online' || isHost();
+  }
+
+  // ============================================================
+  //  ГОТОВНОСТЬ: старт матча и боя поднимает один хост
+  // ============================================================
+  function clearReady() {
+    G.ready = {};
+    G.players.forEach(function (p) { p.ready = false; });
+    renderStartButton();
+    const sb = $('shopClose');
+    if (sb) sb.textContent = 'В БОЙ';
+  }
+
+  function setReady(on, scope) {
+    if (G.mode !== 'online') return;
+    const id = Net.id || (G.me && G.me.id) || 'me';
+    if (!G.ready) G.ready = {};
+    G.ready[id] = !!on;
+    if (G.me) G.me.ready = !!on;
+    Net.send({ t: 'ready', f: id, on: on ? 1 : 0, sc: scope || G.phase });
+    renderStartButton();
+    updateShopReadyLabel();
+  }
+
+  // подпись кнопки «В БОЙ» в магазине: у хоста — сколько готовы, у остальных — ждём
+  function updateShopReadyLabel() {
+    const sb = $('shopClose');
+    if (!sb) return;
+    if (G.mode !== 'online' || G.phase !== 'buy') { sb.textContent = 'В БОЙ'; return; }
+    if (isHost()) {
+      const c = readyCount();
+      sb.textContent = c.total ? 'В БОЙ · ' + c.ready + '/' + c.total : 'В БОЙ';
+    } else {
+      sb.textContent = (G.ready && G.ready[Net.id]) ? 'ЖДЁМ…' : 'В БОЙ';
+    }
+  }
+
+  function readyCount() {
+    const out = { ready: 0, total: 0 };
+    const list = Net.peers ? Net.peers() : [];
+    const ids = list.map(function (p) { return p.id; }).filter(function (id) { return id !== Net.id; });
+    out.total = ids.length;
+    ids.forEach(function (id) { if (G.ready && G.ready[id]) out.ready++; });
+    return out;
+  }
+
+  function allReadyInLobby() {
+    const c = readyCount();
+    return c.total > 0 && c.ready >= c.total;
+  }
+
+  function renderStartButton() {
+    const b = $('btnStart');
+    if (!b || G.state !== 'lobby') return;
+    if (G.mode !== 'online') { b.textContent = 'В БОЙ'; return; }
+    if (!isHost()) {
+      const mine = !!(G.ready && G.ready[Net.id]);
+      b.textContent = mine ? 'ГОТОВ ✓' : 'ГОТОВ';
+      b.classList.toggle('primary', mine);
+      return;
+    }
+    const c = readyCount();
+    b.textContent = c.total ? 'В БОЙ · ГОТОВЫ ' + c.ready + '/' + c.total : 'В БОЙ';
+    b.classList.add('primary');
+  }
+
+  // полный срез состояния от хоста: команды, раунд, таймеры, лежащее оружие
+  function sendSync() {
+    if (!isHost() || !G.matchActive) return;
+    const B = G.bomb || null;
+    Net.send({
+      t: 'sync',
+      tm: teamsPayload(),
+      n: G.round, ph: G.phase,
+      b: +G.buyTime.toFixed(1), rt: +G.roundTime.toFixed(1),
+      tw: { atk: G.teamWins.atk || 0, def: G.teamWins.def || 0 },
+      bo: (B && isBombMode()) ? {
+        c: B.carrier || 0, pl: B.planted ? 1 : 0, s: B.site || '',
+        x: +(B.x || 0).toFixed(1), z: +(B.z || 0).toFixed(1),
+        f: +(B.fuse || 0).toFixed(1), d: +(B.defuse || 0).toFixed(1), p: +(B.plant || 0).toFixed(1),
+        du: B.defuser || 0, ex: B.exploded ? 1 : 0, de: B.defused ? 1 : 0,
+        dr: B.dropped ? 1 : 0
+      } : null,
+      dr: (G.drops || []).map(function (d) {
+        return { id: d.id, k: d.kind, a: d.ammo | 0, r: d.reserve | 0, s: d.slot, x: +d.x.toFixed(1), z: +d.z.toFixed(1) };
+      })
+    });
+  }
+
+  function syncDrops(list) {
+    if (!list) return;
+    if (!G.drops) G.drops = [];
+    const seen = {};
+    list.forEach(function (o) { seen[o.id] = 1; });
+    for (let i = G.drops.length - 1; i >= 0; i--) {
+      const d = G.drops[i];
+      if (!seen[d.id]) removeDrop(d);
+    }
+    list.forEach(function (o) {
+      let have = null;
+      for (let i = 0; i < G.drops.length; i++) if (G.drops[i].id === o.id) { have = G.drops[i]; break; }
+      if (have) return;
+      // не воскрешаем ствол, который только что подобрали и хост ещё не подтвердил
+      if (G._recentPick) {
+        for (let i = G._recentPick.length - 1; i >= 0; i--) {
+          const r = G._recentPick[i];
+          if (G.time - r.t > 1.5) { G._recentPick.splice(i, 1); continue; }
+          if (r.k === o.k && Math.hypot(r.x - o.x, r.z - o.z) < 2.5) return;
+        }
+      }
+      const d = spawnDrop(o.k, o.a, o.r, o.x, o.z, o.s);
+      if (d) {
+        d.id = o.id;
+        if (G.dropSeq < o.id) G.dropSeq = o.id;
+      }
+    });
+  }
+
+  function applySync(msg) {
+    if (msg.tm) applyTeams(msg.tm);
+    if (typeof msg.n === 'number' && msg.n > 0) G.round = msg.n;
+    if (typeof msg.b === 'number') G.buyTime = msg.b;
+    if (typeof msg.rt === 'number') G.roundTime = msg.rt;
+    if (msg.tw) G.teamWins = { atk: msg.tw.atk || 0, def: msg.tw.def || 0 };
+    if (msg.bo) {
+      const o = msg.bo, B = G.bomb;
+      if (B) {
+        const wasPlanted = B.planted;
+        B.carrier = o.c || null;
+        B.planted = !!o.pl;
+        if (o.s) B.site = o.s;
+        B.x = o.x || 0; B.z = o.z || 0;
+        B.fuse = typeof o.f === 'number' ? o.f : B.fuse;
+        B.defuse = o.d || 0;
+        B.plant = o.p || 0;
+        B.defuser = o.du || null;
+        B.dropped = !!o.dr;
+        B.exploded = !!o.ex;
+        B.defused = !!o.de;
+        if (B.planted && !wasPlanted) placeBombMesh(B.x, B.z, true);
+        else if (!B.planted && B.dropped) placeBombMesh(B.x, B.z, false);
+        else if (!B.planted && !B.dropped && bombVis.mesh) bombVis.mesh.visible = false;
+        updateCarrierVisuals();
+      }
+    }
+    if (msg.dr && G.mode === 'online' && !isHost()) syncDrops(msg.dr);
+    if (msg.ph && msg.ph !== G.phase) {
+      if (msg.ph === 'buy') { hideRoundEnd(); startRound(msg.n || G.round, true); }
+      else if (msg.ph === 'live') {
+        if (G.phase !== 'buy') { hideRoundEnd(); startRound(msg.n || G.round, true); }
+        beginLive();
+      }
+    }
   }
 
   function awardKillMoney(head) {
@@ -4265,22 +4538,27 @@
       }
 
       // раунды: закупка → бой → итоги
+      // переходы ведёт только хост; клиент тикает таймеры для HUD и ждёт сообщения
       if (G.matchActive) {
+        const auth = roundHost();
         if (G.phase === 'buy') {
           G.buyTime -= dt;
-          if (G.buyTime <= 0) beginLive();
+          if (G.buyTime <= 0) { G.buyTime = 0; if (auth) beginLive(); }
         } else if (G.phase === 'live') {
           G.roundTime -= dt;
           if (G.roundTime <= 0) {
-            if (isBombMode()) {
-              if (!(G.bomb && G.bomb.planted)) endRound('def', 'ВРЕМЯ ВЫШЛО');
-            } else {
-              endRound();
+            G.roundTime = 0;
+            if (auth) {
+              if (isBombMode()) {
+                if (!(G.bomb && G.bomb.planted)) endRound('def', 'ВРЕМЯ ВЫШЛО');
+              } else {
+                endRound();
+              }
             }
           }
         } else if (G.phase === 'end') {
           G.endT -= dt;
-          if (G.endT <= 0) nextRound();
+          if (G.endT <= 0) { if (auth) nextRound(); }
           else if ($('reNext')) $('reNext').textContent = Math.max(0, Math.ceil(G.endT));
         }
       }
@@ -4289,6 +4567,10 @@
       if (G.mode === 'online' && G.time - G.lastNetSend > 0.066) {
         G.lastNetSend = G.time;
         sendState();
+      }
+      if (G.mode === 'online' && isHost() && G.time - (G.lastSync || 0) > 0.5) {
+        G.lastSync = G.time;
+        sendSync();
       }
 
       // HUD
@@ -4988,6 +5270,12 @@
 
     $('btnStart').addEventListener('click', function () {
       Snd.ui();
+      // матч запускает только хост, остальные отмечаются готовыми
+      if (G.mode === 'online' && !isHost()) {
+        const mine = !!(G.ready && G.ready[Net.id]);
+        setReady(!mine, 'lobby');
+        return;
+      }
       if (G.mode === 'online' && lobbyBombMode()) {
         const n = Net.peers().length;
         if (!bombSquadOk(n)) { setLobbyStatus(lobbySquadStatus(n), 'bad'); return; }
@@ -4999,7 +5287,17 @@
     const shopBtn = $('shopClose');
     if (shopBtn) shopBtn.addEventListener('click', function () {
       Snd.ui();
-      if (G.mode === 'practice' || isHost()) beginLive();
+      // бой начинается одновременно у всех: раннее начало решает только хост,
+      // остальные просто отмечаются готовыми
+      if (G.mode === 'online') {
+        if (G.phase === 'buy' && !isHost()) {
+          const mine = !!(G.ready && G.ready[Net.id]);
+          setReady(!mine);
+        } else if (isHost()) beginLive();
+        closeShop();
+        return;
+      }
+      beginLive();
       closeShop();
     });
     const shopOpenBtn = $('btnShop');
@@ -5649,6 +5947,13 @@
   G._pickupDrop = pickupDrop;
   G._updateDrops = updateDrops;
   G._refillLoadout = refillLoadout;
+  G._applySync = applySync;
+  G._sendSync = sendSync;
+  G._applyTeams = applyTeams;
+  G._teamsPayload = teamsPayload;
+  G._syncDrops = syncDrops;
+  G._handleNet = handleNetMessage;
+  G._roundHost = roundHost;
   G._updateScope = updateScope;
   G._update = update;
   G._render = render;
