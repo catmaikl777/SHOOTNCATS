@@ -126,6 +126,50 @@ window.Models = (function () {
   // ============================================================
   //  РЫБА-БОМБА
   // ============================================================
+  // ============================================================
+  //  ОРУЖИЕ, ЛЕЖАЩЕЕ НА ЗЕМЛЕ (упрощённый силуэт без лап)
+  // ============================================================
+  function buildWeaponProp(kind) {
+    const g = new THREE.Group();
+    const metal = new THREE.MeshStandardMaterial({ color: 0x4b5056, roughness: 0.55, metalness: 0.55 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x25282c, roughness: 0.72, metalness: 0.15 });
+    const wood = new THREE.MeshStandardMaterial({ color: 0x7d4a22, roughness: 0.8, metalness: 0 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x8d949c, roughness: 0.35, metalness: 0.75 });
+    function part(w, h, d, x, y, z, mat) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = true; m.receiveShadow = true;
+      g.add(m);
+      return m;
+    }
+    const pistol = kind === 'pistol' || kind === 'groza' || kind === 'whirlwind' || kind === 'hornet';
+    if (pistol) {
+      const long = kind === 'whirlwind' || kind === 'hornet';
+      part(0.06, 0.11, long ? 0.3 : 0.24, 0, 0, 0, metal);
+      part(0.05, 0.12, 0.07, 0, -0.09, 0.04, dark);
+      part(0.04, 0.04, 0.12, 0, 0.02, -0.18, steel);
+      if (kind === 'whirlwind') part(0.07, 0.07, 0.08, 0, 0.0, -0.02, steel);
+    } else {
+      const lmg = kind === 'scythe' || kind === 'moloch';
+      const sniper = kind === 'needle';
+      const shotgun = kind === 'shotgun';
+      const body = sniper ? 0.46 : lmg ? 0.42 : 0.36;
+      part(0.08, 0.12, body, 0, 0, 0, metal);
+      part(0.06, 0.05, 0.2, 0, 0.07, 0.02, dark);
+      part(0.05, 0.05, sniper ? 0.55 : 0.34, 0, 0.015, -body / 2 - 0.16, steel);
+      part(0.05, shotgun ? 0.12 : 0.16, 0.07, 0, -0.1, -0.02, dark);
+      part(0.05, 0.09, 0.18, 0, 0, body / 2 + 0.1, kind === 'ak' || shotgun ? wood : dark);
+      if (sniper) {
+        part(0.06, 0.06, 0.24, 0, 0.13, -0.02, dark);
+        part(0.02, 0.02, 0.03, 0, 0.13, -0.15, steel);
+      }
+      if (lmg) part(0.1, 0.14, 0.14, 0, -0.1, 0.06, dark);
+    }
+    // кладём на землю: ствол вдоль z, лежит на боку
+    g.rotation.z = Math.PI / 2;
+    g.position.y = 0.1;
+    return g;
+  }
   function buildFish() {
     const g = new THREE.Group();
     const skin = new THREE.MeshStandardMaterial({ color: 0x9fc3d6, roughness: 0.34, metalness: 0.45 });
@@ -749,5 +793,5 @@ window.Models = (function () {
     return root;
   }
 
-  return { buildWeapon: buildWeapon, buildCharacter: buildCharacter, buildFish: buildFish, CATS: CATS, catIndex: catIndex };
+  return { buildWeapon: buildWeapon, buildCharacter: buildCharacter, buildFish: buildFish, buildWeaponProp: buildWeaponProp, CATS: CATS, catIndex: catIndex };
 })();

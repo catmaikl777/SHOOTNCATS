@@ -157,7 +157,7 @@
   const STAND_H = 1.72;
   const CROUCH_H = 1.15;
   const GRAVITY = 21;
-  const JUMP_V = 8;
+  const JUMP_V = 8.6;
 
   // ============================================================
   //  СОСТОЯНИЕ
@@ -764,7 +764,7 @@
     if (aiming()) speed *= G.scoped ? 0.42 : 0.62;
     const targetVX = wx * speed, targetVZ = wz * speed;
 
-    const accel = p.onGround ? 15 : 4.4;
+    const accel = p.onGround ? 15 : 7.6;
     const k = 1 - Math.exp(-accel * dt);
     p.vel.x += (targetVX - p.vel.x) * k;
     p.vel.z += (targetVZ - p.vel.z) * k;
@@ -858,6 +858,174 @@
     p.fireLatch = false;
   }
 
+  // пополнить патроны и сохранить купленное между раундами
+  function refillLoadout(p) {
+    if (!p) return;
+    if (!p.owned) p.owned = [DEFAULT_PISTOL, 'knife'];
+    if (p.owned.indexOf('knife') < 0) p.owned.push('knife');
+    for (const k in p.weapons) {
+      const w = WEAPONS[k];
+      if (!w) continue;
+      p.weapons[k].ammo = w.mag;
+      p.weapons[k].reserve = w.reserve;
+    }
+    if (p.primary && !ownsWeapon(p, p.primary)) p.primary = null;
+    if (!p.secondary || !ownsWeapon(p, p.secondary)) p.secondary = DEFAULT_PISTOL;
+    for (const id in p.weapons) {
+      if (!WEAPONS[id] || WEAPONS[id].slot === 'knife') continue;
+      if (!p.weapons[id]) p.weapons[id] = { ammo: WEAPONS[id].mag, reserve: WEAPONS[id].reserve };
+    }
+    p.weapon = p.primary || p.secondary || DEFAULT_PISTOL;
+    p.reloading = 0;
+    p.nextShot = 0;
+    p.fireLatch = false;
+  }
+  // ============================================================
+  //  ОРУЖИЕ НА ЗЕМЛЕ: ВЫПАДЕНИЕ И ПОДБОР
+  // ============================================================
+  function clearDrops() {
+    if (!G.drops) { G.drops = []; return; }
+    G.drops.forEach(function (d) {
+      if (d.mesh && d.mesh.parent) d.mesh.parent.remove(d.mesh);
+      disposeObj(d.mesh);
+    });
+    G.drops = [];
+    G.dropSeq = G.dropSeq || 0;
+    G.nearDrop = null;
+    updatePickupHud();
+  }
+
+  function spawnDrop(kind, ammo, reserve, x, z, slot) {
+    const w = WEAPONS[kind];
+    if (!w || w.slot === 'knife' || !G.scene) return null;
+    if (!G.drops) G.drops = [];
+    const g = Models.buildWeaponProp(kind);
+    g.position.set(x + (Math.random() - 0.5) * 0.35, 0.1, z + (Math.random() - 0.5) * 0.35);
+    g.rotation.y = Math.random() * Math.PI * 2;
+    g.rotation.z = Math.PI / 2;
+    G.scene.add(g);
+    const d = {
+      id: ++G.dropSeq, kind: kind, slot: slot || w.slot,
+      ammo: ammo | 0, reserve: reserve | 0,
+      x: g.position.x, z: g.position.z, mesh: g
+    };
+    G.drops.push(d);
+    if (G.drops.length > 14) {
+      const old = G.drops.shift();
+      if (old.mesh && old.mesh.parent) old.mesh.parent.remove(old.mesh);
+      disposeObj(old.mesh);
+    }
+    return d;
+  }
+
+  function removeDrop(d) {
+    if (!d) return;
+    if (d.mesh && d.mesh.parent) d.mesh.parent.remove(d.mesh);
+    disposeObj(d.mesh);
+    const i = G.drops ? G.drops.indexOf(d) : -1;
+    if (i >= 0) G.drops.splice(i, 1);
+  }
+
+  // при смерти оружие падает на землю (нож остаётся при игроке)
+  function dropWeapons(p) {
+    if (!p || !p.owned) return [];
+    const list = [];
+    const ids = [p.primary, p.secondary];
+    ids.forEach(function (id) {
+      if (!id || id === 'knife') return;
+      if (p.owned.indexOf(id) < 0) return;
+      const w = WEAPONS[id];
+      const st = p.weapons[id] || { ammo: 0, reserve: 0 };
+      const d = spawnDrop(id, st.ammo, st.reserve, p.pos.x, p.pos.z, w.slot);
+      if (d) list.push({ w: d.kind, a: d.ammo, r: d.reserve, x: +d.x.toFixed(1), z: +d.z.toFixed(1), s: d.slot });
+      p.owned = p.owned.filter(function (x) { return x !== id; });
+      delete p.weapons[id];
+      if (w.slot === 'primary') p.primary = null;
+      else if (w.slot === 'secondary') p.secondary = null;
+    });
+    if (p.primary && p.owned.indexOf(p.primary) < 0) p.primary = null;
+    if (p.secondary && p.owned.indexOf(p.secondary) < 0) p.secondary = null;
+    if (!p.secondary) p.secondary = DEFAULT_PISTOL;
+    if (p.owned.indexOf(DEFAULT_PISTOL) < 0) {
+      p.owned.push(DEFAULT_PISTOL);
+      p.weapons[DEFAULT_PISTOL] = { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve };
+    }
+    p.weapon = p.primary || p.secondary || 'knife';
+    if (p.isMe) {
+      buildViewmodel();
+      updateAmmoHud();
+    }
+    return list;
+  }
+
+  function bombBusy() {
+    if (!isBombMode() || !G.bomb || !G.me) return false;
+    const B = G.bomb;
+    if (B.planted) return Math.hypot(G.me.pos.x - B.x, G.me.pos.z - B.z) <= BOMB_USE_RANGE;
+    if (B.carrier === G.me.id) return !!siteAt(G.me.pos.x, G.me.pos.z);
+    return false;
+  }
+
+  function nearestDrop() {
+    if (!G.me || G.me.dead || !G.drops) return null;
+    let best = null, bd = 1.8;
+    for (let i = 0; i < G.drops.length; i++) {
+      const d = G.drops[i];
+      const dist = Math.hypot(d.x - G.me.pos.x, d.z - G.me.pos.z);
+      if (dist < bd) { bd = dist; best = d; }
+    }
+    return best;
+  }
+
+  function pickupDrop(d) {
+    const p = G.me;
+    if (!p || p.dead || !d) return false;
+    const w = WEAPONS[d.kind];
+    if (!w || w.slot === 'knife') return false;
+    const slot = w.slot;
+    // выбросить текущее из этого слота, кроме ножа
+    const old = slot === 'primary' ? p.primary : p.secondary;
+    if (old && old !== 'knife' && p.owned.indexOf(old) >= 0) {
+      const st = p.weapons[old] || { ammo: 0, reserve: 0 };
+      spawnDrop(old, st.ammo, st.reserve, p.pos.x, p.pos.z, slot);
+      p.owned = p.owned.filter(function (x) { return x !== old; });
+      delete p.weapons[old];
+    }
+    if (p.owned.indexOf(d.kind) < 0) p.owned.push(d.kind);
+    p.weapons[d.kind] = { ammo: d.ammo, reserve: d.reserve };
+    if (slot === 'primary') p.primary = d.kind;
+    else p.secondary = d.kind;
+    removeDrop(d);
+    equipWeapon(d.kind);
+    Snd.buy();
+    if (G.mode === 'online') Net.send({ t: 'pick', k: d.kind, s: slot, x: +d.x.toFixed(1), z: +d.z.toFixed(1) });
+    return true;
+  }
+
+  function updatePickupHud() {
+    const btn = document.getElementById('pickupBtn');
+    if (!btn) return;
+    const d = G.nearDrop && G.drops ? G.drops.filter(function (x) { return x.id === G.nearDrop; })[0] : null;
+    const show = !!(d && G.me && !G.me.dead && G.state === 'play' && (!G.matchActive || G.phase === 'live'));
+    btn.classList.toggle('hidden', !show);
+    if (!show) return;
+    const w = WEAPONS[d.kind];
+    const name = document.getElementById('pickupName');
+    if (name) name.textContent = (w ? w.name : d.kind) + ' · ' + d.ammo + '/' + d.reserve;
+  }
+
+  function updateDrops(dt) {
+    if (!G.me) return;
+    if (G.me.dead) { G.nearDrop = null; updatePickupHud(); return; }
+    const near = nearestDrop();
+    G.nearDrop = (near && !bombBusy()) ? near.id : null;
+    updatePickupHud();
+    if (G.nearDrop && input.use && !G.pickLatch) {
+      G.pickLatch = true;
+      pickupDrop(near);
+    }
+    if (!input.use) G.pickLatch = false;
+  }
   function giveWeapon(p, id) {
     const w = WEAPONS[id];
     if (!w) return false;
@@ -1247,6 +1415,7 @@
         addScore(fromId, fromName, 1, 0);
         addKillFeed(fromName, bot.name, weaponId, head, false);
       }
+      dropWeapons(bot);
       if (bot.model) bot.model.userData.parts.body.rotation.x = -Math.PI / 2.2;
     }
   }
@@ -1262,6 +1431,7 @@
     G.matchDeaths = (G.matchDeaths || 0) + 1;
     if (byId) addScore(byId, byName, 1, 0);
     addKillFeed(byName, p.name, p.weapon, head, false);
+    const dropped = dropWeapons(p);
     G.lastKillerName = byName;
     G.spectate = null;
     clearScope();
@@ -1270,7 +1440,7 @@
     if (G.mode === 'online') {
       Net.send({
         t: 'died', by: byName || '?', byId: byId || null,
-        w: p.weapon, head: head ? 1 : 0
+        w: p.weapon, head: head ? 1 : 0, drop: dropped
       });
     }
   }
@@ -2366,6 +2536,7 @@
           t.hp -= dmg;
           if (t.hp <= 0) {
             t.hp = 0; t.dead = true; t.deathT = 0; t.respawnT = RESPAWN_TIME + 1;
+            dropWeapons(t);
             if (t.model) t.model.userData.parts.body.rotation.x = -Math.PI / 2.2;
             addScore(b.id, b.name, 1, 0);
             addScore(t.id, t.name, 0, 1);
@@ -2443,6 +2614,18 @@
       if (msg.m && World.list.indexOf(msg.m) >= 0) G.roomMap = msg.m;
       if (msg.g) G.roomMode = msg.g;
       if (G.state !== 'play') startMatch(true);
+      return;
+    }
+    if (msg.t === 'pick') {
+      if (G.drops) {
+        let best = null, bd = 3;
+        G.drops.forEach(function (d) {
+          if (d.kind !== msg.k) return;
+          const dist = Math.hypot(d.x - (msg.x || 0), d.z - (msg.z || 0));
+          if (dist < bd) { bd = dist; best = d; }
+        });
+        if (best) removeDrop(best);
+      }
       return;
     }
     if (msg.t === 'bomb') {
@@ -2542,6 +2725,9 @@
         victim.deathT = 0;
         victim.respawnT = RESPAWN_TIME;
         if (victim.model) victim.model.userData.parts.body.rotation.x = -Math.PI / 2.2;
+      }
+      if (msg.f !== Net.id && msg.drop) {
+        msg.drop.forEach(function (d) { spawnDrop(d.w, d.a, d.r, d.x, d.z, d.s); });
       }
       if (msg.byId && msg.byId !== 'undefined') addScore(msg.byId, msg.by || '?', 1, 0);
       addScore(msg.f, msg.n || '?', 0, 1);
@@ -3337,6 +3523,9 @@
     G.roundLoses = 0;
     G.roundLog = [];
     G.money = START_MONEY;
+    G.drops = [];
+    G.dropSeq = 0;
+    G.nearDrop = null;
     G.gameMode = (G.mode === 'online')
       ? ((G.roomMode || Profile.data.mode) === 'bomb' ? 'bomb' : 'dm')
       : (Profile.data.mode === 'bomb' ? 'bomb' : 'dm');
@@ -3377,18 +3566,20 @@
     G.roundTime = ROUND_TIME;
     G.endT = 0;
     closeShop(true);
+    clearDrops();
     // снимок счёта: киллы именно этого раунда
     G.scores.forEach(function (s) { s.roundStart = s.kills || 0; s.roundKills = 0; });
     if (!G.scores.has(G.me.id)) addScore(G.me.id, G.me.name, 0, 0);
 
-    // каждый раунд начинается с пистолета и ножа: купленное живёт один раунд
+    // купленное оружие остаётся на следующие раунды; первый раунд — только пистолет
     G.players.forEach(function (p) {
       if (p.isBot) {
-        resetLoadout(p);
-        botBuy(p);
+        if (n === 1 || !p.primary) { resetLoadout(p); botBuy(p); }
+        else refillLoadout(p);
       }
     });
-    resetLoadout(G.me);
+    if (n === 1) resetLoadout(G.me);
+    else refillLoadout(G.me);
     G.me.phaseFreeze = true;
 
     // расставляем всех по точкам
@@ -3939,6 +4130,7 @@
     $('controls').classList.add('hidden');
     showScreen('menu');
     Snd.ambient(false);
+    clearDrops();
     clearBots();
   }
   function clearBots() {
@@ -3968,6 +4160,7 @@
       updateLocalPlayer(dt);
       updateWeapon(dt);
       updateBomb(dt);
+      updateDrops(dt);
       updateBots(dt);
 
       // интерполяция удалённых
@@ -4379,6 +4572,11 @@
     bindHold('btnReload', function () { input.reload = true; });
     bindHold('btnJump', function () { input.jump = true; });
     bindHold('btnBomb', function () { input.use = true; }, function () { input.use = false; });
+    const pickupBtn = document.getElementById('pickupBtn');
+    if (pickupBtn) pickupBtn.addEventListener('click', function () {
+      const d = (G.nearDrop && G.drops) ? G.drops.filter(function (x) { return x.id === G.nearDrop; })[0] : null;
+      if (d) { Snd.resume(); pickupDrop(d); }
+    });
     const specNextBtn = document.getElementById('specNext');
     if (specNextBtn) specNextBtn.addEventListener('click', function () { Snd.ui(); cycleSpectate(1); });
     const specPrevBtn = document.getElementById('specPrev');
@@ -5350,6 +5548,11 @@
   G._resetBomb = resetBomb;
   G._assignCarrier = assignCarrier;
   G._updateBomb = updateBomb;
+  G._dropWeapons = dropWeapons;
+  G._spawnDrop = spawnDrop;
+  G._pickupDrop = pickupDrop;
+  G._updateDrops = updateDrops;
+  G._refillLoadout = refillLoadout;
   G._updateScope = updateScope;
   G._update = update;
   G._render = render;
