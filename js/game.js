@@ -2572,6 +2572,12 @@
     createModel(p);
     p.model.visible = false;
     addScore(id, p.name, 0, 0);
+    // подключился в бою: сразу выдаём команду
+    if (isBombMode()) {
+      const a = countTeam('atk'), d = countTeam('def');
+      p.team = (a <= d) ? 'atk' : 'def';
+      if (G.matchActive && G.phase === 'live') respawn(p);
+    }
     return p;
   }
 
@@ -3560,6 +3566,7 @@
 
   function startRound(n, fromNet) {
     G.roundReason = null;
+    G.liveT = 0;
     G.round = n;
     G.phase = 'buy';
     G.buyTime = BUY_TIME;
@@ -3618,6 +3625,7 @@
   function beginLive() {
     if (G.phase !== 'buy') return;
     G.phase = 'live';
+    G.liveT = 0;
     G.buyTime = 0;
     G.me.phaseFreeze = false;
     closeShop(true);
@@ -3702,6 +3710,12 @@
     });
   }
 
+  function countTeam(team) {
+    let n = 0;
+    G.players.forEach(function (p) { if (p.team === team) n++; });
+    return n;
+  }
+
   function assignTeams() {
     G.players.forEach(function (p) { p.team = null; });
     if (!isBombMode()) return;
@@ -3715,6 +3729,17 @@
       if (!p.isBot) return;
       if (atk <= def) { p.team = 'atk'; atk++; } else { p.team = 'def'; def++; }
     });
+    // если одна команда пуста, но игроков на двоих хватает — перекидываем одного
+    if (atk === 0 && def >= 2) {
+      const dudes = [];
+      G.players.forEach(function (p) { if (p.team === 'def' && p.isBot) dudes.push(p); });
+      if (dudes.length) dudes[0].team = 'atk';
+    }
+    if (def === 0 && atk >= 2) {
+      const dudes = [];
+      G.players.forEach(function (p) { if (p.team === 'atk' && p.isBot) dudes.push(p); });
+      if (dudes.length) dudes[dudes.length - 1].team = 'def';
+    }
   }
 
   function resetBomb() {
@@ -4005,6 +4030,7 @@
     const authority = (G.mode !== 'online') || isHost();
 
     if (G.phase === 'live') {
+      G.liveT = (G.liveT || 0) + dt;
       if (authority) {
         if (B.carrier) {
           const c = G.players.get(B.carrier);
@@ -4035,7 +4061,10 @@
           if (p.dead) return;
           if (p.team === 'atk') atkAlive++; else if (p.team === 'def') defAlive++;
         });
-        if (!B.planted) {
+        // вайп засчитываем только когда в обеих командах вообще есть бойцы,
+        // и не в первые секунды после старта (иначе раунд кончался мгновенно)
+        const bothSquads = countTeam('atk') > 0 && countTeam('def') > 0;
+        if (!B.planted && bothSquads && (G.liveT || 0) > 1.2) {
           if (!atkAlive) endRound('def', 'АТАКА ПРОИГРАНА');
           else if (!defAlive) endRound('atk', 'ЗАЩИТА УНИЧТОЖЕНА');
         }
