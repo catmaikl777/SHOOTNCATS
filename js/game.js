@@ -484,6 +484,11 @@
     const list = spawnListFor(p);
     const n = list.length;
     if (!n) return { x: 0, y: 0, z: 0 };
+    // старт раунда: индекс задан явно и уникален для игрока — берём точку как есть,
+    // иначе соседние точки одной команды (они ближе 4 м) считались бы занятыми
+    if (spawnIdx !== undefined && spawnIdx !== null && spawnIdx >= 0) {
+      return list[(spawnIdx | 0) % n];
+    }
     // занятые точки: рядом (4 м) уже стоит живой игрок
     const taken = new Array(n).fill(false);
     G.players.forEach(function (o) {
@@ -3107,8 +3112,10 @@
         title = 'РЫБА У ' + (ally ? 'СОЮЗНИКА' : 'ВРАГА');
         hint = mine === 'def' ? 'НЕ ДАЙТЕ ЗАЛОЖИТЬ' : 'ПРИКРОЙТЕ НОСИЛЬЩИКА';
       } else if (B.dropped) {
-        title = 'РЫБА ПОТЕРЯНА';
-        hint = 'ПОДБЕРИТЕ ЕЁ';
+        title = 'РЫБА НА ЗЕМЛЕ';
+        hint = mine === 'def'
+          ? 'НЕ ПОДПУСКАЙТЕ АТАКУЮЩИХ К РЫБЕ'
+          : 'ПОДБЕРИТЕ ЕЁ';
       }
     }
 
@@ -3659,6 +3666,8 @@
     G.liveT = 0;
     G._lastUse = null;
     clearReady();
+    // новый раунд всегда убирает карточку итогов предыдущего
+    hideRoundEnd();
     G.round = n;
     G.phase = 'buy';
     G.buyTime = BUY_TIME;
@@ -3681,8 +3690,18 @@
     else refillLoadout(G.me);
     G.me.phaseFreeze = true;
 
-    // расставляем всех по точкам
-    G.players.forEach(function (p) { respawn(p, p.isBot ? -1 : undefined); });
+    // расставляем всех по точкам: у каждого свой индекс, поэтому в одном
+    // месте никто не появляется (порядок стабилен — по id)
+    const spawnOrder = [];
+    G.players.forEach(function (p) { spawnOrder.push(p); });
+    spawnOrder.sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
+    const spawnUse = {};
+    spawnOrder.forEach(function (p) {
+      const key = (isBombMode() && p.team) ? p.team : 'all';
+      const idx = spawnUse[key] || 0;
+      spawnUse[key] = idx + 1;
+      respawn(p, idx);
+    });
 
     // бомба: сброс; носильщика выбирает хост, клиент получает его в sync
     resetBomb();
@@ -3935,8 +3954,9 @@
     B.dropped = true;
     B.plant = 0;
     B.planter = null;
-    B.x = p ? p.pos.x : 0;
-    B.z = p ? p.pos.z : 0;
+    // без объекта носильщика рыба остаётся там, где её видели последний раз
+    B.x = p ? p.pos.x : (B.x || 0);
+    B.z = p ? p.pos.z : (B.z || 0);
     placeBombMesh(B.x, B.z, false);
     updateCarrierVisuals();
     showKillBanner('РЫБА ПОТЕРЯНА');
@@ -4172,7 +4192,10 @@
       if (authority) {
         if (B.carrier) {
           const c = G.players.get(B.carrier);
-          if (!c || c.dead) dropBomb(c || G.me);
+          // держим актуальную позицию рыбы: если носильщик пропал из матча,
+          // она останется на его последнем месте, а не уйдёт в 0,0
+          if (c && !c.dead) { B.x = c.pos.x; B.z = c.pos.z; }
+          if (!c || c.dead) dropBomb(c && !c.dead ? c : null);
         }
         if (!B.planted && !B.carrier && B.dropped) {
           G.players.forEach(function (p) {
