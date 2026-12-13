@@ -64,7 +64,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;background:
 #radar{
   pointer-events:auto;
   position:absolute;top:calc(8px + env(safe-area-inset-top,0px));left:calc(10px + var(--safe-l));
-  width:110px;height:110px;border-radius:50%;
+  width:124px;height:124px;border-radius:50%;
   background:rgba(8,10,12,.55);
   border:1px solid rgba(255,255,255,.12);
   box-shadow:inset 0 0 22px rgba(0,0,0,.8),0 2px 10px rgba(0,0,0,.5);
@@ -169,7 +169,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;background:
 
 #bottomRight{
   position:absolute;right:calc(56px + var(--safe-r));top:calc(50px + env(safe-area-inset-top,0px));bottom:auto;
-  display:flex;align-items:baseline;gap:6px;
+  display:flex;flex-direction:column;align-items:flex-end;gap:2px;
   text-shadow:0 2px 6px rgba(0,0,0,.9);
 }
 #ammoVal{font-size:27px;font-weight:900;font-variant-numeric:tabular-nums;color:#fff;line-height:1}
@@ -459,7 +459,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;background:
 
 @media (max-width:520px){
   .logo h1,.logo h1 span{font-size:34px}
-  #radar{width:90px;height:90px}
+  #radar{width:108px;height:108px}
   #bottomLeft{transform:scale(.92);transform-origin:bottom left}
 }
 /* тач-интерфейс показываем по возможностям устройства, а не по ширине экрана */
@@ -493,3 +493,157 @@ html.editing-controls .tbtn{
   transition:none;cursor:grab;touch-action:none;
 }
 html.editing-controls .tbtn.sel{outline:2px solid var(--accent);box-shadow:0 0 0 5px rgba(255,157,46,.18)}
+/* ================= ДЕНЬГИ И РАУНД ================= */
+#moneyVal{font-size:15px;font-weight:900;color:var(--accent);letter-spacing:.06em}
+#ammoRow{display:flex;align-items:baseline;gap:5px}
+
+/* ================= ПРИЦЕЛ СНАЙПЕРКИ ================= */
+#scope{
+  position:absolute;inset:0;pointer-events:none;z-index:6;
+  background:radial-gradient(circle at 50% 50%,
+    rgba(10,20,28,0) 0 31.4vmin,
+    rgba(6,12,18,.55) 32.2vmin,
+    rgba(3,6,9,.988) 33.4vmin);
+}
+#scope .scope-reticle{
+  position:absolute;left:50%;top:50%;width:64.4vmin;height:64.4vmin;
+  transform:translate(-50%,-50%);
+}
+#scope .scope-glass{
+  position:absolute;inset:0;
+  background:
+    radial-gradient(circle at 42% 36%,rgba(160,230,255,.07),transparent 42%),
+    radial-gradient(circle at 50% 50%,transparent 0 31vmin,rgba(0,0,0,.5) 33vmin);
+}
+#hud.scoped #crosshair{display:none!important}
+#hud.spectating #crosshair{display:none!important}
+#hud.scoped #vignette{opacity:.4}
+
+/* ================= МАГАЗИН ================= */
+#shop{
+  position:absolute;inset:0;z-index:34;pointer-events:auto;
+  display:flex;flex-direction:column;gap:8px;
+  padding:calc(10px + env(safe-area-inset-top,0px)) calc(12px + var(--safe-r)) calc(12px + var(--safe-b)) calc(12px + var(--safe-l));
+  background:linear-gradient(180deg,rgba(6,8,10,.88),rgba(8,11,14,.94));
+  backdrop-filter:blur(6px);
+}
+.shop-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.shop-round,.shop-timer{font-size:11px;color:var(--muted);letter-spacing:.18em}
+.shop-round b,.shop-timer b{color:#fff}
+.shop-money{font-size:22px;font-weight:900;color:var(--accent);letter-spacing:.04em;margin-left:auto}
+.shop-cats{display:flex;gap:6px;flex-wrap:wrap}
+.shop-cats .chip{font-size:10px;padding:6px 12px}
+.shop-grid{
+  flex:1;min-height:0;overflow-y:auto;display:grid;gap:8px;
+  grid-template-columns:repeat(auto-fill,minmax(228px,1fr));
+  align-content:start;padding-right:4px;
+}
+.wcard{
+  display:flex;flex-direction:column;gap:6px;text-align:left;
+  padding:9px 10px;border-radius:6px;cursor:pointer;
+  background:linear-gradient(180deg,rgba(24,28,33,.92),rgba(15,18,22,.92));
+  border:1px solid rgba(255,255,255,.09);color:var(--text);
+  font:inherit;
+}
+.wcard:hover{border-color:rgba(255,157,46,.5)}
+.wcard.owned{border-color:rgba(84,209,140,.55);background:linear-gradient(180deg,rgba(18,34,26,.9),rgba(12,22,17,.9))}
+.wcard.poor{opacity:.55}
+.wcard .wc-top{display:flex;align-items:baseline;gap:8px}
+.wcard .wc-name{font-size:13px;font-weight:800;letter-spacing:.06em}
+.wcard .wc-price{margin-left:auto;font-size:12px;font-weight:900;color:var(--accent);font-variant-numeric:tabular-nums}
+.wcard.owned .wc-price{color:var(--ok)}
+.wcard .wc-type{font-size:9px;color:var(--muted);letter-spacing:.16em}
+.wcard .wc-stats{display:flex;flex-direction:column;gap:3px;margin-top:2px}
+.wstat{display:flex;align-items:center;gap:6px;font-size:8px;color:var(--muted);letter-spacing:.12em}
+.wstat span{width:56px;flex:none}
+.wstat i{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.09);overflow:hidden}
+.wstat i b{display:block;height:100%;background:linear-gradient(90deg,var(--accent-dim),var(--accent))}
+.wcard.owned .wstat i b{background:linear-gradient(90deg,#2f7d55,#54d18c)}
+.shop-hint{font-size:9px;color:var(--muted);letter-spacing:.1em;text-align:center}
+
+/* ================= ИТОГ РАУНДА ================= */
+#roundEnd{
+  position:absolute;inset:0;z-index:33;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:6px;text-align:center;
+  background:radial-gradient(ellipse at center,rgba(8,10,12,.45),rgba(4,6,8,.86));
+  backdrop-filter:blur(3px);
+}
+.re-card{
+  display:flex;flex-direction:column;align-items:center;gap:7px;
+  padding:22px 34px;border-radius:8px;
+  background:linear-gradient(180deg,rgba(14,17,21,.92),rgba(9,12,15,.94));
+  border:1px solid rgba(255,157,46,.28);
+  box-shadow:0 18px 50px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.04) inset;
+  min-width:min(86vw,340px);
+}
+.re-kicker{font-size:10px;color:var(--muted);letter-spacing:.3em}
+.re-title{font-size:28px;font-weight:900;letter-spacing:.22em;color:#ffd166;text-shadow:0 0 24px rgba(255,180,60,.4)}
+.re-title.lose{color:#ff6a55;text-shadow:0 0 24px rgba(255,70,50,.35)}
+.re-score{font-size:13px;color:#e6ddd0;letter-spacing:.08em}
+.re-money{font-size:16px;font-weight:900;color:var(--ok)}
+.re-next{font-size:9px;color:var(--muted);letter-spacing:.2em;margin-top:6px}
+
+#btnShop{position:absolute;right:calc(24px + var(--safe-r));bottom:calc(130px + var(--safe-b))}
+/* ================= РЫБА-БОМБА ================= */
+#tbTeam{min-width:64px}
+#teamVal{font-size:15px;font-weight:800;color:#fff}
+#teamVal.atk{color:#ff9d2e}
+#teamVal.def{color:#67d4ff}
+
+#bombInfo{
+  position:absolute;left:50%;top:calc(74px + env(safe-area-inset-top,0px));transform:translateX(-50%);
+  min-width:230px;max-width:78vw;padding:7px 12px 8px;border-radius:5px;
+  background:linear-gradient(180deg,rgba(10,13,16,.9),rgba(10,13,16,.72));
+  border:1px solid rgba(255,157,46,.35);
+  text-align:center;color:#e9e4d8;
+}
+.bomb-head{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+#bombFuseWrap{display:flex;align-items:baseline;gap:5px}
+.bf-k{font-size:8px;color:#8d9089;letter-spacing:.18em}
+#bombFuse{font-size:17px;font-weight:900;font-variant-numeric:tabular-nums;color:#ff7a4d;line-height:1}
+#bombFuse.low{color:#ff3b28;animation:bombPulse .5s infinite}
+#bombFuseBar{height:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:5px}
+#bombFuseBar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ff3b28,#ffb03a)}
+#bombActWrap{margin-top:6px}
+.ba-row{display:flex;align-items:baseline;justify-content:space-between;font-size:8px;letter-spacing:.14em;color:#a9aca4}
+.ba-row b{font-size:10px;font-variant-numeric:tabular-nums;color:#fff}
+#spectate{
+  position:absolute;left:50%;bottom:calc(96px + var(--safe-b));transform:translateX(-50%);
+  display:flex;flex-direction:column;align-items:center;gap:4px;min-width:240px;
+  padding:8px 14px;border-radius:6px;pointer-events:auto;
+  background:linear-gradient(180deg,rgba(10,13,16,.9),rgba(10,13,16,.75));
+  border:1px solid rgba(103,212,255,.35);
+}
+.spec-top{font-size:9px;letter-spacing:.2em;color:#ff6a55}
+.spec-top span{color:#8d9089;margin-left:8px;letter-spacing:.06em;font-size:10px}
+.spec-row{display:flex;align-items:center;gap:10px}
+.spec-name{font-size:10px;letter-spacing:.12em;color:#cfd3cd}
+.spec-name b{color:#67d4ff;font-size:12px}
+.spec-btn{
+  flex:none;width:40px;height:40px;border-radius:50%;cursor:pointer;touch-action:none;
+  background:rgba(103,212,255,.12);border:1px solid rgba(103,212,255,.45);
+  color:#e9e4d8;font:700 18px/1 inherit;
+}
+.spec-btn:active{background:rgba(103,212,255,.3)}
+.spec-hint{font-size:8px;color:#8d9089;letter-spacing:.1em}
+#bombInfo.def{border-color:rgba(103,212,255,.4)}
+#bombInfo.alarm{border-color:rgba(255,75,62,.7);animation:bombPulse .7s infinite}
+@keyframes bombPulse{0%,100%{box-shadow:0 0 0 rgba(255,60,40,0)}50%{box-shadow:0 0 18px rgba(255,60,40,.45)}}
+#bombTitle{font-size:11px;font-weight:800;letter-spacing:.14em}
+#bombBar{height:5px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;margin:5px 0 4px}
+#bombBar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffd166,#ff6a3d)}
+#bombInfo.def #bombBar i{background:linear-gradient(90deg,#67d4ff,#54d18c)}
+#bombHint{font-size:9px;color:#a9aca4;letter-spacing:.12em}
+
+#btnBomb{right:calc(24px + var(--safe-r));bottom:calc(196px + var(--safe-b));border-color:rgba(255,120,60,.6);background:rgba(60,24,12,.55)}
+/* на узких экранах панель рыбы уходит ниже радара */
+@media (max-width:760px){
+  #bombInfo{top:calc(148px + env(safe-area-inset-top,0px));max-width:70vw}
+}
+/* пульс кнопки при удержании закладки/разминирования */
+#btnBomb.tick{animation:useTickPulse .18s ease-out}
+@keyframes useTickPulse{
+  0%{transform:scale(1);box-shadow:0 0 0 rgba(255,157,46,0)}
+  35%{transform:scale(.9);box-shadow:0 0 20px rgba(255,157,46,.65);background:rgba(255,157,46,.45)}
+  100%{transform:scale(1);box-shadow:0 0 0 rgba(255,157,46,0)}
+}

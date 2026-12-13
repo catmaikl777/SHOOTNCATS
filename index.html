@@ -10,7 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<meta name="description" content="Тактический 3D-шутер для телефона: три арены, четыре ствола, прогрессия и онлайн на 2–3 игрока.">
+<meta name="description" content="Тактический 3D-шутер для телефона: три арены, магазин оружия, 5 раундов по 4 минуты и онлайн на 2–3 игрока.">
+
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -24,7 +25,9 @@
 
   <div id="topbar">
     <div class="tb-block" id="tbScore"><span class="tb-label">УБИЙСТВА</span><span id="scoreVal">0</span></div>
-    <div class="tb-block tb-timer"><span class="tb-label">МАТЧ</span><span id="timerVal">8:00</span></div>
+    <div class="tb-block"><span class="tb-label">РАУНД</span><span id="roundVal">1/5</span></div>
+    <div class="tb-block" id="tbTeam"><span class="tb-label">СЧЁТ</span><span id="teamVal">0 : 0</span></div>
+    <div class="tb-block tb-timer"><span class="tb-label" id="timerLabel">РАУНД</span><span id="timerVal">4:00</span></div>
     <div class="tb-block tb-right"><span id="netVal" class="net-ok">СЕТЬ —</span><span id="fpsVal" class="fps">60</span></div>
   </div>
 
@@ -51,8 +54,8 @@
   </div>
 
   <div id="bottomRight">
-    <div id="ammoVal">30</div>
-    <div id="ammoRes">/ 90</div>
+    <div id="moneyVal">$800</div>
+    <div id="ammoRow"><span id="ammoVal">12</span><span id="ammoRes">/ 48</span></div>
   </div>
 
   <div id="deathScreen" class="hidden">
@@ -61,8 +64,76 @@
     <div id="respawnIn">Возрождение через 3</div>
   </div>
 
+  <div id="bombInfo" class="hidden">
+    <div class="bomb-head">
+      <div id="bombTitle">РЫБА</div>
+      <div id="bombFuseWrap" class="hidden"><span class="bf-k">ФИТИЛЬ</span><b id="bombFuse">0:40</b></div>
+    </div>
+    <div id="bombFuseBar" class="hidden"><i id="bombFuseFill"></i></div>
+    <div id="bombActWrap" class="hidden">
+      <div class="ba-row"><span id="bombActLabel">ЗАКЛАДКА</span><b id="bombActSec">0.0 / 4.0</b></div>
+      <div id="bombBar"><i id="bombFill"></i></div>
+    </div>
+    <div id="bombHint"></div>
+  </div>
+
+  <div id="spectate" class="hidden">
+    <div class="spec-top">ВЫ УБИТЫ<span id="specBy"></span></div>
+    <div class="spec-row">
+      <button id="specPrev" class="spec-btn">‹</button>
+      <div class="spec-name">НАБЛЮДЕНИЕ: <b id="specName">—</b></div>
+      <button id="specNext" class="spec-btn">›</button>
+    </div>
+    <div class="spec-hint">F / G — сменить союзника · конец раунда — респавн</div>
+  </div>
+
   <div id="killBanner" class="hidden"></div>
   <div id="chatLog"></div>
+
+  <!-- ============ SCOPE ============ -->
+  <div id="scope" class="hidden">
+    <svg class="scope-reticle" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="49" fill="none" stroke="rgba(0,0,0,.85)" stroke-width="1.6"></circle>
+      <circle cx="50" cy="50" r="47.6" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="0.5"></circle>
+      <ellipse cx="50" cy="50" rx="2.2" ry="7.2" fill="none" stroke="rgba(255,240,190,.6)" stroke-width="0.5"></ellipse>
+      <line x1="50" y1="39" x2="50" y2="45.4" stroke="rgba(255,240,190,.75)" stroke-width="0.4"></line>
+      <line x1="50" y1="54.6" x2="50" y2="61" stroke="rgba(255,240,190,.75)" stroke-width="0.4"></line>
+      <line x1="39" y1="50" x2="46" y2="50" stroke="rgba(255,240,190,.75)" stroke-width="0.4"></line>
+      <line x1="54" y1="50" x2="61" y2="50" stroke="rgba(255,240,190,.75)" stroke-width="0.4"></line>
+      <circle cx="50" cy="50" r="0.6" fill="rgba(255,90,60,.95)"></circle>
+      <g fill="rgba(255,255,255,.4)">
+        <circle cx="50" cy="66" r="0.4"></circle>
+        <circle cx="50" cy="72" r="0.4"></circle>
+        <circle cx="50" cy="78" r="0.4"></circle>
+        <circle cx="34" cy="50" r="0.4"></circle>
+        <circle cx="28" cy="50" r="0.4"></circle>
+      </g>
+    </svg>
+    <div class="scope-glass"></div>
+  </div>
+  <!-- ============ SHOP ============ -->
+  <div id="shop" class="hidden">
+    <div class="shop-head">
+      <div class="shop-round">РАУНД <b id="shopRound">1</b> / 5</div>
+      <div class="shop-money">$<b id="shopMoney">800</b></div>
+      <div class="shop-timer">ЗАКУПКА <b id="shopTime">15</b></div>
+      <button id="shopClose" class="btn small">В БОЙ</button>
+    </div>
+    <div id="shopCats" class="shop-cats"></div>
+    <div id="shopGrid" class="shop-grid"></div>
+    <div class="shop-hint">УБИЙСТВО +$300 · ХЕДШОТ +$100 · ПОБЕДА В РАУНДЕ +$1400 · 1/2/3 — оружие, B — магазин</div>
+  </div>
+
+  <!-- ============ ROUND END ============ -->
+  <div id="roundEnd" class="hidden">
+    <div class="re-card">
+      <div class="re-kicker">РАУНД <b id="reRound">1</b></div>
+      <div class="re-title" id="reTitle">РАУНД ЗАВЕРШЁН</div>
+      <div class="re-score" id="reScore">—</div>
+      <div class="re-money" id="reMoney">+$0</div>
+      <div class="re-next">СЛЕДУЮЩИЙ РАУНД ЧЕРЕЗ <b id="reNext">6</b></div>
+    </div>
+  </div>
 </div>
 
 <!-- ============ TOUCH CONTROLS ============ -->
@@ -78,6 +149,8 @@
   <div id="btnJump" class="tbtn small"><span>ПРЫЖОК</span></div>
   <div id="btnCrouch" class="tbtn small"><span>НИЗ</span></div>
   <div id="btnSwitch" class="tbtn small"><span>СМЕНА</span></div>
+  <div id="btnShop" class="tbtn small shop hidden"><span>МАГАЗИН</span></div>
+  <div id="btnBomb" class="tbtn small bomb hidden"><span>РЫБА</span></div>
 </div>
 
 <!-- ============ MENU ============ -->
@@ -102,9 +175,10 @@
       </label>
 
       <div class="pick-row">
-        <span class="pick-label">ОРУЖИЕ</span>
-        <div id="weaponPick" class="chips"></div>
+        <span class="pick-label">РЕЖИМ</span>
+        <div id="modePick" class="chips"></div>
       </div>
+      <p class="hint" id="modeHint"></p>
 
       <div class="pick-row">
         <span class="pick-label">КАРТА ДЛЯ ТРЕНИРОВКИ</span>
@@ -144,8 +218,12 @@
     </div>
 
     <div class="status-line"><span id="lobbyStatus">Подключение…</span></div>
-    <div class="lobby-map">КАРТА: <b id="lobbyMap">—</b></div>
+    <div class="lobby-map">КАРТА: <b id="lobbyMap">—</b> · РЕЖИМ: <b id="lobbyMode">—</b></div>
     <div id="lobbyMapPick" class="chips"></div>
+    <div class="pick-row lobby-mode">
+      <span class="pick-label">РЕЖИМ</span>
+      <div id="lobbyModePick" class="chips"></div>
+    </div>
     <div id="lobbyCountdown" class="hidden"></div>
 
     <ul id="playerList" class="player-list"></ul>
@@ -224,7 +302,7 @@
       <div class="tut-row"><b>1</b><span>Левый стик — движение. Свайп по правой половине экрана — обзор.</span></div>
       <div class="tut-row"><b>2</b><span>Большая кнопка — огонь, тап по экрану справа — одиночный выстрел.</span></div>
       <div class="tut-row"><b>3</b><span>«ПРИЦЕЛ» сужает разброс, «ПАТРОН» перезаряжает, «СМЕНА» достаёт пистолет.</span></div>
-      <div class="tut-row"><b>4</b><span>Убийства дают опыт и открывают новое оружие. Матч — до 25 фрагов или 8 минут.</span></div>
+      <div class="tut-row"><b>4</b><span>Матч — 5 раундов по 4 минуты. В начале раунда открывается магазин: купи ствол. Убийство даёт $300, хедшот +$100, победа в раунде +$1400.</span></div>
       <div class="tut-row"><b>5</b><span>Кнопки можно перетащить и увеличить: НАСТРОЙКИ → НАСТРОИТЬ КНОПКИ. Пауза — справа сверху.</span></div>
       <button id="btnTutorialOk" class="btn primary">ПОНЯТНО</button>
     </div>

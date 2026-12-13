@@ -27,7 +27,8 @@ window.Profile = (function () {
     skin: 0,
     cat: 0,
     seenTutorial: false,
-    map: 'auto'
+    map: 'auto',
+    mode: 'dm'
   };
 
   let data = Object.assign({}, defaults);
@@ -129,6 +130,7 @@ window.Profile = (function () {
     return true;
   }
   function setMap(id) { data.map = id; save(); }
+  function setMode(id) { data.mode = (id === 'bomb') ? 'bomb' : 'dm'; save(); }
   function seenTutorial(v) { data.seenTutorial = !!v; save(); }
 
   load();
@@ -149,6 +151,7 @@ window.Profile = (function () {
     setSkin: setSkin,
     setCat: setCat,
     setMap: setMap,
+    setMode: setMode,
     seenTutorial: seenTutorial,
     SKINS: SKINS,
     skinById: skinById,

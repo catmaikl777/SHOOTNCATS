@@ -123,6 +123,73 @@ window.Models = (function () {
   // ============================================================
   //  ОРУЖИЕ В ЛАПАХ (вид от первого лица)
   // ============================================================
+  // ============================================================
+  //  РЫБА-БОМБА
+  // ============================================================
+  function buildFish() {
+    const g = new THREE.Group();
+    const skin = new THREE.MeshStandardMaterial({ color: 0x9fc3d6, roughness: 0.34, metalness: 0.45 });
+    const belly = new THREE.MeshStandardMaterial({ color: 0xe6f1f6, roughness: 0.55, metalness: 0.15 });
+    const finM = new THREE.MeshStandardMaterial({ color: 0x6f95ab, roughness: 0.5, metalness: 0.3 });
+    const eyeM = new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.15, metalness: 0.1 });
+    const redM = new THREE.MeshStandardMaterial({
+      color: 0xff4b3e, emissive: 0xff2a10, emissiveIntensity: 0.5, roughness: 0.35, metalness: 0.2
+    });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x8d949c, roughness: 0.3, metalness: 0.8 });
+
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.105, 16, 12), skin);
+    body.scale.set(0.72, 1.0, 1.75);
+    g.add(body);
+    const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), belly);
+    b2.scale.set(0.62, 0.62, 1.5);
+    b2.position.y = -0.04;
+    g.add(b2);
+
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.18, 4), finM);
+    tail.rotation.x = -Math.PI / 2;
+    tail.rotation.z = Math.PI / 4;
+    tail.position.z = 0.2;
+    tail.scale.set(1, 1, 0.28);
+    g.add(tail);
+
+    const top = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.11, 3), finM);
+    top.position.set(0, 0.1, -0.01);
+    top.rotation.x = 0.25;
+    top.scale.set(1, 1, 0.3);
+    g.add(top);
+    [-1, 1].forEach(function (s) {
+      const f = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.1, 3), finM);
+      f.position.set(s * 0.075, -0.005, -0.02);
+      f.rotation.z = s * 1.1;
+      f.scale.set(1, 0.3, 1);
+      g.add(f);
+    });
+
+    [-1, 1].forEach(function (s) {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 6), eyeM);
+      e.position.set(s * 0.055, 0.025, -0.13);
+      g.add(e);
+    });
+    const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.007, 5, 10, Math.PI), eyeM);
+    mouth.position.set(0, -0.02, -0.165);
+    mouth.rotation.set(Math.PI, 0, 0);
+    g.add(mouth);
+
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.012, 6, 14), redM);
+    band.rotation.x = Math.PI / 2;
+    band.position.z = 0.02;
+    g.add(band);
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.14, 6), steel);
+    ant.position.set(0, 0.14, 0.03);
+    g.add(ant);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), redM);
+    led.position.set(0, 0.215, 0.03);
+    g.add(led);
+
+    g.userData.led = led;
+    g.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    return g;
+  }
   function buildWeapon(kind, skin, cat) {
     const g = new THREE.Group();
     const sc = skin || { metal: 0x50555c, wood: 0x7d4a22, dark: 0x272a2e };
@@ -236,6 +303,170 @@ window.Models = (function () {
       return g;
     }
 
+    // ---------- пистолеты: «ГРОЗА», «ВИХРЬ», «ШЕРШЕНЬ» ----------
+    function optic(y, z, len, r) {
+      cyl(r || 0.026, r || 0.026, len, 0, y, z, dark, g, 12);
+      cyl((r || 0.026) * 1.25, (r || 0.026) * 1.1, 0.018, 0, y, z - len / 2, steel, g, 12);
+      bx(0.006, 0.006, 0.006, 0, y, z - len / 2 - 0.012, glow, g);
+    }
+
+    if (kind === 'groza') {
+      bx(0.05, 0.072, 0.25, 0, 0, -0.03, metal, g);
+      bx(0.044, 0.05, 0.17, 0, 0.045, -0.05, dark, g);
+      cyl(0.014, 0.014, 0.13, 0, 0.012, -0.2, steel, g);
+      bx(0.014, 0.03, 0.018, 0, 0.052, -0.16, dark, g);
+      bx(0.012, 0.014, 0.012, 0, 0.052, -0.171, glow, g);
+      bx(0.04, 0.13, 0.055, 0, -0.085, 0.05, dark, g).rotation.x = -0.18;
+      bx(0.034, 0.1, 0.048, 0, -0.06, -0.03, dark, g);
+      paw(0.002, -0.078, 0.05, -0.25, 0.08, 0.12, true);
+      paw(-0.058, -0.07, 0.025, -0.18, -0.2, -0.3, false);
+      forearm(0.02, -0.2, 0.24, -1.0, 0.14);
+      forearm(-0.11, -0.2, 0.2, -1.1, 0.14);
+      g.userData.muzzle = new THREE.Vector3(0, 0.012, -0.27);
+      g.userData.kick = 0.95;
+      return g;
+    }
+
+    if (kind === 'whirlwind') {
+      bx(0.05, 0.085, 0.22, 0, 0, 0.02, metal, g);
+      cyl(0.052, 0.052, 0.09, 0, 0.0, -0.02, steel, g, 12);     // барабан
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2;
+        cyl(0.012, 0.012, 0.092, Math.cos(a) * 0.033, 0.0 + Math.sin(a) * 0.033, -0.02, dark, g, 8);
+      }
+      cyl(0.016, 0.016, 0.26, 0, 0.022, -0.25, steel, g, 10);
+      bx(0.012, 0.05, 0.02, 0, 0.066, -0.34, dark, g);
+      const wg = bx(0.042, 0.13, 0.06, 0, -0.085, 0.1, wood, g);
+      wg.rotation.x = -0.34;
+      paw(0.002, -0.084, 0.115, -0.3, 0.08, 0.12, true);
+      paw(-0.058, -0.07, 0.02, -0.16, -0.2, -0.28, false);
+      forearm(0.02, -0.2, 0.24, -1.0, 0.14);
+      forearm(-0.11, -0.2, 0.2, -1.1, 0.14);
+      g.userData.muzzle = new THREE.Vector3(0, 0.022, -0.38);
+      g.userData.kick = 2.1;
+      return g;
+    }
+
+    if (kind === 'hornet') {
+      bx(0.052, 0.08, 0.2, 0, 0, -0.02, metal, g);
+      bx(0.046, 0.036, 0.16, 0, 0.052, -0.03, dark, g);
+      cyl(0.018, 0.018, 0.09, 0, 0.02, -0.15, steel, g);
+      bx(0.012, 0.02, 0.02, 0, 0.055, -0.1, glow, g);
+      bx(0.036, 0.22, 0.05, 0, -0.12, 0.045, dark, g);          // длинный магазин
+      bx(0.04, 0.11, 0.055, 0, -0.075, 0.07, dark, g).rotation.x = -0.2;
+      paw(0.002, -0.078, 0.075, -0.25, 0.08, 0.12, true);
+      paw(-0.058, -0.07, 0.02, -0.18, -0.2, -0.3, false);
+      forearm(0.02, -0.2, 0.24, -1.0, 0.14);
+      forearm(-0.11, -0.2, 0.2, -1.1, 0.14);
+      g.userData.muzzle = new THREE.Vector3(0, 0.02, -0.2);
+      g.userData.kick = 0.62;
+      return g;
+    }
+
+    // ---------- автоматы «РЫСЬ» и «ГАРПУН» ----------
+    if (kind === 'lynx') {
+      bx(0.056, 0.082, 0.34, 0, 0, 0, metal, g);               // коробка
+      bx(0.05, 0.028, 0.3, 0, 0.055, -0.01, dark, g);          // планка
+      for (let i = 0; i < 6; i++) bx(0.052, 0.01, 0.016, 0, 0.074, -0.14 + i * 0.042, steel, g);
+      bx(0.06, 0.05, 0.2, 0, 0.004, -0.27, dark, g);           // цевьё
+      for (let i = 0; i < 4; i++) bx(0.064, 0.008, 0.014, 0, 0.03, -0.34 + i * 0.045, steel, g);
+      cyl(0.012, 0.012, 0.34, 0, 0.022, -0.5, steel, g, 10);
+      cyl(0.017, 0.017, 0.07, 0, 0.022, -0.68, dark, g, 10);
+      bx(0.014, 0.05, 0.02, 0, 0.055, -0.62, dark, g);
+      bx(0.042, 0.17, 0.065, 0, -0.105, -0.01, dark, g);       // прямой магазин
+      bx(0.02, 0.05, 0.03, 0, 0.09, -0.02, dark, g);           // коллиматор
+      bx(0.014, 0.014, 0.006, 0, 0.09, -0.037, glow, g);
+      bx(0.042, 0.11, 0.06, 0, -0.075, 0.12, dark, g).rotation.x = -0.3;
+      cyl(0.018, 0.018, 0.14, 0, 0.01, 0.24, steel, g, 10);    // труба приклада
+      bx(0.05, 0.09, 0.04, 0, 0.0, 0.33, dark, g);
+      paw(0.006, -0.062, 0.12, -0.35, 0.1, 0.1, true);
+      paw(-0.012, -0.006, -0.24, 0.05, -0.15, -0.15, false);
+      forearm(0.035, -0.2, 0.25, -1.0);
+      forearm(-0.105, -0.2, -0.12, -1.15);
+      g.userData.muzzle = new THREE.Vector3(0, 0.022, -0.72);
+      g.userData.kick = 0.9;
+      return g;
+    }
+
+    if (kind === 'harpoon') {
+      bx(0.056, 0.09, 0.4, 0, 0, 0.02, metal, g);              // bullpup-корпус
+      bx(0.05, 0.03, 0.35, 0, 0.062, 0.02, dark, g);
+      bx(0.062, 0.055, 0.26, 0, 0.006, -0.3, dark, g);         // цевьё
+      cyl(0.012, 0.012, 0.3, 0, 0.026, -0.53, steel, g, 10);
+      cyl(0.018, 0.018, 0.07, 0, 0.026, -0.7, dark, g, 10);
+      bx(0.014, 0.05, 0.02, 0, 0.062, -0.64, dark, g);
+      optic(0.1, -0.02, 0.14, 0.022);
+      bx(0.042, 0.16, 0.07, 0, -0.1, 0.13, dark, g);           // магазин за рукоятью
+      bx(0.042, 0.11, 0.06, 0, -0.075, 0.2, dark, g).rotation.x = -0.3;
+      bx(0.05, 0.095, 0.05, 0, -0.005, 0.38, dark, g);         // затыльник
+      paw(0.006, -0.062, 0.2, -0.3, 0.1, 0.1, true);
+      paw(-0.012, -0.006, -0.26, 0.05, -0.15, -0.15, false);
+      forearm(0.035, -0.2, 0.33, -0.9);
+      forearm(-0.105, -0.2, -0.14, -1.15);
+      g.userData.muzzle = new THREE.Vector3(0, 0.026, -0.74);
+      g.userData.kick = 1.05;
+      return g;
+    }
+
+    // ---------- пулемёты ----------
+    if (kind === 'scythe' || kind === 'moloch') {
+      const big = kind === 'moloch';
+      const L = big ? 0.46 : 0.4;
+      bx(0.064, 0.095, L, 0, 0, 0.02, metal, g);               // коробка
+      bx(0.056, 0.03, L * 0.9, 0, 0.066, 0.02, dark, g);
+      bx(0.068, 0.06, 0.24, 0, 0.004, -L / 2 - 0.09, dark, g); // цевьё
+      cyl(0.013, 0.013, big ? 0.46 : 0.38, 0, 0.026, -L / 2 - 0.28, steel, g, 10);
+      // кожух ствола с отверстиями
+      for (let i = 0; i < 5; i++) cyl(0.021, 0.021, 0.03, 0, 0.026, -L / 2 - 0.16 - i * 0.06, dark, g, 8);
+      bx(0.014, 0.055, 0.022, 0, 0.07, -L / 2 - 0.36, dark, g);
+      bx(0.09, big ? 0.14 : 0.11, 0.12, big ? -0.03 : 0, -0.12, 0.1, dark, g);  // короб с лентой
+      if (big) bx(0.03, 0.12, 0.1, 0.085, -0.1, 0.12, dark, g);
+      bx(0.042, 0.11, 0.06, 0, -0.08, 0.16, dark, g).rotation.x = -0.28;
+      bx(0.05, 0.09, 0.05, 0, 0.0, 0.36, dark, g);
+      // сошки
+      const b1 = bx(0.012, 0.24, 0.012, -0.05, -0.13, -L / 2 - 0.1, steel, g);
+      b1.rotation.z = 0.42;
+      const b2 = bx(0.012, 0.24, 0.012, 0.05, -0.13, -L / 2 - 0.1, steel, g);
+      b2.rotation.z = -0.42;
+      optic(0.1, 0.0, 0.12, 0.02);
+      paw(0.006, -0.062, 0.165, -0.32, 0.1, 0.1, true);
+      paw(-0.014, -0.01, -0.2, 0.05, -0.15, -0.15, false);
+      forearm(0.035, -0.2, 0.3, -1.0);
+      forearm(-0.11, -0.2, -0.06, -1.1);
+      g.userData.muzzle = new THREE.Vector3(0, 0.026, -L / 2 - 0.52);
+      g.userData.kick = big ? 1.7 : 1.3;
+      return g;
+    }
+
+    // ---------- снайперка «ИГЛА» ----------
+    if (kind === 'needle') {
+      bx(0.058, 0.09, 0.42, 0, 0, 0.02, metal, g);
+      bx(0.05, 0.028, 0.38, 0, 0.06, 0.0, dark, g);
+      bx(0.062, 0.05, 0.2, 0, 0.004, -0.33, dark, g);
+      cyl(0.012, 0.012, 0.62, 0, 0.024, -0.72, steel, g, 10);
+      cyl(0.017, 0.017, 0.08, 0, 0.024, -1.0, dark, g, 10);
+      cyl(0.011, 0.011, 0.012, 0, 0.024, -1.05, steel, g, 8);
+      // затвор
+      bx(0.012, 0.012, 0.1, 0.036, 0.05, 0.06, steel, g).rotation.z = 0.5;
+      // магазин
+      bx(0.042, 0.12, 0.075, 0, -0.085, 0.0, dark, g);
+      // приклад с упором для щеки
+      bx(0.048, 0.072, 0.16, 0, 0.006, 0.25, wood, g);
+      bx(0.048, 0.026, 0.11, 0, 0.052, 0.22, dark, g);
+      bx(0.042, 0.11, 0.06, 0, -0.075, 0.17, dark, g).rotation.x = -0.3;
+      // большой прицел
+      bx(0.03, 0.035, 0.02, 0, 0.1, -0.16, dark, g);
+      optic(0.115, -0.03, 0.26, 0.031);
+      cyl(0.034, 0.034, 0.016, 0, 0.115, -0.17, steel, g, 12);
+      bx(0.012, 0.012, 0.004, 0, 0.115, -0.18, glow, g);
+      paw(0.006, -0.062, 0.17, -0.32, 0.1, 0.1, true);
+      paw(-0.014, -0.008, -0.28, 0.05, -0.15, -0.15, false);
+      forearm(0.035, -0.2, 0.31, -1.0);
+      forearm(-0.11, -0.2, -0.14, -1.15);
+      g.userData.muzzle = new THREE.Vector3(0, 0.024, -1.06);
+      g.userData.kick = 2.6;
+      return g;
+    }
     // ---------- АК-74 ----------
     // ствольная коробка
     bx(0.056, 0.088, 0.34, 0, 0, 0, metal, g);
@@ -518,5 +749,5 @@ window.Models = (function () {
     return root;
   }
 
-  return { buildWeapon: buildWeapon, buildCharacter: buildCharacter, CATS: CATS, catIndex: catIndex };
+  return { buildWeapon: buildWeapon, buildCharacter: buildCharacter, buildFish: buildFish, CATS: CATS, catIndex: catIndex };
 })();

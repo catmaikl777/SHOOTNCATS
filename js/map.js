@@ -15,6 +15,8 @@ window.World = (function () {
   let currentMap = 'yard';
   let currentTheme = null;
   let spawnsList = [];
+  let sitesList = [];
+  let teamSpawns = null;
   const mapLights = [];
 
   const MATDEF = {
@@ -322,6 +324,53 @@ window.World = (function () {
   // ============================================================
   //  КАРТА 1 — ПЫЛЬНЫЙ ДВОР
   // ============================================================
+  // ============================================================
+  //  ПЛОЩАДКИ ПОД БОМБУ (задел на режим «РЫБАБОМБА»)
+  // ============================================================
+  function siteMark(x, z, letter, color) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g2 = c.getContext('2d');
+    g2.clearRect(0, 0, 128, 128);
+    g2.strokeStyle = color;
+    g2.lineWidth = 7;
+    g2.beginPath(); g2.arc(64, 64, 53, 0, Math.PI * 2); g2.stroke();
+    g2.globalAlpha = 0.2;
+    g2.fillStyle = color;
+    g2.beginPath(); g2.arc(64, 64, 52, 0, Math.PI * 2); g2.fill();
+    g2.globalAlpha = 1;
+    g2.fillStyle = color;
+    g2.font = 'bold 76px Segoe UI, Arial, sans-serif';
+    g2.textAlign = 'center';
+    g2.textBaseline = 'middle';
+    g2.fillText(letter, 64, 70);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.4, 5.4),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.035, z);
+    root.add(m);
+    return m;
+  }
+
+  // гнездо снайпера: мешки по краю площадки + упор
+  function nest(x, y, z, ry, w) {
+    const m = (ry || 0) * Math.PI / 180;
+    const dx = Math.cos(m), dz = -Math.sin(m);
+    const px = -Math.sin(m), pz = -Math.cos(m);
+    const n = Math.max(2, Math.round((w || 3) / 1.05));
+    for (let i = 0; i < n; i++) {
+      const t = (i - (n - 1) / 2) * 1.05;
+      const bx0 = x + dx * t, bz0 = z + dz * t;
+      boxG(bx0, bz0, 1.0, 0.55, 0.64, 'burlap', y);
+      boxG(bx0, bz0, 0.94, 0.5, 0.58, 'burlap', y + 0.55);
+      if (i % 2 === 0) boxG(bx0, bz0, 0.88, 0.42, 0.52, 'burlap', y + 1.05);
+    }
+    box(x + px * 0.35, y + 1.18, z + pz * 0.35, 0.4, 0.1, 0.5, 'wood', { collide: false });
+  }
   function buildYard() {
     const H = 7.5, T = 1.0;
     boxG(0, -30, 62, H, T, 'brick');
@@ -435,8 +484,25 @@ window.World = (function () {
     crateStack(-24.5, 18.2, 1, PY);
     crateStack(-18.0, 18.6, 2, PY);
 
+    // ---- снайперские позиции ----
+    // гнездо на эстакаде: прострел контейнерного двора
+    nest(-16.35, 2.9, 16.0, 90, 5.2);
+    boxG(-15.9, 12.7, 0.35, 0.95, 1.2, 'concrete', 2.9);
+    // гнездо на контейнере: линия на западную линию
+    nest(13.45, 2.6, -10.6, 90, 4.6);
+    // башня на восточном складе: видно весь восточный проход
+    stairs(23.6, 3.2, 0, -1, 1.4, 16, 0.2, 0.3, 'steel');
+    nest(25.4, 3.2, -2.0, 90, 4.2);
+
+    // ---- площадки под бомбу (режим «РЫБАБОМБА») ----
+    siteMark(17, -13, 'A', '#ff9d2e');
+    siteMark(-18, 6, 'B', '#67d4ff');
+    boxG(-15.6, 4.4, 3.0, 1.0, 0.5, 'concrete');
+    crateStack(14.2, -9.2, 1);
+
     // мелочь
     scatterClutter();
+
   }
 
   function scatterClutter() {
@@ -542,6 +608,28 @@ window.World = (function () {
     // стойки у входа
     boxG(-2.5, -15.0, 0.5, 3.2, 0.5, 'steel');
     boxG(2.5, -15.0, 0.5, 3.2, 0.5, 'steel');
+
+    // ---- балкон-галёрка вдоль северной стены: снайперская позиция ----
+    const CATH = 3.4;
+    boxG(0, -14.95, 27.0, 0.3, 1.7, 'steel', CATH - 0.3);
+    for (let x = -12; x <= 12; x += 4) {
+      boxG(x, -15.5, 0.18, CATH - 0.3, 0.18, 'steel');
+    }
+    // невысокий борт: за ним видно, но корпус прикрыт
+    boxG(-12.35, -14.05, 1.9, 0.95, 0.12, 'steel', CATH);
+    boxG(1.85, -14.05, 22.9, 0.95, 0.12, 'steel', CATH);
+    boxG(0, -15.75, 26.6, 0.6, 0.1, 'steel', CATH + 0.55);
+    stairs(-10.5, -8.9, 0, -1, 1.5, 17, 0.2, 0.3, 'steel');
+    nest(10.9, CATH, -14.9, 90, 3.2);
+
+    // ---- площадки под бомбу ----
+    siteMark(5.5, -3.0, 'A', '#ff9d2e');
+    siteMark(-8.0, 10.0, 'B', '#67d4ff');
+    // укрытия в проходах: длинные линии простреливаются, но не насквозь
+    boxG(0.5, -3.0, 2.0, 1.0, 0.8, 'wood');
+    boxG(-6.5, 4.0, 0.8, 1.0, 2.4, 'wood');
+    boxG(8.5, 8.0, 2.4, 1.0, 0.8, 'concrete');
+    crateStack(-2.0, 1.5, 2);
   }
 
   function forklift(x, z) {
@@ -589,7 +677,7 @@ window.World = (function () {
     }
 
     // фонарные столбы
-    [[-11, 8], [11, 8], [-12, -7], [13, -6]].forEach(function (p, idx) {
+    [[-11, 8], [11, 8], [-12, -7], [14, -2.2]].forEach(function (p, idx) {
       cylinder(p[0], 3.0, p[1], 0.13, 6.0, 'steel', 8);
       boxG(p[0], p[1], 0.8, 0.18, 0.8, 'steel', 5.9, { collide: false });
       lamp(p[0], 5.85, p[1], 0xffe0a8, idx === 0 ? 220 : 150, 30);
@@ -622,6 +710,25 @@ window.World = (function () {
     boxG(5, 3, 0.45, 1.2, 3.2, 'concrete');
     boxG(-4, 2, 3.2, 1.2, 0.45, 'concrete');
 
+    // ---- снайперские позиции ----
+    // лестница на крышу двойного контейнера
+    stairs(13.7, -6.0, -1, 0, 1.5, 26, 0.2, 0.3, 'steel');
+    nest(2.0, 5.2, -7.2, 0, 4.4);
+    boxG(-0.4, -4.7, 1.0, 0.9, 0.15, 'steel', 5.2);
+    // балкон у фасада склада
+    boxG(-1.0, -17.2, 16.0, 0.25, 1.5, 'steel', 3.35);
+    boxG(-1.0, -16.5, 15.6, 0.9, 0.12, 'steel', 3.35);
+    for (let x = -8; x <= 6; x += 4) boxG(x, -17.85, 0.16, 3.35, 0.16, 'steel');
+    stairs(12.6, -17.2, -1, 0, 1.5, 18, 0.2, 0.3, 'steel');
+    nest(-7.4, 3.35, -17.2, 0, 3.0);
+
+    // ---- площадки под бомбу ----
+    siteMark(-6.0, -12.5, 'A', '#ff9d2e');
+    siteMark(11.0, 9.0, 'B', '#67d4ff');
+    boxG(-3.0, -9.5, 2.6, 1.0, 0.5, 'concrete');
+    boxG(8.0, 6.0, 0.5, 1.0, 2.4, 'concrete');
+    crateStack(-8.5, -8.0, 2);
+
     // «вода» за оградой — тёмная плоскость
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(90, 40),
@@ -645,7 +752,15 @@ window.World = (function () {
         { x: -24, y: 0, z: -23 }, { x: -21, y: 0, z: -26 }, { x: -27, y: 0, z: -21 },
         { x: 24, y: 0, z: 23 }, { x: 21, y: 0, z: 26 }, { x: 27, y: 0, z: 21 },
         { x: -20, y: 0, z: 2 }, { x: 18, y: 0, z: -4 }, { x: 2, y: 0, z: 19 }, { x: -2, y: 0, z: -19 }
-      ]
+      ],
+      sites: [
+        { id: 'A', x: 17, z: -13, r: 2.7 },
+        { id: 'B', x: -18, z: 6, r: 2.7 }
+      ],
+      teams: {
+        atk: [{ x: -24, z: -23 }, { x: -21, z: -26 }, { x: -27, z: -21 }],
+        def: [{ x: 24, z: 23 }, { x: 21, z: 26 }, { x: 27, z: 21 }]
+      }
     },
     warehouse: {
       name: 'СКЛАД',
@@ -654,7 +769,15 @@ window.World = (function () {
         { x: -13, y: 0, z: -13 }, { x: -10, y: 0, z: -13.5 }, { x: -13, y: 0, z: -10 },
         { x: 12, y: 0, z: 12 }, { x: 9, y: 0, z: 12.5 }, { x: 13, y: 0, z: 9 },
         { x: 0, y: 0, z: -14 }, { x: -13, y: 0, z: 0 }, { x: 13, y: 0, z: 0 }, { x: 0, y: 0, z: 8 }
-      ]
+      ],
+      sites: [
+        { id: 'A', x: 5.5, z: -3, r: 2.7 },
+        { id: 'B', x: -8, z: 10, r: 2.7 }
+      ],
+      teams: {
+        atk: [{ x: -13, z: -13 }, { x: -10, z: -13.5 }, { x: -13, z: -10 }],
+        def: [{ x: 12, z: 12 }, { x: 9, z: 12.5 }, { x: 13, z: 9 }]
+      }
     },
     docks: {
       name: 'НОЧНЫЕ ДОКИ',
@@ -663,7 +786,15 @@ window.World = (function () {
         { x: -16, y: 0, z: 16 }, { x: -13, y: 0, z: 17 }, { x: -17, y: 0, z: 13 },
         { x: 16, y: 0, z: -16 }, { x: 13, y: 0, z: -17 }, { x: 17, y: 0, z: -13 },
         { x: -16, y: 0, z: -4 }, { x: 8, y: 0, z: 16 }, { x: 0, y: 0, z: 3 }, { x: -2, y: 0, z: -10 }
-      ]
+      ],
+      sites: [
+        { id: 'A', x: -6, z: -12.5, r: 2.7 },
+        { id: 'B', x: 11, z: 9, r: 2.7 }
+      ],
+      teams: {
+        atk: [{ x: -16, z: 16 }, { x: -13, z: 17 }, { x: -17, z: 13 }],
+        def: [{ x: 16, z: -16 }, { x: 13, z: -17 }, { x: 17, z: -13 }]
+      }
     }
   };
 
@@ -676,6 +807,8 @@ window.World = (function () {
     currentMap = MAPS[id] ? id : 'yard';
     currentTheme = THEMES[currentMap];
     spawnsList = MAPS[currentMap].spawns;
+    sitesList = MAPS[currentMap].sites || [];
+    teamSpawns = MAPS[currentMap].teams || null;
     buckets.clear();
     buildMaterialsOnce();
 
@@ -872,6 +1005,8 @@ window.World = (function () {
     colliders: colliders,
     list: MAP_ORDER,
     get spawns() { return spawnsList; },
+    get sites() { return sitesList; },
+    get teams() { return teamSpawns; },
     get mapId() { return currentMap; },
     get mapName() { return (MAPS[currentMap] && MAPS[currentMap].name) || ''; },
     get theme() { return currentTheme; },

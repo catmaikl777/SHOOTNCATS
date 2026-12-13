@@ -177,6 +177,8 @@ window.Snd = (function () {
     else if (kind === 'smg') cfg = { crack: 3000, body: 1050, boom: 120, punch: 0.7, len: 0.19 };
     else if (kind === 'shotgun') cfg = { crack: 1700, body: 470, boom: 58, punch: 1.75, len: 0.36 };
     else if (kind === 'sniper') cfg = { crack: 2200, body: 620, boom: 70, punch: 1.35, len: 0.42 };
+    else if (kind === 'revolver') cfg = { crack: 2000, body: 640, boom: 78, punch: 1.85, len: 0.3 };
+    else if (kind === 'lmg') cfg = { crack: 2300, body: 780, boom: 84, punch: 1.4, len: 0.3 };
 
     const v = 0.92 + Math.random() * 0.16;
     const rate = 0.92 + Math.random() * 0.16;
@@ -561,6 +563,114 @@ window.Snd = (function () {
     click(now(), 1400, 0.12, 0.02, 0);
   }
 
+  // тик удержания: закладка — глухой стук, разминирование — металлический щелчок
+  function bombTick(kind, k) {
+    if (!S.ready) return;
+    const ctx = S.ctx, t = now();
+    const p = Math.max(0, Math.min(1, k || 0));
+    if (kind === 'defuse') {
+      click(t, 1500 + p * 1100, 0.2, 0.022, 0.05);
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'square';
+      o.frequency.setValueAtTime(340 + p * 260, t);
+      env(g, t, 0.002, 0.05, 0.05);
+      o.connect(g); g.connect(S.master);
+      o.start(t); o.stop(t + 0.06);
+    } else {
+      click(t, 760 + p * 620, 0.26, 0.03, 0.02);
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(150 + p * 120, t);
+      o.frequency.exponentialRampToValueAtTime(90, t + 0.06);
+      env(g, t, 0.003, 0.07, 0.12);
+      o.connect(g); g.connect(S.master);
+      o.start(t); o.stop(t + 0.09);
+    }
+  }
+
+  // писк рыбы-бомбы: чем ближе взрыв, тем чаще (частоту задаёт игра)
+  function bombBeep(vol) {
+    if (!S.ready) return;
+    const ctx = S.ctx, t = now();
+    const g = ctx.createGain();
+    g.gain.value = Math.max(0.05, Math.min(0.5, vol === undefined ? 0.4 : vol));
+    g.connect(S.master);
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.setValueAtTime(1900, t);
+    const og = ctx.createGain();
+    env(og, t, 0.004, 0.07, 0.16);
+    o.connect(og); og.connect(g);
+    o.start(t); o.stop(t + 0.1);
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.setValueAtTime(760, t);
+    const og2 = ctx.createGain();
+    env(og2, t, 0.003, 0.09, 0.12);
+    o2.connect(og2); og2.connect(g);
+    o2.start(t); o2.stop(t + 0.12);
+  }
+
+  // взрыв рыбы: низкий гул, шум и хвост
+  function bombExplode() {
+    if (!S.ready) return;
+    const ctx = S.ctx, t = now();
+    const out = ctx.createGain();
+    out.gain.value = 1.0;
+    out.connect(S.master);
+    const rev = ctx.createGain(); rev.gain.value = 0.6; out.connect(rev); rev.connect(S.revIn);
+    const n = noiseBurst(t, 0.9, 0.7);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2600, t);
+    lp.frequency.exponentialRampToValueAtTime(180, t + 0.8);
+    const ng = ctx.createGain();
+    env(ng, t, 0.004, 0.85, 0.9);
+    n.connect(lp); lp.connect(ng); ng.connect(out);
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(120, t);
+    o.frequency.exponentialRampToValueAtTime(28, t + 1.1);
+    const og = ctx.createGain();
+    env(og, t, 0.006, 1.1, 0.8);
+    o.connect(og); og.connect(out);
+    o.start(t); o.stop(t + 1.2);
+    const crack = ctx.createOscillator();
+    crack.type = 'triangle';
+    crack.frequency.setValueAtTime(420, t);
+    crack.frequency.exponentialRampToValueAtTime(70, t + 0.3);
+    const cg = ctx.createGain();
+    env(cg, t, 0.002, 0.3, 0.5);
+    crack.connect(cg); cg.connect(out);
+    crack.start(t); crack.stop(t + 0.35);
+  }
+
+  // покупка в магазине: двойной «кассовый» щелчок
+  function buy() {
+    if (!S.ready) return;
+    const t = now();
+    click(t, 2400, 0.2, 0.03);
+    click(t + 0.07, 1600, 0.18, 0.04);
+    click(t + 0.16, 3200, 0.14, 0.02);
+  }
+
+  // наведение оптики: короткий щелчок и низкий гул
+  function scopeIn() {
+    if (!S.ready) return;
+    const ctx = S.ctx, t = now();
+    click(t, 2800, 0.16, 0.02);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(120, t);
+    o.frequency.exponentialRampToValueAtTime(70, t + 0.12);
+    env(g, t, 0.004, 0.14, 0.05);
+    o.connect(g); g.connect(S.master);
+    o.start(t); o.stop(t + 0.18);
+  }
+
   // ============================================================
   //  ЭМБИЕНТ (ветер)
   // ============================================================
@@ -598,7 +708,7 @@ window.Snd = (function () {
 
   return {
     init, resume, shot, footstep, reload, empty, switchWeapon, hitmarker,
-    impact, whizz, hurt, death, killConfirmed, spawn, ui, ambient, setVolume, melee, meleeHit, knifeOut,
+    impact, whizz, hurt, death, killConfirmed, spawn, ui, buy, scopeIn, bombBeep, bombExplode, bombTick, ambient, setVolume, melee, meleeHit, knifeOut,
     get ctx() { return S.ctx; }
   };
 })();
