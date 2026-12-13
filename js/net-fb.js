@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    SHOOT'N'CATS — транспорт Firebase Realtime Database
    Тот же API, что у NetMQTT: connect / connectRooms / setRoom /
    send / peers / isHost. Своего сервера нет — используется
@@ -370,6 +370,67 @@ window.NetFB = (function () {
   }
 
   // ---------------- таймеры ----------------
+  // ============================================================
+  //  АВТОУДАЛЕНИЕ ЗАБРОШЕННЫХ КОМНАТ
+  //  Без серверных функций чистит любой подключённый клиент:
+  //  смотрит время последнего сообщения и убирает старое.
+  //  Свою комнату не трогает никогда.
+  // ============================================================
+  const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
+
+  function sweepRooms(ttlMs) {
+    if (!st.db) return Promise.resolve(0);
+    const ttl = ttlMs || ROOM_TTL_MS;
+    const now = Date.now();
+    return st.db.ref('rooms').once('value').then(function (snap) {
+      const rooms = snap.val() || {};
+      const del = {};
+      let count = 0;
+      Object.keys(rooms).forEach(function (rid) {
+        if (rid === st.room || rid === '__selftest__') return;
+        const msg = (rooms[rid] && rooms[rid].msg) || {};
+        let newest = 0, any = false;
+        Object.keys(msg).forEach(function (sid) {
+          const bag = msg[sid] || {};
+          Object.keys(bag).forEach(function (mid) {
+            any = true;
+            const ts = Number(bag[mid] && bag[mid].ts) || 0;
+            if (ts > newest) newest = ts;
+          });
+        });
+        const stale = !any || (now - newest > ttl);
+        if (!stale) return;
+        count++;
+        Object.keys(msg).forEach(function (sid) {
+          Object.keys(msg[sid] || {}).forEach(function (mid) {
+            del['rooms/' + rid + '/msg/' + sid + '/' + mid] = null;
+          });
+        });
+      });
+      if (!count) return 0;
+      const keys = Object.keys(del);
+      if (!keys.length) {
+        // пустые комнаты: убираем сами узлы
+        const empty = {};
+        Object.keys(rooms).forEach(function (rid) {
+          if (rid === st.room || rid === '__selftest__') return;
+          const msg = (rooms[rid] && rooms[rid].msg) || {};
+          if (!Object.keys(msg).length) empty['rooms/' + rid] = null;
+        });
+        if (!Object.keys(empty).length) return 0;
+        return st.db.ref().update(empty).then(function () { return count; });
+      }
+      return st.db.ref().update(del).then(function () { return count; });
+    }).catch(function () { return 0; });
+  }
+
+  // ручная зачистка всей базы комнат (только для отладки)
+  function wipeRooms() {
+    if (!st.db) return Promise.resolve(false);
+    return st.db.ref('rooms').remove().then(function () { return true; })
+      .catch(function () { return false; });
+  }
+
   function startTimers() {
     if (st._t1) return;
     st._t1 = setInterval(function () {
@@ -406,12 +467,20 @@ window.NetFB = (function () {
         ref.update(del);
       }).catch(function () { });
     }, 15000);
+
+    // заброшенные комнаты: раз в 10 минут, первый проход через полминуты
+    st._t5 = setTimeout(function () { sweepRooms(); }, 30000);
+    st._t4 = setInterval(function () {
+      if (st.connected) sweepRooms();
+    }, 10 * 60 * 1000);
   }
 
   function stopTimers() {
     clearInterval(st._t1); st._t1 = null;
     clearInterval(st._t2); st._t2 = null;
     clearInterval(st._t3); st._t3 = null;
+    clearInterval(st._t4); st._t4 = null;
+    clearTimeout(st._t5); st._t5 = null;
   }
 
   // ---------------- API ----------------
@@ -421,6 +490,8 @@ window.NetFB = (function () {
     setRoom: setRoom,
     activityFor: function (room) { return st.activity[String(room).toUpperCase()] || 0; },
     publish: publish,
+    sweepRooms: sweepRooms,
+    wipeRooms: wipeRooms,
     send: function (obj) {
       obj.f = st.id;
       obj.n = st.name;
