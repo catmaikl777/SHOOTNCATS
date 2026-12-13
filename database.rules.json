@@ -1,0 +1,107 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "rooms": {
+      "$room": {
+        ".validate": "$room.matches(/^[A-Za-z0-9_-]{1,24}$/)",
+
+        "msg": {
+          "$sender": {
+            ".validate": "$sender.matches(/^[A-Za-z0-9_-]{1,40}$/)",
+
+            "$mid": {
+              ".write": "!data.exists() || !newData.exists()",
+              ".validate": "newData.hasChildren(['t', 'f', 'ts'])",
+
+              "t": {
+                ".validate": "newData.isString() && newData.val().length <= 16"
+              },
+              "f": {
+                ".validate": "newData.isString() && newData.val().length <= 40"
+              },
+              "n": {
+                ".validate": "newData.isString() && newData.val().length <= 24"
+              },
+              "ts": {
+                ".validate": "newData.isNumber() && newData.val() >= 0"
+              },
+              "to": {
+                ".validate": "newData.isString() && newData.val().length <= 40"
+              },
+              "m": {
+                ".validate": "newData.isString() && newData.val().length <= 64"
+              },
+              "g": {
+                ".validate": "newData.isString() && newData.val().length <= 16"
+              },
+              "h": {
+                ".validate": "newData.isNumber() || newData.isBoolean()"
+              },
+              "on": {
+                ".validate": "newData.isNumber() || newData.isBoolean()"
+              },
+              "sc": {
+                ".validate": "newData.isString() && newData.val().length <= 16"
+              },
+              "head": {
+                ".validate": "newData.isNumber() || newData.isBoolean()"
+              },
+              "w": {
+                ".validate": "newData.isString() && newData.val().length <= 16"
+              },
+              "amount": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 400"
+              },
+              "x": {
+                ".validate": "newData.isNumber() && newData.val() >= -600 && newData.val() <= 600"
+              },
+              "y": {
+                ".validate": "newData.isNumber() && newData.val() >= -50 && newData.val() <= 400"
+              },
+              "z": {
+                ".validate": "newData.isNumber() && newData.val() >= -600 && newData.val() <= 600"
+              },
+              "yaw": {
+                ".validate": "newData.isNumber() && newData.val() >= -7 && newData.val() <= 7"
+              },
+              "pitch": {
+                ".validate": "newData.isNumber() && newData.val() >= -2 && newData.val() <= 2"
+              },
+              "c": {
+                ".validate": "newData.isNumber() || newData.isBoolean()"
+              },
+              "d": {
+                ".validate": "newData.isNumber() || newData.isBoolean()"
+              },
+              "k": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 32"
+              },
+              "rtt": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5000"
+              },
+              "drop": {
+                ".validate": "newData.isArray() && newData.val().length <= 4"
+              },
+
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "__selftest__": {
+      "probe": {
+        ".write": "!data.exists()",
+        ".validate": "newData.hasChildren(['at', 'by'])",
+        "at": { ".validate": "newData.isNumber()" },
+        "by": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

@@ -379,6 +379,8 @@
     G.viewScene = vs;
     G.viewCamera = vc;
 
+    if (window.PostFX) PostFX.init(renderer, scene, camera);
+
     window.addEventListener('resize', onResize);
   }
 
@@ -439,6 +441,7 @@
     G.viewCamera.aspect = w / h;
     G.viewCamera.updateProjectionMatrix();
     G.renderer.setSize(w, h);
+    if (window.PostFX) PostFX.setSize(w, h, G.renderer.getPixelRatio());
   }
 
   // ============================================================
@@ -2780,7 +2783,23 @@
     if (msg.t === 'hit') {
       if (msg.to !== Net.id) return;
       const shooter = G.players.get(msg.f);
-      damageLocal(msg.amount || 10, !!msg.head, msg.n || '?', msg.f, shooter ? shooter.pos : null);
+      if (!shooter || shooter.dead) return;
+      let amount = Number(msg.amount);
+      if (!isFinite(amount) || amount <= 0) return;
+      // античит: урон и темп стрельбы проверяем по оружию, из которого стреляли
+      const w = WEAPONS[msg.w];
+      if (w) {
+        const cap = w.dmg * (msg.head ? Math.max(1, w.headMul) : 1) * 1.4 + 2;
+        if (amount > cap) amount = cap;
+        const perShot = Math.max(1, w.pellets || 1);
+        const maxPerSec = Math.max(6, (w.rpm / 60) * perShot * 1.8);
+        G._hitRate = G._hitRate || {};
+        const st = G._hitRate[msg.f] || (G._hitRate[msg.f] = { t: G.time, n: 0 });
+        if (G.time - st.t > 1) { st.t = G.time; st.n = 0; }
+        st.n++;
+        if (st.n > maxPerSec) return;
+      }
+      damageLocal(amount, !!msg.head, msg.n || '?', msg.f, shooter.pos);
       return;
     }
     if (msg.t === 'died') {
@@ -4610,8 +4629,13 @@
 
   function render() {
     const r = G.renderer;
-    r.clear();
-    r.render(G.scene, G.camera);
+    // сцена идёт в буфер, затем полноэкранный проход добавляет bloom и грейд
+    if (window.PostFX && PostFX.enabled && PostFX.render(G.time)) {
+      r.setRenderTarget(null);
+    } else {
+      r.clear();
+      r.render(G.scene, G.camera);
+    }
     r.clearDepth();
     if (G.weaponMesh && G.state === 'play' && !G.me.dead && !G.scoped) {
       r.render(G.viewScene, G.viewCamera);
@@ -5084,6 +5108,12 @@
     }
     G.fogMul = cfg.fogMul;
     if (G.dust) G.dust.visible = cfg.dust;
+
+    // постобработка: низкая — без неё, средняя — только грейд, высокая — bloom
+    if (window.PostFX) {
+      PostFX.setEnabled(q >= 1, q >= 2 ? 'bloom' : 'grade');
+      PostFX.setSize(window.innerWidth, window.innerHeight, G.renderer.getPixelRatio());
+    }
     if (World.theme) applyTheme();
 
     G.scene.traverse(function (o) {
