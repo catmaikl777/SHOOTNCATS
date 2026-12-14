@@ -3366,7 +3366,9 @@
     // сеть
     if (G.mode === 'online') {
       if (Net.connected) {
-        el.netVal.textContent = 'СЕТЬ ' + Math.round(Net.rtt) + ' мс';
+        el.netVal.textContent = (window.RTC && RTC.active)
+          ? ('P2P ' + Math.round(RTC.rtt) + ' мс')
+          : ('СЕТЬ ' + Math.round(Net.rtt) + ' мс');
         el.netVal.className = 'net-ok';
       } else {
         el.netVal.textContent = 'НЕТ СВЯЗИ';
@@ -5120,6 +5122,7 @@
 
   function selectTransport() {
     window.Net = window.NetFB || window.NetMQTT;
+    if (window.RTC) RTC.patch(window.Net);
   }
 
   function syncSettingsUi() {
@@ -5127,6 +5130,8 @@
     if ($('fovVal')) $('fovVal').textContent = (G.fov || 74) + '°';
     const inv = $('invertBtn');
     if (inv) inv.classList.toggle('on', !!G.invertY);
+    const rtc = $('rtcBtn');
+    if (rtc) rtc.classList.toggle('on', !!(window.RTC && RTC.enabled));
     const ch = G.chColor || '#eafff0';
     document.getElementById('crosshair').style.setProperty('--ch', ch);
     const chips = document.querySelectorAll('#chPick .chip');
@@ -5507,6 +5512,13 @@
       G.invertY = !G.invertY;
       syncSettingsUi();
       saveSettings();
+      Snd.ui();
+    });
+
+    if ($('rtcBtn')) $('rtcBtn').addEventListener('click', function () {
+      if (!window.RTC || !RTC.supported()) { Snd.ui(); return; }
+      RTC.setEnabled(!RTC.enabled);
+      syncSettingsUi();
       Snd.ui();
     });
 

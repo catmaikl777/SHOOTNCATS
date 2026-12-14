@@ -23,6 +23,10 @@
               "rn": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
               "amount": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 400" },
               "m": { ".validate": "newData.isString() && newData.val().length <= 120" },
+              "sdp": { ".validate": "newData.isString() && newData.val().length <= 8192" },
+              "cand": { ".validate": "newData.isString() && newData.val().length <= 512" },
+              "mid": { ".validate": "newData.isString() && newData.val().length <= 32" },
+              "idx": { ".validate": "newData.isNumber()" },
 
               "drop": {
                 "$i": {
