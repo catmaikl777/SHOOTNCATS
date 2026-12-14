@@ -693,6 +693,22 @@
     p.pos.y = sy;
   }
 
+  // Пол под ногами ищем не только в центре игрока, но и по краю его коллайдера:
+  // стоя на маленьком ящике у края, центр уже вне ящика, и раньше onGround
+  // пропадал — прыжок не срабатывал, хотя тело ещё стоит на крышке.
+  function groundNear(p, fromY, up, pad, down) {
+    let best = World.groundHeightAt(p.pos.x, p.pos.z, fromY, up, pad, down);
+    const r = PLAYER_R * 0.75;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const g = World.groundHeightAt(
+        p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r,
+        fromY, up, pad, down);
+      if (g > best) best = g;
+    }
+    return best;
+  }
+
   function physics(p, dt) {
     const h = p.crouch ? CROUCH_H : STAND_H;
     const r = PLAYER_R;
@@ -709,7 +725,7 @@
 
     if (p.vel.y <= 0.001) {
       const down = Math.max(0.7, -dy + 0.35);
-      const gy = World.groundHeightAt(p.pos.x, p.pos.z, fromY + 0.02, 0.3, 0.12, down);
+      const gy = groundNear(p, fromY + 0.02, 0.3, 0.12, down);
       const ground = gy > -Infinity ? gy : 0;
       const landed = ground <= fromY + 0.3 &&
         (p.pos.y <= ground + 0.001 || (p.pos.y - ground) < 0.14);
@@ -727,7 +743,7 @@
     // страховка для краёв: стоим на самом краю ящика/бочки — пол всё равно
     // считаем найденным, иначе прыжок уходил в буфер и срабатывал при падении
     if (!p.onGround && p.vel.y <= 0.001) {
-      const g2 = World.groundHeightAt(p.pos.x, p.pos.z, p.pos.y + 0.12, 0.02, 0.07, 0.35);
+      const g2 = groundNear(p, p.pos.y + 0.12, 0.02, 0.07, 0.35);
       if (g2 > -Infinity && p.pos.y - g2 < 0.1 && p.pos.y - g2 > -0.08) {
         p.pos.y = g2;
         p.vel.y = 0;
