@@ -1018,6 +1018,39 @@
     return best;
   }
 
+  // выбросить текущее оружие: освобождает слот, ствол падает под ноги
+  function dropCurrentWeapon() {
+    const p = G.me;
+    if (!p || p.dead || G.state !== 'play') return false;
+    const id = p.weapon;
+    const w = WEAPONS[id];
+    if (!w || w.slot === 'knife' || !p.owned || p.owned.indexOf(id) < 0) return false;
+    const st = p.weapons[id] || { ammo: 0, reserve: 0 };
+    // в онлайне дроп создаёт хост, иначе у клиентов разъедутся позиции
+    if (G.mode === 'online' && !isHost()) {
+      Net.send({
+        t: 'dropReq',
+        list: [{ w: id, a: st.ammo | 0, r: st.reserve | 0, x: +p.pos.x.toFixed(1), z: +p.pos.z.toFixed(1), s: w.slot }]
+      });
+    } else {
+      spawnDrop(id, st.ammo, st.reserve, p.pos.x, p.pos.z, w.slot);
+    }
+    p.owned = p.owned.filter(function (x) { return x !== id; });
+    delete p.weapons[id];
+    if (w.slot === 'primary' && p.primary === id) p.primary = null;
+    if (w.slot === 'secondary' && p.secondary === id) p.secondary = null;
+    p.weapon = p.primary || p.secondary || 'knife';
+    p.reloading = 0;
+    p.nextShot = 0;
+    // не подбираем брошенное тем же удержанием клавиши
+    p._noPickT = G.time + 0.7;
+    buildViewmodel();
+    updateAmmoHud();
+    updatePickupHud();
+    Snd.switchWeapon();
+    return true;
+  }
+
   function pickupDrop(d) {
     const p = G.me;
     if (!p || p.dead || !d) return false;
@@ -1066,7 +1099,7 @@
     const near = nearestDrop();
     G.nearDrop = (near && !bombBusy()) ? near.id : null;
     updatePickupHud();
-    if (G.nearDrop && input.use && !G.pickLatch) {
+    if (G.nearDrop && input.use && !G.pickLatch && !(G.me._noPickT > G.time)) {
       G.pickLatch = true;
       pickupDrop(near);
     }
@@ -3295,6 +3328,12 @@
     if (aimBtn) aimBtn.classList.toggle('on', !!input.aimToggle);
     const crouchBtn = $('btnCrouch');
     if (crouchBtn) crouchBtn.classList.toggle('on', !!(G.me && G.me.crouch));
+    // сброс оружия: показываем, только когда есть что выбросить
+    const dropBtn = $('btnDrop');
+    if (dropBtn) {
+      const cw = WEAPONS[p.weapon];
+      dropBtn.classList.toggle('hidden', !(cw && cw.slot !== 'knife'));
+    }
 
     // прицел
     const w = currentWeapon();
@@ -4693,14 +4732,15 @@
   //  РАСКЛАДКА И РЕДАКТОР СЕНСОРНЫХ КНОПОК
   // ============================================================
   const CTL_KEY = 'shootncats.controls.v1';
-  const CTL_IDS = ['fire', 'aim', 'reload', 'jump', 'crouch', 'switch'];
+  const CTL_IDS = ['fire', 'aim', 'reload', 'jump', 'crouch', 'switch', 'drop'];
   const CTL_DEFAULT = {
     fire:   { x: 86, y: 79, s: 96 },
     aim:    { x: 66, y: 71, s: 62 },
     reload: { x: 68, y: 84, s: 54 },
     jump:   { x: 87, y: 64, s: 52 },
     crouch: { x: 68, y: 55, s: 50 },
-    switch: { x: 46, y: 87, s: 64 }
+    switch: { x: 46, y: 87, s: 64 },
+    drop:   { x: 46, y: 74, s: 52 }
   };
   let ctlLayout = null;
   let ctlSaved = null;
@@ -4851,6 +4891,7 @@
       if (e.code === 'KeyE') input.use = true;
       if (e.code === 'KeyF') cycleSpectate(1);
       if (e.code === 'KeyG') cycleSpectate(-1);
+      if (e.code === 'KeyX' && !e.repeat) dropCurrentWeapon();
       if (e.code === 'Space') { input.jump = true; e.preventDefault(); }
       if (e.code === 'ControlLeft' || e.code === 'KeyC') input.crouch = true;
       if (e.code === 'Tab') e.preventDefault();
@@ -5005,6 +5046,7 @@
     if (specPrevBtn) specPrevBtn.addEventListener('click', function () { Snd.ui(); cycleSpectate(-1); });
     bindHold('btnCrouch', function () { input.crouch = !input.crouch; });
     bindHold('btnSwitch', function () { input.switchW = true; });
+    bindHold('btnDrop', function () { dropCurrentWeapon(); });
 
     // обновление клавиш в update
     G.keys = keys;
@@ -6025,6 +6067,7 @@
   G._pickupDrop = pickupDrop;
   G._updateDrops = updateDrops;
   G._refillLoadout = refillLoadout;
+  G._dropCurrentWeapon = dropCurrentWeapon;
   G._applySync = applySync;
   G._sendSync = sendSync;
   G._applyTeams = applyTeams;
