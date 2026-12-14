@@ -2674,6 +2674,12 @@
       return;
     }
     if (msg.t === 'teams') { applyTeams(msg.tm); return; }
+    if (msg.t === 'matchEnd') {
+      if (G.state === 'summary') return;
+      hideRoundEnd();
+      showSummary(G.roundWins > G.roundLoses);
+      return;
+    }
     if (msg.t === 'sync') { if (!isHost()) applySync(msg); return; }
     if (msg.t === 'buse') {
       const u = G.players.get(msg.f);
@@ -3831,6 +3837,8 @@
     if (over) {
       hideRoundEnd();
       showSummary(G.roundWins > G.roundLoses);
+      // клиенты не ведут раунды сами, поэтому конец матча им сообщаем отдельно
+      if (G.mode === 'online' && isHost()) Net.send({ t: 'matchEnd' });
       return;
     }
     hideRoundEnd();
