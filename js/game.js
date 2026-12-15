@@ -3932,12 +3932,13 @@
 
   function awardKillXp(head) {
     const base = 100 + (head ? 50 : 0);
-    const fishGain = Profile.addKill(head);
+    Profile.addKill(head);
+    const statItem = G.me ? Profile.addStatKill(G.me.weapon) : null;
     G.matchKills = (G.matchKills || 0) + 1;
     G.matchXp = (G.matchXp || 0) + base;
     if (head) G.matchHeadshots = (G.matchHeadshots || 0) + 1;
     const res = Profile.addXp(base);
-    showXpPop('+' + base + ' XP · +' + fishGain + ' рыб.');
+    showXpPop('+' + base + ' XP' + (statItem ? ' · ★ ' + statItem.kills : ''));
     if (res.leveled) {
       showKillBanner('УРОВЕНЬ ' + res.level);
       checkUnlocks(res.level);
@@ -6041,6 +6042,8 @@
     $('pbXp').textContent = li.inLevel + ' / ' + li.need;
     const pf = $('pbFish');
     if (pf) pf.textContent = Profile.fish();
+    const pc = $('pbCoins');
+    if (pc) pc.textContent = Profile.coins();
   }
 
   function renderCatPick() {
@@ -6076,7 +6079,8 @@
       '<div>ХЕДШОТЫ<b>' + (d.headshots || 0) + '</b></div>' +
       '<div>МАТЧИ<b>' + (d.matches || 0) + '</b></div>' +
       '<div>ПОБЕДЫ<b>' + (d.wins || 0) + '</b></div>' +
-      '<div>РЫБКИ<b>' + Profile.fish() + '</b></div>';
+      '<div>РЫБКИ<b>' + Profile.fish() + '</b></div>' +
+      '<div>МОНЕТКИ<b>' + Profile.coins() + '</b></div>';
     renderCatPick();
   }
 
@@ -6092,15 +6096,16 @@
     if (G.state === 'summary') return;
     const bonus = 200 + (won ? 150 : 0);
     const totalXp = (G.matchXp || 0) + bonus;
-    Profile.addXp(bonus);
-    const fishGain = Profile.addMatch(won, G.matchKills || 0);
+    const xpRes = Profile.addXp(bonus);
+    const matchGain = Profile.addMatch(won, G.matchKills || 0);
+    const coinsGain = (matchGain.coins || 0) + (xpRes.coins || 0);
     const li = Profile.levelInfo();
 
     $('sumTitle').textContent = won ? 'ПОБЕДА' : 'МАТЧ ЗАВЕРШЁН';
     $('sumStats').innerHTML =
       '<div>УБИЙСТВА<b>' + (G.matchKills || 0) + '</b></div>' +
       '<div>СМЕРТИ<b>' + (G.matchDeaths || 0) + '</b></div>' +
-      '<div>РЫБКИ<b>+' + fishGain + '</b></div>' +
+      '<div>МОНЕТКИ<b>+' + coinsGain + '</b></div>' +
       '<div>ХЕДШОТЫ<b>' + (G.matchHeadshots || 0) + '</b></div>' +
       '<div>РАУНДЫ<b>' + (G.roundWins || 0) + ' / ' + (G.roundLoses || 0) + '</b></div>' +
       '<div>K/D<b>' + ((G.matchDeaths || 0) ? ((G.matchKills || 0) / G.matchDeaths).toFixed(2) : (G.matchKills || 0)) + '</b></div>';

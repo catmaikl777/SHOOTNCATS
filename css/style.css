@@ -706,3 +706,24 @@ html.editing-controls .tbtn.sel{outline:2px solid var(--accent);box-shadow:0 0 0
 .mk-case-res b{font-size:13px;letter-spacing:.08em;color:#fff}
 .mk-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;background:rgba(10,14,18,.95);border:1px solid rgba(127,212,255,.45);color:#e9e4d8;font-size:10px;letter-spacing:.08em;padding:10px 16px;border-radius:6px;max-width:86vw;text-align:center;box-shadow:0 8px 26px rgba(0,0,0,.6)}
 .mk-toast.bad{border-color:rgba(255,75,62,.6);color:#ffb3ac}
+
+/* ================= РЫНОК STANDOFF-СТИЛЬ ================= */
+.pb-fish #pbCoins{color:#ffd166}
+.mk-top2{display:flex;justify-content:flex-end}
+.mk-top2 .btn{font-size:8.5px;letter-spacing:.08em;padding:9px 12px}
+#mkCoins{color:#ffd166}
+.mk-sec{font-size:9px;font-weight:800;letter-spacing:.2em;color:var(--muted);margin-top:6px;padding-left:2px}
+.mk-star{color:#ffd166;font-size:8px;letter-spacing:.06em;white-space:nowrap}
+.mk-tag{font-size:8px;letter-spacing:.1em;color:var(--muted);white-space:nowrap}
+.mk-locked{font-size:8.5px;letter-spacing:.08em;color:#ffb057;border:1px dashed rgba(255,157,46,.45);border-radius:4px;padding:6px 8px;text-align:center}
+.mk-order{background:rgba(16,20,24,.7)}
+.mk-order-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--panel);border:1px solid rgba(255,255,255,.08);border-radius:6px;padding:10px}
+.mk-input{background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14);color:var(--text);font:700 9.5px/1.3 inherit;letter-spacing:.04em;padding:9px 8px;border-radius:5px;outline:none;max-width:100%}
+.mk-input:focus{border-color:var(--line)}
+select.mk-input{flex:1 1 260px;min-width:180px}
+.mk-num{width:96px}
+.mk-check{display:flex;align-items:center;gap:5px;font-size:9px;letter-spacing:.08em;color:#ffd166;white-space:nowrap;cursor:pointer}
+.mk-case-price{font-size:13px;font-weight:800;color:#ffd166;letter-spacing:.06em}
+.mk-case.poor{opacity:.65}
+.mk-craft{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}

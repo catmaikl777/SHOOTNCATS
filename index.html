@@ -173,7 +173,7 @@
         <span class="pb-track"><i id="pbFill"></i></span>
         <span class="pb-num" id="pbXp">0 / 400</span>
       </button>
-      <div class="pb-fish">РЫБКИ: <b id="pbFish">300</b></div>
+      <div class="pb-fish">РЫБКИ: <b id="pbFish">500</b> · МОНЕТКИ: <b id="pbCoins">100</b></div>
 
       <label class="field">
         <span>КОТ (ПОЗЫВНОЙ)</span>
@@ -353,12 +353,16 @@
   <div class="menu-inner narrow">
     <h2 class="screen-title">РЫНОК</h2>
     <div class="mk-top">
-      <div class="mk-wallet">РЫБКИ: <b id="mkFish">0</b></div>
+      <div class="mk-wallet">РЫБКИ: <b id="mkFish">0</b> · МОНЕТКИ: <b id="mkCoins">0</b></div>
       <div id="mkTabs" class="chips">
         <button class="chip on" data-tab="market">РЫНОК</button>
         <button class="chip" data-tab="inv">ИНВЕНТАРЬ</button>
-        <button class="chip" data-tab="case">КЕЙС</button>
+        <button class="chip" data-tab="cont">КОНТЕЙНЕРЫ</button>
+        <button class="chip" data-tab="craft">КРАФТ</button>
       </div>
+    </div>
+    <div class="mk-top2">
+      <button id="btnExchange" class="btn small">ОБМЕН: 10 РЫБОК → 100 МОНЕТОК</button>
     </div>
     <div id="mkBody" class="mk-body"></div>
     <div id="mkToast" class="mk-toast hidden"></div>
