@@ -143,6 +143,7 @@ window.RTC = (function () {
     try { if (e.dcFast) e.dcFast.close(); } catch (x) { }
     try { if (e.pc) e.pc.close(); } catch (x) { }
     peers.delete(id);
+    if (window.Voice) Voice.onPeerGone(id);
     stats.ok = anyOpen();
   }
 
@@ -174,6 +175,16 @@ window.RTC = (function () {
       }
     };
 
+    // голос: аудиотрансивер создаётся всегда, — тогда микрофон можно
+    // включать и выключать в бою без пересогласования соединения
+    try {
+      e.audioTx = pc.addTransceiver('audio', { direction: 'sendrecv' });
+      if (window.Voice && Voice.stream) e.audioTx.sender.replaceTrack(Voice.stream.getAudioTracks()[0] || null);
+    } catch (x) { }
+    pc.ontrack = function (ev) {
+      if (window.Voice) Voice.onTrack(peerId, ev);
+    };
+
     if (initiator) {
       bindChannel(peerId, 'rel', pc.createDataChannel('rel', { ordered: true }));
       bindChannel(peerId, 'fast', pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 }));
@@ -199,6 +210,15 @@ window.RTC = (function () {
         .then(function () { if (pc.localDescription) signal(peerId, 'offer', { sdp: pc.localDescription.sdp }); })
         .catch(function () { });
     }
+  }
+
+  // включить/выключить микрофон на уже открытых соединениях:
+  // replaceTrack не требует нового согласования, бой не прерывается
+  function refresh() {
+    const track = (window.Voice && Voice.stream) ? (Voice.stream.getAudioTracks()[0] || null) : null;
+    peers.forEach(function (e) {
+      try { if (e.audioTx) e.audioTx.sender.replaceTrack(track); } catch (x) { }
+    });
   }
 
   function flushIce(e) {
@@ -363,6 +383,7 @@ window.RTC = (function () {
 
     N.stop = function () {
       closeAll();
+      if (window.Voice) Voice.stopAll();
       if (retryT) { clearTimeout(retryT); retryT = null; }
       return origStop.call(N);
     };
@@ -377,6 +398,7 @@ window.RTC = (function () {
   return {
     patch: patch,
     setEnabled: setEnabled,
+    refresh: refresh,
     get enabled() { return enabled; },
     get active() { return active(); },
     get rtt() { return stats.rtt; },

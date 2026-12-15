@@ -3378,6 +3378,14 @@
       el.netVal.textContent = 'ТРЕНИРОВКА';
       el.netVal.className = 'net-wait';
     }
+
+    // кнопка микрофона: только в онлайне и только если браузер умеет голос
+    const vb = $('btnVoice');
+    if (vb) {
+      const canVoice = G.mode === 'online' && window.Voice && Voice.supported() && G.state === 'play';
+      vb.classList.toggle('hidden', !canVoice);
+      vb.classList.toggle('on', !!(canVoice && Voice.enabled));
+    }
   }
 
   function drawHealthBar(hp) {
@@ -5604,6 +5612,16 @@
     $('btnPause').addEventListener('click', function () {
       Snd.ui();
       setPaused(true);
+    });
+
+    $('btnVoice').addEventListener('click', function () {
+      if (!window.Voice) return;
+      Snd.ui();
+      Voice.toggle().then(function (ok) {
+        const b = $('btnVoice');
+        b.classList.toggle('on', Voice.enabled);
+        b.textContent = Voice.enabled ? 'МИК' : (ok === false ? 'НЕТ' : 'МИК');
+      });
     });
 
     $('radar').addEventListener('pointerdown', function () {
