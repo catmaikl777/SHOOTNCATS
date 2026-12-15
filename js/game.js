@@ -3367,7 +3367,7 @@
     if (G.mode === 'online') {
       if (Net.connected) {
         el.netVal.textContent = (window.RTC && RTC.active)
-          ? ('P2P ' + Math.round(RTC.rtt) + ' мс')
+          ? ('P2P ' + Math.round(RTC.rtt) + ' мс' + (RTC.jitter > 12 ? ' ±' + Math.round(RTC.jitter) : ''))
           : ('СЕТЬ ' + Math.round(Net.rtt) + ' мс');
         el.netVal.className = 'net-ok';
       } else {

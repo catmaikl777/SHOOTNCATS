@@ -1,11 +1,18 @@
 // ============================================================
 //  ПРЯМОЙ КАНАЛ МЕЖДУ ИГРОКАМИ (WebRTC)
 //  Firebase остаётся для лобби и рукопожатия, игровой трафик
-//  идёт напрямую между компьютерами: без сервера в Европе.
-//  Если канал не поднялся — сообщения молча уходят через Firebase.
+//  идёт напрямую между компьютерами.
+//
+//  Два канала на каждого игрока:
+//   - rel  : надёжный упорядоченный — события (hit, died, round, sync...)
+//   - fast : ненадёжный неупорядоченный — частые state/shot и пинг,
+//            чтобы потеря пакета не стопорила очередь.
+//  Отправка по-пирово: у кого канал открыт — P2P, кому нет — через Firebase
+//  с тем же id сообщения (_m), на приёме дубли отбрасываются.
 // ============================================================
 window.RTC = (function () {
   const STORE_KEY = 'dustyard.net.v1';
+  const FAST_TYPES = { state: 1, shot: 1 };
 
   const ICE = {
     iceServers: [
@@ -16,7 +23,6 @@ window.RTC = (function () {
   };
 
   let enabled = true;
-  let patched = false;
   let gameOnMessage = null;
   let gameOnPeers = null;
   let peers = new Map();
@@ -24,8 +30,11 @@ window.RTC = (function () {
   let origStop = null;
   let pingT = 0;
   let retryT = null;
+  let seq = 0;
 
-  const stats = { sent: 0, recv: 0, fallback: 0, rtt: 0, ok: false };
+  const seen = new Map();      // peerId -> Set(id сообщений)
+  const rttList = [];
+  const stats = { sent: 0, recv: 0, fallback: 0, rtt: 0, raw: 0, jitter: 0, ok: false };
 
   function loadPref() {
     try {
@@ -55,31 +64,49 @@ window.RTC = (function () {
     return out;
   }
 
-  function hasOpenChannel() {
-    let n = 0, open = 0;
+  function anyOpen() {
+    let n = 0;
     peers.forEach(function (e) {
-      n++;
-      if (e.dc && e.dc.readyState === 'open') open++;
+      if (e.dcRel && e.dcRel.readyState === 'open') n++;
     });
-    return n > 0 && open === n;
+    return n > 0;
   }
 
   function active() {
-    return !!(enabled && hasOpenChannel());
+    return !!(enabled && anyOpen());
+  }
+
+  // ---------- дедупликация ----------
+  function isDup(from, id) {
+    if (id === undefined || id === null) return false;
+    let s = seen.get(from);
+    if (!s) { s = new Set(); seen.set(from, s); }
+    if (s.has(id)) return true;
+    s.add(id);
+    if (s.size > 256) {
+      const first = s.values().next().value;
+      s.delete(first);
+    }
+    return false;
   }
 
   // ---------- отправка ----------
+  // возвращает { sent, failed }: сколько пиров получили по каналу и сколько нет
   function channelSend(obj) {
-    if (!active()) return false;
+    const kind = FAST_TYPES[obj.t] ? 'fast' : 'rel';
     const text = JSON.stringify(obj);
-    let ok = true;
+    let sent = 0, failed = 0;
     peers.forEach(function (e) {
-      const dc = e.dc;
-      if (!dc || dc.readyState !== 'open') { ok = false; return; }
-      try { dc.send(text); } catch (err) { ok = false; }
+      const dc = kind === 'fast' ? e.dcFast : e.dcRel;
+      if (dc && dc.readyState === 'open') {
+        try { dc.send(text); sent++; }
+        catch (err) { failed++; }
+      } else {
+        failed++;
+      }
     });
-    if (ok) stats.sent++;
-    return ok;
+    if (sent) stats.sent++;
+    return { sent: sent, failed: failed };
   }
 
   function signal(to, k, data) {
@@ -95,27 +122,28 @@ window.RTC = (function () {
   }
 
   // ---------- соединения ----------
-  function bindChannel(peerId, dc) {
+  function bindChannel(peerId, kind, dc) {
     const e = peers.get(peerId);
     if (!e) return;
-    e.dc = dc;
-    dc.onopen = function () {
-      e.state = 'open';
-      stats.ok = true;
-    };
+    if (kind === 'fast') e.dcFast = dc; else e.dcRel = dc;
+    dc.onopen = function () { stats.ok = true; };
     dc.onclose = function () {
-      if (e.dc === dc) e.dc = null;
-      stats.ok = false;
+      if (kind === 'fast' && e.dcFast === dc) e.dcFast = null;
+      if (kind === 'rel' && e.dcRel === dc) e.dcRel = null;
+      stats.ok = !!(e.dcRel && e.dcRel.readyState === 'open');
+      if (enabled && !e.dcRel && !e.dcFast) scheduleRetry();
     };
-    dc.onmessage = function (ev) { onChannel(peerId, ev); };
+    dc.onmessage = function (ev) { onChannel(peerId, dc, ev); };
   }
 
   function closePeer(id) {
     const e = peers.get(id);
     if (!e) return;
-    try { if (e.dc) e.dc.close(); } catch (x) { }
+    try { if (e.dcRel) e.dcRel.close(); } catch (x) { }
+    try { if (e.dcFast) e.dcFast.close(); } catch (x) { }
     try { if (e.pc) e.pc.close(); } catch (x) { }
     peers.delete(id);
+    stats.ok = anyOpen();
   }
 
   function closeAll() {
@@ -123,13 +151,8 @@ window.RTC = (function () {
     stats.ok = false;
   }
 
-  function connectTo(peerId) {
-    if (!enabled || !supported()) return;
-    if (peers.has(peerId)) return;
-    const me = myId();
-    if (!me) return;
-    const initiator = String(me) < String(peerId);
-    const e = { pc: null, dc: null, state: 'new', ice: [] };
+  function createPeer(peerId, initiator) {
+    const e = { pc: null, dcRel: null, dcFast: null, state: 'new', ice: [] };
     const pc = new RTCPeerConnection(ICE);
     e.pc = pc;
     peers.set(peerId, e);
@@ -146,21 +169,35 @@ window.RTC = (function () {
     pc.onconnectionstatechange = function () {
       const s = pc.connectionState;
       if (s === 'failed' || s === 'closed') {
-        const wasOpen = !!(e.dc && e.dc.readyState === 'open');
         closePeer(peerId);
-        if (!wasOpen) scheduleRetry();
+        if (enabled) scheduleRetry();
       }
     };
 
     if (initiator) {
-      const dc = pc.createDataChannel('game', { ordered: true });
-      bindChannel(peerId, dc);
+      bindChannel(peerId, 'rel', pc.createDataChannel('rel', { ordered: true }));
+      bindChannel(peerId, 'fast', pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 }));
+    } else {
+      pc.ondatachannel = function (ev) {
+        bindChannel(peerId, ev.channel.label === 'fast' ? 'fast' : 'rel', ev.channel);
+      };
+    }
+    return e;
+  }
+
+  function connectTo(peerId) {
+    if (!enabled || !supported()) return;
+    if (peers.has(peerId)) return;
+    const me = myId();
+    if (!me) return;
+    const initiator = String(me) < String(peerId);
+    const e = createPeer(peerId, initiator);
+    const pc = e.pc;
+    if (initiator) {
       pc.createOffer()
         .then(function (o) { return pc.setLocalDescription(o); })
         .then(function () { if (pc.localDescription) signal(peerId, 'offer', { sdp: pc.localDescription.sdp }); })
         .catch(function () { });
-    } else {
-      pc.ondatachannel = function (ev) { bindChannel(peerId, ev.channel); };
     }
   }
 
@@ -176,26 +213,9 @@ window.RTC = (function () {
   function onOffer(msg) {
     const from = msg.f;
     if (!from) return;
-    if (String(myId()) < String(from)) return; // оффер даёт только меньший id
+    if (String(myId()) < String(from)) return;
     let e = peers.get(from);
-    if (!e) {
-      e = { pc: null, dc: null, state: 'new', ice: [] };
-      e.pc = new RTCPeerConnection(ICE);
-      peers.set(from, e);
-      const pc = e.pc;
-      pc.onicecandidate = function (ev) {
-        if (!ev.candidate) return;
-        signal(from, 'ice', {
-          cand: ev.candidate.candidate,
-          mid: ev.candidate.sdpMid,
-          idx: ev.candidate.sdpMLineIndex
-        });
-      };
-      pc.ondatachannel = function (ev) { bindChannel(from, ev.channel); };
-      pc.onconnectionstatechange = function () {
-        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') closePeer(from);
-      };
-    }
+    if (!e) e = createPeer(from, false);
     const pc = e.pc;
     pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp })
       .then(function () { flushIce(e); return pc.createAnswer(); })
@@ -224,21 +244,32 @@ window.RTC = (function () {
   }
 
   // ---------- приём ----------
-  function onChannel(peerId, ev) {
+  function pushRtt(ms) {
+    if (!isFinite(ms) || ms < 0) return;
+    rttList.push(ms);
+    if (rttList.length > 7) rttList.shift();
+    const sorted = rttList.slice().sort(function (a, b) { return a - b; });
+    stats.raw = Math.round(ms);
+    stats.rtt = Math.round(sorted[Math.floor(sorted.length / 2)]);
+    stats.jitter = Math.round(sorted[sorted.length - 1] - sorted[0]);
+  }
+
+  function onChannel(peerId, dc, ev) {
     let msg = null;
     try { msg = JSON.parse(ev.data); } catch (e) { return; }
     if (!msg || typeof msg.t !== 'string') return;
+
     if (msg.t === 'rtc-ping') {
-      const e = peers.get(peerId);
-      if (e && e.dc && e.dc.readyState === 'open') {
-        try { e.dc.send(JSON.stringify({ t: 'rtc-pong', ts: msg.ts })); } catch (x) { }
-      }
+      try {
+        if (dc.readyState === 'open') dc.send(JSON.stringify({ t: 'rtc-pong', ts: msg.ts }));
+      } catch (x) { }
       return;
     }
     if (msg.t === 'rtc-pong') {
-      stats.rtt = Math.max(0, Date.now() - (msg.ts || 0));
+      pushRtt(Date.now() - (msg.ts || 0));
       return;
     }
+    if (isDup(peerId, msg._m)) return;
     msg.f = peerId;
     if (!msg.ts) msg.ts = Date.now();
     stats.recv++;
@@ -253,6 +284,7 @@ window.RTC = (function () {
       else if (msg.k === 'ice') onIceMsg(msg);
       return;
     }
+    if (msg && isDup(msg.f, msg._m)) return;
     if (gameOnMessage) gameOnMessage(msg);
   }
 
@@ -275,18 +307,20 @@ window.RTC = (function () {
     retryT = setTimeout(function () {
       retryT = null;
       if (enabled) syncAll();
-    }, 6000);
+    }, 2000);
   }
 
+  // пинг раз в секунду по быстрому каналу; на приёме копится медиана
   function tick() {
-    if (!enabled || !active()) return;
+    if (!enabled) return;
     const now = Date.now();
-    if (now - pingT < 2000) return;
+    if (now - pingT < 1000) return;
     pingT = now;
     const text = JSON.stringify({ t: 'rtc-ping', ts: now });
     peers.forEach(function (e) {
-      if (e.dc && e.dc.readyState === 'open') {
-        try { e.dc.send(text); } catch (x) { }
+      const dc = e.dcFast || e.dcRel;
+      if (dc && dc.readyState === 'open') {
+        try { dc.send(text); } catch (x) { }
       }
     });
   }
@@ -298,7 +332,6 @@ window.RTC = (function () {
     const N = target || window.Net;
     if (!N || N.__rtcPatched) return;
     N.__rtcPatched = true;
-    patched = true;
     closeAll();
     const origSetHandlers = N.setHandlers;
     origSend = N.send;
@@ -318,8 +351,13 @@ window.RTC = (function () {
       obj.f = N.id;
       obj.n = N.name;
       obj.ts = Date.now();
-      if (enabled && channelSend(obj)) return true;
-      if (enabled && others().length) stats.fallback++;
+      if (!enabled) return origSend(obj);
+      const list = others();
+      if (!list.length) return origSend(obj);
+      obj._m = ++seq;
+      const r = channelSend(obj);
+      if (r.sent > 0 && r.failed === 0) return true;
+      stats.fallback++;
       return origSend(obj);
     };
 
@@ -342,8 +380,21 @@ window.RTC = (function () {
     get enabled() { return enabled; },
     get active() { return active(); },
     get rtt() { return stats.rtt; },
+    get jitter() { return stats.jitter; },
     get stats() { return stats; },
     peers: function () { return Array.from(peers.keys()); },
+    info: function () {
+      const out = [];
+      peers.forEach(function (e, id) {
+        out.push({
+          id: id,
+          rel: e.dcRel ? e.dcRel.readyState : 'none',
+          fast: e.dcFast ? e.dcFast.readyState : 'none',
+          pc: e.pc ? e.pc.connectionState : 'none'
+        });
+      });
+      return out;
+    },
     supported: supported
   };
 })();
