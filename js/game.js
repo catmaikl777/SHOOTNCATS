@@ -1905,7 +1905,7 @@
       G.viewCamera.remove(G.weaponMesh);
       G.weaponMesh.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
     }
-    const skin = Profile.skinById(Profile.data.skin);
+    const skin = Profile.paletteFor(G.me.weapon);
     const w = Models.buildWeapon(G.me.weapon, skin, Profile.data.cat);
     const vmt = WEAPONS[G.me.weapon] && WEAPONS[G.me.weapon].vm;
     G.vmScale = vmt ? vmt.s : 1;
@@ -3780,12 +3780,12 @@
 
   function awardKillXp(head) {
     const base = 100 + (head ? 50 : 0);
-    Profile.addKill(head);
+    const fishGain = Profile.addKill(head);
     G.matchKills = (G.matchKills || 0) + 1;
     G.matchXp = (G.matchXp || 0) + base;
     if (head) G.matchHeadshots = (G.matchHeadshots || 0) + 1;
     const res = Profile.addXp(base);
-    showXpPop('+' + base + ' XP');
+    showXpPop('+' + base + ' XP · +' + fishGain + ' рыб.');
     if (res.leveled) {
       showKillBanner('УРОВЕНЬ ' + res.level);
       checkUnlocks(res.level);
@@ -3794,12 +3794,8 @@
   }
 
   function checkUnlocks(level) {
-    // оружие больше не открывается за уровень — только скины
-    Profile.SKINS.forEach(function (s) {
-      if (s.level === level && s.id > 0) {
-        setTimeout(function () { showKillBanner('СКИН: ' + s.name); }, 2400);
-      }
-    });
+    // оружие не открывается за уровень; скины покупаются и продаются на рынке
+    return level;
   }
 
   function showKillBanner(text) {
@@ -5891,28 +5887,8 @@
     $('pbLevel').textContent = li.level;
     $('pbFill').style.width = Math.round(li.pct * 100) + '%';
     $('pbXp').textContent = li.inLevel + ' / ' + li.need;
-  }
-  function renderSkinPick() {
-    const box = $('skinPick');
-    if (!box) return;
-    box.innerHTML = '';
-    Profile.SKINS.forEach(function (s) {
-      const unlocked = Profile.isSkinUnlocked(s.id);
-      const b = document.createElement('button');
-      b.className = 'chip' + (Profile.data.skin === s.id ? ' on' : '') + (unlocked ? '' : ' locked');
-      b.innerHTML = s.name + '<small>' + (unlocked ? 'открыт' : 'уровень ' + s.level) + '</small>';
-      b.addEventListener('click', function () {
-        Snd.resume(); Snd.ui();
-        if (!Profile.isSkinUnlocked(s.id)) {
-          b.classList.remove('denied'); void b.offsetWidth; b.classList.add('denied');
-          return;
-        }
-        Profile.setSkin(s.id);
-        renderSkinPick();
-        if (G.me && G.state === 'play') buildViewmodel();
-      });
-      box.appendChild(b);
-    });
+    const pf = $('pbFish');
+    if (pf) pf.textContent = Profile.fish();
   }
 
   function renderCatPick() {
@@ -5947,8 +5923,8 @@
       '<div>K/D<b>' + Profile.kd().toFixed(2) + '</b></div>' +
       '<div>ХЕДШОТЫ<b>' + (d.headshots || 0) + '</b></div>' +
       '<div>МАТЧИ<b>' + (d.matches || 0) + '</b></div>' +
-      '<div>ПОБЕДЫ<b>' + (d.wins || 0) + '</b></div>';
-    renderSkinPick();
+      '<div>ПОБЕДЫ<b>' + (d.wins || 0) + '</b></div>' +
+      '<div>РЫБКИ<b>' + Profile.fish() + '</b></div>';
     renderCatPick();
   }
 
@@ -5965,13 +5941,14 @@
     const bonus = 200 + (won ? 150 : 0);
     const totalXp = (G.matchXp || 0) + bonus;
     Profile.addXp(bonus);
-    Profile.addMatch(won, G.matchKills || 0);
+    const fishGain = Profile.addMatch(won, G.matchKills || 0);
     const li = Profile.levelInfo();
 
     $('sumTitle').textContent = won ? 'ПОБЕДА' : 'МАТЧ ЗАВЕРШЁН';
     $('sumStats').innerHTML =
       '<div>УБИЙСТВА<b>' + (G.matchKills || 0) + '</b></div>' +
       '<div>СМЕРТИ<b>' + (G.matchDeaths || 0) + '</b></div>' +
+      '<div>РЫБКИ<b>+' + fishGain + '</b></div>' +
       '<div>ХЕДШОТЫ<b>' + (G.matchHeadshots || 0) + '</b></div>' +
       '<div>РАУНДЫ<b>' + (G.roundWins || 0) + ' / ' + (G.roundLoses || 0) + '</b></div>' +
       '<div>K/D<b>' + ((G.matchDeaths || 0) ? ((G.matchKills || 0) / G.matchDeaths).toFixed(2) : (G.matchKills || 0)) + '</b></div>';
@@ -6327,6 +6304,8 @@
   G._fireOnce = tapFire;
   G._applyTouchUi = applyTouchUi;
   G._spawnPoint = spawnPoint;
+  G._renderProfileBar = renderProfileBar;
+  G._renderProfileScreen = renderProfileScreen;
   G._setRoomMap = setRoomMap;
   G._pickMap = pickMap;
   G._netMessage = handleNetMessage;

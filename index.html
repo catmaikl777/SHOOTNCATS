@@ -173,6 +173,7 @@
         <span class="pb-track"><i id="pbFill"></i></span>
         <span class="pb-num" id="pbXp">0 / 400</span>
       </button>
+      <div class="pb-fish">РЫБКИ: <b id="pbFish">300</b></div>
 
       <label class="field">
         <span>КОТ (ПОЗЫВНОЙ)</span>
@@ -200,6 +201,7 @@
         <button id="btnJoin" class="btn small">ВОЙТИ</button>
       </div>
 
+      <button id="btnMarket" class="btn small">РЫНОК И СКИНЫ</button>
       <button id="btnSettings" class="btn small">НАСТРОЙКИ</button>
 
       <p class="hint">Онлайн идёт через Firebase Realtime Database: своего сервера нет, отдельная настройка не нужна.</p>
@@ -339,13 +341,29 @@
       <div id="catPick" class="chips"></div>
     </div>
 
-    <div class="pick-row">
-      <span class="pick-label">СКИН ОРУЖИЯ</span>
-      <div id="skinPick" class="chips"></div>
-    </div>
-
     <div class="btn-row">
+      <button id="btnProfileMarket" class="btn">РЫНОК И СКИНЫ</button>
       <button id="btnProfileBack" class="btn primary">НАЗАД</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MARKET ============ -->
+<div id="market" class="screen hidden">
+  <div class="menu-inner narrow">
+    <h2 class="screen-title">РЫНОК</h2>
+    <div class="mk-top">
+      <div class="mk-wallet">РЫБКИ: <b id="mkFish">0</b></div>
+      <div id="mkTabs" class="chips">
+        <button class="chip on" data-tab="market">РЫНОК</button>
+        <button class="chip" data-tab="inv">ИНВЕНТАРЬ</button>
+        <button class="chip" data-tab="case">КЕЙС</button>
+      </div>
+    </div>
+    <div id="mkBody" class="mk-body"></div>
+    <div id="mkToast" class="mk-toast hidden"></div>
+    <div class="btn-row">
+      <button id="btnMarketBack" class="btn primary">НАЗАД</button>
     </div>
   </div>
 </div>
@@ -399,8 +417,10 @@
 <script src="js/net-fb.js"></script>
 <script src="js/net-rtc.js"></script>
 <script src="js/voice.js"></script>
+<script src="js/skins.js"></script>
 <script src="js/profile.js"></script>
 <script src="js/game.js"></script>
+<script src="js/market.js"></script>
 <script>
   if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
     window.addEventListener('load', function () {

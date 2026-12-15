@@ -300,8 +300,10 @@ window.Models = (function () {
   function buildWeaponRaw(kind, skin, cat) {
     const g = new THREE.Group();
     const sc = skin || { metal: 0x50555c, wood: 0x7d4a22, dark: 0x272a2e };
-    const metal = new THREE.MeshStandardMaterial({ color: sc.metal, roughness: 0.42, metalness: 0.65 });
-    const steel = new THREE.MeshStandardMaterial({ color: 0x777d85, roughness: 0.32, metalness: 0.8 });
+    const glowCol = sc.glow || 0x000000;
+    const glowI = sc.glowI || 0;
+    const metal = new THREE.MeshStandardMaterial({ color: sc.metal, roughness: 0.42, metalness: 0.65, emissive: glowCol, emissiveIntensity: glowI });
+    const steel = new THREE.MeshStandardMaterial({ color: sc.steel === undefined ? 0x777d85 : sc.steel, roughness: 0.32, metalness: 0.8, emissive: glowCol, emissiveIntensity: glowI * 0.6 });
     const dark = new THREE.MeshStandardMaterial({ color: sc.dark, roughness: 0.68, metalness: 0.12 });
     const wood = new THREE.MeshStandardMaterial({ color: sc.wood, roughness: 0.7, metalness: 0.0 });
     const glow = M('sightGlow', 0xff3a1e, 0.3, 0.0, 0xff2a10);
