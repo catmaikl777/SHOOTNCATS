@@ -565,8 +565,10 @@
       p.weapons[k].ammo = WEAPONS[k].mag;
       p.weapons[k].reserve = WEAPONS[k].reserve;
     }
-    if (p.primary && p.owned && p.owned.indexOf(p.primary) >= 0) p.weapon = p.primary;
-    else p.weapon = p.secondary || DEFAULT_PISTOL;
+    if (p.primary && ownsWeapon(p, p.primary)) p.weapon = p.primary;
+    else if (p.secondary && ownsWeapon(p, p.secondary)) p.weapon = p.secondary;
+    else if (ownsWeapon(p, DEFAULT_PISTOL)) p.weapon = DEFAULT_PISTOL;
+    else p.weapon = 'knife';
     if (p.model) {
       p.model.visible = true;
       p.model.userData.parts.body.rotation.x = 0;
@@ -921,7 +923,11 @@
       p.weapons[k].reserve = w.reserve;
     }
     if (p.primary && !ownsWeapon(p, p.primary)) p.primary = null;
-    if (!p.secondary || !ownsWeapon(p, p.secondary)) p.secondary = DEFAULT_PISTOL;
+    if (!p.secondary || !ownsWeapon(p, p.secondary)) {
+      p.secondary = DEFAULT_PISTOL;
+      if (p.owned.indexOf(DEFAULT_PISTOL) < 0) p.owned.push(DEFAULT_PISTOL);
+      if (!p.weapons[DEFAULT_PISTOL]) p.weapons[DEFAULT_PISTOL] = { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve };
+    }
     for (const id in p.weapons) {
       if (!WEAPONS[id] || WEAPONS[id].slot === 'knife') continue;
       if (!p.weapons[id]) p.weapons[id] = { ammo: WEAPONS[id].mag, reserve: WEAPONS[id].reserve };
@@ -977,9 +983,30 @@
     if (i >= 0) G.drops.splice(i, 1);
   }
 
-  // при смерти оружие падает на землю (нож остаётся при игроке)
+  // убрать оружие из набора без выпадения на землю (замена в слоте в «Бойне»)
+  function removeWeaponFromPlayer(p, id) {
+    if (!p || !id) return;
+    const w = WEAPONS[id];
+    if (p.owned) p.owned = p.owned.filter(function (x) { return x !== id; });
+    if (p.weapons) delete p.weapons[id];
+    if (w && w.slot === 'primary' && p.primary === id) p.primary = null;
+    if (w && w.slot === 'secondary' && p.secondary === id) p.secondary = null;
+  }
+
+  // лежит ли оружие у игрока в своём слоте (основное, пистолет, нож)
+  function weaponInSlot(p, id) {
+    const w = WEAPONS[id];
+    if (!p || !w) return false;
+    if (w.slot === 'primary') return p.primary === id;
+    if (w.slot === 'secondary') return p.secondary === id;
+    return w.slot === 'knife' && ownsWeapon(p, id);
+  }
+
+  // при смерти оружие падает на землю (нож остаётся при игроке);
+  // в «Бойне» купленное игроком и ботом оружие остаётся при владельце
   function dropWeapons(p) {
     if (!p || !p.owned) return [];
+    if (!isBombMode()) return [];
     const list = [];
     const ids = [p.primary, p.secondary];
     ids.forEach(function (id) {
@@ -3120,6 +3147,7 @@
       const w = WEAPONS[id];
       if (w.cat !== G.shopCat) return;
       const owned = ownsWeapon(G.me, id);
+      const held = !isBombMode() && weaponInSlot(G.me, id);
       const poor = !owned && (G.money || 0) < w.price;
       const b = document.createElement('button');
       b.className = 'wcard' + (owned ? ' owned' : '') + (poor ? ' poor' : '');
@@ -3129,9 +3157,13 @@
         return '<div class="wstat"><span>' + label + '</span><i><b style="width:' +
           Math.round(v * 100) + '%"></b></i></div>';
       }
+      // в «Бойне» оружие не копится: в карточке — то, что сейчас в слоте, остальное по цене
+      const priceLabel = held
+        ? (G.me.weapon === id ? 'В РУКАХ' : 'У ВАС')
+        : (owned ? 'КУПЛЕНО' : (w.price ? '$' + w.price : 'БЕСПЛАТНО'));
       b.innerHTML =
         '<div class="wc-top"><span class="wc-name">' + esc(w.name) + '</span>' +
-        '<span class="wc-price">' + (owned ? 'КУПЛЕНО' : (w.price ? '$' + w.price : 'БЕСПЛАТНО')) + '</span></div>' +
+        '<span class="wc-price">' + priceLabel + '</span></div>' +
         '<div class="wc-type">' + typeName + ' · ' + w.mag + ' патр. · ' + w.rpm + ' в/м' +
         (w.scope ? ' · ОПТИКА' : '') + '</div>' +
         '<div class="wc-stats">' + bar('УРОН', k.dmg) + bar('ТЕМП', k.rate) +
@@ -3149,21 +3181,43 @@
     });
   }
 
+  function shopDenied() {
+    const card = $('shopGrid');
+    if (!card) return;
+    card.classList.remove('denied');
+    void card.offsetWidth;
+    card.classList.add('denied');
+  }
+
   function buyWeapon(id) {
     const w = WEAPONS[id];
     const p = G.me;
     if (!w || !p) return false;
     if (G.matchActive && G.phase !== 'buy') return false;
-    if (ownsWeapon(p, id)) { equipWeapon(id); return false; }
-    if ((G.money || 0) < w.price) {
-      const card = $('shopGrid');
-      if (card) {
-        card.classList.remove('denied');
-        void card.offsetWidth;
-        card.classList.add('denied');
+    if (!isBombMode()) {
+      // «Бойня»: оружие не копится — чтобы взять другое, надо купить его заново;
+      // прежнее из того же слота (пистолет↔пистолет, основное↔основное) пропадает
+      if (w.slot === 'knife' || weaponInSlot(p, id)) {
+        if (p.weapon !== id) equipWeapon(id);
+        return false;
       }
-      return false;
+      if ((G.money || 0) < w.price) { shopDenied(); return false; }
+      G.money -= w.price;
+      const oldId = w.slot === 'primary' ? p.primary : p.secondary;
+      if (oldId && oldId !== id) removeWeaponFromPlayer(p, oldId);
+      if (!ownsWeapon(p, id)) giveWeapon(p, id);
+      else {
+        p.weapons[id] = { ammo: w.mag, reserve: w.reserve };
+        if (w.slot === 'primary') p.primary = id; else p.secondary = id;
+      }
+      equipWeapon(id);
+      Snd.buy();
+      updateRoundHud();
+      renderShop();
+      return true;
     }
+    if (ownsWeapon(p, id)) { equipWeapon(id); return false; }
+    if ((G.money || 0) < w.price) { shopDenied(); return false; }
     G.money -= w.price;
     giveWeapon(p, id);
     equipWeapon(id);
