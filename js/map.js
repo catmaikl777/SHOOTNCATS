@@ -20,16 +20,16 @@ window.World = (function () {
   const mapLights = [];
 
   const MATDEF = {
-    brick: { tex: 'brick', tile: 2.4, rough: 0.94, metal: 0.0, bump: 0.05 },
-    plaster: { tex: 'plaster', tile: 3.0, rough: 0.95, metal: 0.0, bump: 0.045 },
-    concrete: { tex: 'concrete', tile: 2.2, rough: 0.93, metal: 0.0, bump: 0.04 },
+    brick: { tex: 'brick', tile: 2.4, rough: 0.94, metal: 0.0, bump: 0.045 },
+    plaster: { tex: 'plaster', tile: 3.0, rough: 0.95, metal: 0.0, bump: 0.028 },
+    concrete: { tex: 'concrete', tile: 2.2, rough: 0.93, metal: 0.0, bump: 0.024 },
     wood: { tex: 'wood', tile: 1.3, rough: 0.88, metal: 0.0, bump: 0.03 },
-    burlap: { tex: 'burlap', tile: 1.1, rough: 1.0, metal: 0.0, bump: 0.05 },
-    steel: { tex: 'steel', tile: 1.6, rough: 0.52, metal: 0.65, bump: 0.02, color: 0xc9ced4 },
-    floor: { tex: 'floor', tile: 2.0, rough: 0.86, metal: 0.0, bump: 0.03 },
-    metalOrange: { tex: 'metalOrange', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.02 },
-    metalBlue: { tex: 'metalBlue', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.02 },
-    metalGreen: { tex: 'metalGreen', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.02 }
+    burlap: { tex: 'burlap', tile: 1.1, rough: 1.0, metal: 0.0, bump: 0.045 },
+    steel: { tex: 'steel', tile: 1.6, rough: 0.52, metal: 0.65, bump: 0.018, color: 0xc9ced4 },
+    floor: { tex: 'floor', tile: 2.0, rough: 0.86, metal: 0.0, bump: 0.035 },
+    metalOrange: { tex: 'metalOrange', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.022 },
+    metalBlue: { tex: 'metalBlue', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.022 },
+    metalGreen: { tex: 'metalGreen', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.022 }
   };
 
   const materials = {};
@@ -44,7 +44,7 @@ window.World = (function () {
       hemiSky: 0xc3d8f0, hemiGround: 0xc39a63, hemiInt: 1.05,
       ambient: 0xffe2bd, ambInt: 0.32,
       fog: 0xd7c19a, fogNear: 55, fogFar: 165, exposure: 1.05,
-      ground: { tex: 'sand', repeat: 12.8, tint: 0xffffff, bump: 0.06 }
+      ground: { tex: 'sand', repeat: 12.8, tint: 0xffffff, bump: 0.055 }
     },
     warehouse: {
       skyTop: 0x39424b, skyMid: 0x5c6064, skyBot: 0x3a3733,
@@ -52,7 +52,7 @@ window.World = (function () {
       hemiSky: 0xb9c4d2, hemiGround: 0x6a5f4e, hemiInt: 1.55,
       ambient: 0xffe8c8, ambInt: 1.15,
       fog: 0x4a4b48, fogNear: 26, fogFar: 95, exposure: 1.22,
-      ground: { tex: 'floor', repeat: 9, tint: 0xcac6bc, bump: 0.03 }
+      ground: { tex: 'floor', repeat: 9, tint: 0xcac6bc, bump: 0.04 }
     },
     docks: {
       skyTop: 0x0d1730, skyMid: 0x22345a, skyBot: 0x33343f, stars: 1,
@@ -319,6 +319,11 @@ window.World = (function () {
       z1: dz ? Math.max(a, b) : z + halfW,
       mat: mat, metal: false
     });
+    // задняя стенка (у верхнего конца): под лестницу нельзя зайти сзади.
+    // Сверху её торец на уровне площадки, поэтому наверх она не мешает.
+    const th = 0.14;
+    if (dx) boxG(b + dx * th / 2, z, th, totalH, width, mat, 0);
+    else boxG(x, b + dz * th / 2, width, totalH, th, mat, 0);
   }
 
   // ============================================================
@@ -749,8 +754,8 @@ window.World = (function () {
       name: 'ПЫЛЬНЫЙ ДВОР',
       build: buildYard,
       spawns: [
-        { x: -24, y: 0, z: -23 }, { x: -21, y: 0, z: -26 }, { x: -27, y: 0, z: -21 },
-        { x: 24, y: 0, z: 23 }, { x: 21, y: 0, z: 26 }, { x: 27, y: 0, z: 21 },
+        { x: -24, y: 0, z: -23 }, { x: -21, y: 0, z: -24 }, { x: -27, y: 0, z: -21 },
+        { x: 24, y: 0, z: 23 }, { x: 21, y: 0, z: 24 }, { x: 27, y: 0, z: 21 },
         { x: -20, y: 0, z: 2 }, { x: 18, y: 0, z: -4 }, { x: 2, y: 0, z: 19 }, { x: -2, y: 0, z: -19 }
       ],
       sites: [
@@ -758,24 +763,24 @@ window.World = (function () {
         { id: 'B', x: -18, z: 6, r: 2.7 }
       ],
       teams: {
-        atk: [{ x: -24, z: -23 }, { x: -21, z: -26 }, { x: -27, z: -21 }],
-        def: [{ x: 24, z: 23 }, { x: 21, z: 26 }, { x: 27, z: 21 }]
+        atk: [{ x: -24, z: -23 }, { x: -21, z: -24 }, { x: -27, z: -21 }],
+        def: [{ x: 24, z: 23 }, { x: 21, z: 24 }, { x: 27, z: 21 }]
       }
     },
     warehouse: {
       name: 'СКЛАД',
       build: buildWarehouse,
       spawns: [
-        { x: -13, y: 0, z: -13 }, { x: -10, y: 0, z: -13.5 }, { x: -13, y: 0, z: -10 },
+        { x: -14, y: 0, z: -14 }, { x: -14, y: 0, z: -10 }, { x: -13, y: 0, z: -10 },
         { x: 12, y: 0, z: 12 }, { x: 9, y: 0, z: 12.5 }, { x: 13, y: 0, z: 9 },
-        { x: 0, y: 0, z: -14 }, { x: -13, y: 0, z: 0 }, { x: 13, y: 0, z: 0 }, { x: 0, y: 0, z: 8 }
+        { x: 0, y: 0, z: -14 }, { x: -13, y: 0, z: 0 }, { x: 13, y: 0, z: 0 }, { x: 0, y: 0, z: 6 }
       ],
       sites: [
         { id: 'A', x: 5.5, z: -3, r: 2.7 },
         { id: 'B', x: -8, z: 10, r: 2.7 }
       ],
       teams: {
-        atk: [{ x: -13, z: -13 }, { x: -10, z: -13.5 }, { x: -13, z: -10 }],
+        atk: [{ x: -14, z: -14 }, { x: -14, z: -10 }, { x: -13, z: -8 }],
         def: [{ x: 12, z: 12 }, { x: 9, z: 12.5 }, { x: 13, z: 9 }]
       }
     },
@@ -784,8 +789,8 @@ window.World = (function () {
       build: buildDocks,
       spawns: [
         { x: -16, y: 0, z: 16 }, { x: -13, y: 0, z: 17 }, { x: -17, y: 0, z: 13 },
-        { x: 16, y: 0, z: -16 }, { x: 13, y: 0, z: -17 }, { x: 17, y: 0, z: -13 },
-        { x: -16, y: 0, z: -4 }, { x: 8, y: 0, z: 16 }, { x: 0, y: 0, z: 3 }, { x: -2, y: 0, z: -10 }
+        { x: 16, y: 0, z: -16 }, { x: 13, y: 0, z: -17 }, { x: 16.5, y: 0, z: -11.5 },
+        { x: -16, y: 0, z: -4 }, { x: 8, y: 0, z: 16 }, { x: 0, y: 0, z: 3 }, { x: -2, y: 0, z: -12 }
       ],
       sites: [
         { id: 'A', x: -6, z: -12.5, r: 2.7 },
@@ -793,7 +798,7 @@ window.World = (function () {
       ],
       teams: {
         atk: [{ x: -16, z: 16 }, { x: -13, z: 17 }, { x: -17, z: 13 }],
-        def: [{ x: 16, z: -16 }, { x: 13, z: -17 }, { x: 17, z: -13 }]
+        def: [{ x: 16, z: -16 }, { x: 13, z: -17 }, { x: 16.5, z: -11.5 }]
       }
     }
   };

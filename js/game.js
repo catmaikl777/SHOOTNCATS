@@ -275,6 +275,11 @@
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.autoClear = false;
     G.renderer = renderer;
+    // анизотропия до 8x: текстуры пола и стен не «мылятся» под углом
+    if (window.Tex && Tex.setAnisotropy) {
+      const an = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4;
+      Tex.setAnisotropy(Math.min(8, an || 4));
+    }
 
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog(0xd7c19a, 55, 165);
@@ -349,14 +354,15 @@
     sun.position.set(26, 54, 34);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -38;
-    sun.shadow.camera.right = 38;
-    sun.shadow.camera.top = 38;
-    sun.shadow.camera.bottom = -38;
+    // арена 60×60: тень охватывает её с запасом, но без лишнего размытия
+    sun.shadow.camera.left = -34;
+    sun.shadow.camera.right = 34;
+    sun.shadow.camera.top = 34;
+    sun.shadow.camera.bottom = -34;
     sun.shadow.camera.near = 1;
     sun.shadow.camera.far = 140;
-    sun.shadow.bias = -0.0006;
-    sun.shadow.normalBias = 0.025;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.022;
     scene.add(sun);
     scene.add(sun.target);
     G.sun = sun;
@@ -1324,7 +1330,7 @@
         bestEnd = origin.clone().addScaledVector(dir, endT);
         if (impact) {
           spawnImpact(impact, dir);
-          if (i === 0) Snd.impact(0, 0, impact.col.metal);
+          if (i === 0) Snd.impact(0, 0, impact.col.metal, impact.col.mat);
         }
       }
       // трассеров много не надо: один на выстрел, для дроби — три
@@ -1534,6 +1540,7 @@
       decals: [], decalIdx: 0,
       puffs: [], puffIdx: 0,
       shells: [], shellIdx: 0,
+      flashes: [], flashIdx: 0,
       sparks: null, sparkData: [], sparkIdx: 0
     };
 
@@ -1587,6 +1594,18 @@
       fx.shells.push({ mesh: m, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, life: 0 });
     }
 
+    // --- вспышки выстрелов в мире (для чужих выстрелов) ---
+    for (let i = 0; i < 8; i++) {
+      const f = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: Tex.sprite('flash'), blending: THREE.AdditiveBlending,
+        depthWrite: false, transparent: true, opacity: 0
+      }));
+      f.visible = false;
+      f.scale.setScalar(0.5);
+      scene.add(f);
+      fx.flashes.push({ sprite: f, life: 0 });
+    }
+
     // --- искры ---
     const sparkCount = 220;
     const sg = new THREE.BufferGeometry();
@@ -1622,7 +1641,7 @@
     }
     dg.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
     const dm = new THREE.PointsMaterial({
-      size: 0.075, color: 0xf0dfbc, transparent: true, opacity: 0.45,
+      size: 0.13, map: Tex.sprite('glow'), color: 0xf3e4c4, transparent: true, opacity: 0.36,
       depthWrite: false, sizeAttenuation: true
     });
     const dust = new THREE.Points(dg, dm);
@@ -1641,6 +1660,22 @@
     t.mesh.material.opacity = 0.85;
     t.mesh.visible = true;
     t.life = 0.055;
+  }
+
+  // вспышка у ствола в мире: её видно со стороны (чужие выстрелы)
+  function spawnFlash(from, to) {
+    const fx = G.effects;
+    if (!fx || !fx.flashes || !fx.flashes.length) return;
+    const f = fx.flashes[fx.flashIdx++ % fx.flashes.length];
+    const dir = new THREE.Vector3().subVectors(to, from);
+    if (dir.lengthSq() < 1e-6) return;
+    dir.normalize();
+    f.sprite.position.copy(from).addScaledVector(dir, 0.85);
+    f.sprite.material.rotation = Math.random() * 6.28;
+    f.sprite.material.opacity = 0.95;
+    f.sprite.scale.setScalar(0.38 + Math.random() * 0.22);
+    f.sprite.visible = true;
+    f.life = 0.06;
   }
 
   function spawnImpact(hit, dir) {
@@ -1783,6 +1818,13 @@
       p.sprite.material.opacity = 0.55 * (1 - k);
       p.sprite.scale.setScalar(0.25 + k * 1.1);
       p.sprite.position.y += dt * 0.35;
+    }
+    for (let i = 0; i < fx.flashes.length; i++) {
+      const f = fx.flashes[i];
+      if (!f.sprite.visible) continue;
+      f.life -= dt;
+      if (f.life <= 0) { f.sprite.visible = false; continue; }
+      f.sprite.material.opacity = Math.min(1, f.life / 0.06) * 0.95;
     }
     const arr = fx.sparks.geometry.attributes.position.array;
     let dirty = false;
@@ -2638,6 +2680,33 @@
   // ============================================================
   //  СЕТЬ
   // ============================================================
+  // все участники комнаты (в онлайне) — из списка Net.peers, одинакового у всех:
+  // до старта матча удалённые игроки ещё не присылали state, поэтому G.players
+  // у каждого клиента содержит только его самого
+  function onlineRoster() {
+    const ids = [];
+    if (G.mode === 'online' && Net.peers) {
+      (Net.peers() || []).forEach(function (pp) {
+        if (pp && pp.id && ids.indexOf(pp.id) < 0) ids.push(pp.id);
+      });
+      if (G.me && ids.indexOf(G.me.id) < 0) ids.push(G.me.id);
+      G.players.forEach(function (p) { if (!p.isBot && ids.indexOf(p.id) < 0) ids.push(p.id); });
+    } else {
+      G.players.forEach(function (p) { if (ids.indexOf(p.id) < 0) ids.push(p.id); });
+      if (G.me && ids.indexOf(G.me.id) < 0) ids.push(G.me.id);
+    }
+    ids.sort();
+    return ids;
+  }
+
+  function ensureOnlinePlayers() {
+    if (G.mode !== 'online' || !Net.peers) return;
+    (Net.peers() || []).forEach(function (pp) {
+      if (!pp || !pp.id || (G.me && pp.id === G.me.id)) return;
+      ensureRemotePlayer(pp.id, pp.name);
+    });
+  }
+
   function ensureRemotePlayer(id, name) {
     let p = G.players.get(id);
     if (p) {
@@ -2831,8 +2900,11 @@
       }
       if (!end) return;
       spawnTracer(o, end);
-      const sndKind = msg.w === 'pistol' ? 'pistol' : msg.w === 'smg' ? 'smg'
-        : msg.w === 'shotgun' ? 'shotgun' : 'rifle';
+      spawnFlash(o, end);
+      const wDef = WEAPONS[msg.w];
+      const sndKind = (wDef && wDef.sound && wDef.sound !== 'melee') ? wDef.sound
+        : msg.w === 'pistol' ? 'pistol' : msg.w === 'smg' ? 'smg'
+          : msg.w === 'shotgun' ? 'shotgun' : 'rifle';
       Snd.shot(sndKind, p.pos.distanceTo(G.me.pos), panOf(p.pos), false);
       return;
     }
@@ -3732,11 +3804,14 @@
     $('controls').classList.remove('hidden');
     el.scoreVal.textContent = '0';
     Snd.resume();
-    Snd.ambient(true);
+    Snd.ambient(true, World.mapId);
 
     if (G.mode === 'practice') {
       for (let i = 0; i < 3; i++) createBot(i);
     }
+    // в онлайне сразу заводим всех участников комнаты: иначе на первом раунде
+    // у клиента ещё нет удалённых игроков, и команды/точки расставляются неверно
+    if (G.mode === 'online') ensureOnlinePlayers();
     // команды назначает только хост; клиент принимает карту команд
     if (G.mode !== 'online' || isHost()) {
       assignTeams();
@@ -3781,16 +3856,31 @@
     else refillLoadout(G.me);
     G.me.phaseFreeze = true;
 
-    // расставляем всех по точкам: у каждого свой индекс, поэтому в одном
-    // месте никто не появляется (порядок стабилен — по id)
+    // расставляем всех по точкам: индекс — позиция игрока в общем списке
+    // участников комнаты (в онлайне он одинаков у всех и не зависит от того,
+    // какие удалённые игроки уже успели прислать state), в командном режиме —
+    // внутри своей команды; поэтому в одной точке никто не появляется
+    if (G.mode === 'online') ensureOnlinePlayers();
+    const roster = onlineRoster();
+    const rosterAll = roster.slice();
+    function teamOfId(id) {
+      if (G.teamMap && G.teamMap[id]) return G.teamMap[id];
+      const pp = G.players.get(id);
+      return (pp && pp.team) || null;
+    }
     const spawnOrder = [];
     G.players.forEach(function (p) { spawnOrder.push(p); });
     spawnOrder.sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
     const spawnUse = {};
     spawnOrder.forEach(function (p) {
       const key = (isBombMode() && p.team) ? p.team : 'all';
-      const idx = spawnUse[key] || 0;
-      spawnUse[key] = idx + 1;
+      let idx = -1;
+      if (rosterAll.indexOf(p.id) >= 0) {
+        const grp = key === 'all' ? rosterAll : rosterAll.filter(function (id) { return teamOfId(id) === key; });
+        idx = grp.indexOf(p.id);
+      }
+      if (idx < 0) { idx = spawnUse[key] || 0; }
+      spawnUse[key] = Math.max(spawnUse[key] || 0, idx + 1);
       respawn(p, idx);
     });
 
@@ -3920,17 +4010,30 @@
     G.players.forEach(function (p) { p.team = null; });
     G.teamMap = {};
     if (!isBombMode()) return;
-    const humans = [];
-    G.players.forEach(function (p) { if (!p.isBot) humans.push(p); });
-    humans.sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
-    humans.forEach(function (p, i) { p.team = i % 2 === 0 ? 'atk' : 'def'; });
+    // состав берём из комнаты (в онлайне), а не из локального G.players:
+    // иначе на старте первого раунда команды расходятся между клиентами
+    let ids;
+    if (G.mode === 'online' && Net.peers) {
+      ids = onlineRoster();
+    } else {
+      ids = [];
+      G.players.forEach(function (p) { if (!p.isBot) ids.push(p.id); });
+      ids.sort();
+    }
+    ids.forEach(function (id, i) {
+      const team = i % 2 === 0 ? 'atk' : 'def';
+      G.teamMap[id] = team;
+      const pp = G.players.get(id);
+      if (pp) pp.team = team;
+    });
+    if (G.me && G.teamMap[G.me.id]) G.me.team = G.teamMap[G.me.id];
     let atk = 0, def = 0;
-    humans.forEach(function (p) { if (p.team === 'atk') atk++; else def++; });
+    ids.forEach(function (id) { if (G.teamMap[id] === 'atk') atk++; else def++; });
     G.players.forEach(function (p) {
       if (!p.isBot) return;
       if (atk <= def) { p.team = 'atk'; atk++; } else { p.team = 'def'; def++; }
     });
-    // если одна команда пуста, но игроков на двоих хватает — перекидываем одного
+    // если одна команда пуста, но игроков на двоих хватает — перекидываем бота
     if (atk === 0 && def >= 2) {
       const dudes = [];
       G.players.forEach(function (p) { if (p.team === 'def' && p.isBot) dudes.push(p); });
@@ -3941,12 +4044,12 @@
       G.players.forEach(function (p) { if (p.team === 'atk' && p.isBot) dudes.push(p); });
       if (dudes.length) dudes[dudes.length - 1].team = 'def';
     }
-    G.players.forEach(function (p) { if (!p.isBot) G.teamMap[p.id] = p.team || 'atk'; });
   }
 
   function teamsPayload() {
     const out = {};
-    G.players.forEach(function (p) { if (!p.isBot) out[p.id] = p.team || 'atk'; });
+    Object.keys(G.teamMap || {}).forEach(function (id) { if (G.teamMap[id]) out[id] = G.teamMap[id]; });
+    G.players.forEach(function (p) { if (!p.isBot && p.team && !out[p.id]) out[p.id] = p.team; });
     return out;
   }
 
@@ -5189,9 +5292,9 @@
     G.fogMul = cfg.fogMul;
     if (G.dust) G.dust.visible = cfg.dust;
 
-    // постобработка: низкая — без неё, средняя — только грейд, высокая — bloom
+    // постобработка: низкая — без неё, средняя — грейд с MSAA 2x, высокая — bloom с MSAA 4x
     if (window.PostFX) {
-      PostFX.setEnabled(q >= 1, q >= 2 ? 'bloom' : 'grade');
+      PostFX.setEnabled(q >= 1, q >= 2 ? 'bloom' : 'grade', q >= 2 ? 4 : (q >= 1 ? 2 : 0));
       PostFX.setSize(window.innerWidth, window.innerHeight, G.renderer.getPixelRatio());
     }
     if (World.theme) applyTheme();

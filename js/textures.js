@@ -8,6 +8,19 @@ window.Tex = (function () {
 
   const cache = {};
   const bumpCache = {};
+  let anisotropy = 4;
+
+  function setAnisotropy(n) {
+    anisotropy = Math.max(1, n | 0);
+    function apply(t) {
+      if (!t) return;
+      t.anisotropy = anisotropy;
+      t.needsUpdate = true;
+    }
+    for (const k in cache) apply(cache[k]);
+    for (const k in bumpCache) apply(bumpCache[k]);
+    for (const k in sprites) apply(sprites[k]);
+  }
 
   // ---- детерминированный ГПСЧ (чтобы карта выглядела одинаково) ----
   let seed = 20260810;
@@ -403,7 +416,7 @@ window.Tex = (function () {
     const t = new THREE.CanvasTexture(canvas);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 4;
+    t.anisotropy = anisotropy;
     if (repeat) t.repeat.set(repeat, repeat);
     return t;
   }
@@ -431,10 +444,58 @@ window.Tex = (function () {
     return cache[name];
   }
 
+  // карта высот для бампа строится из той же картинки, что и диффузная:
+  // рельеф совпадает со швами кладки, досками и зерном, а не живёт сам по себе
+  function heightCanvas(src) {
+    const S = Math.max(1, src.width | 0);
+    const c = cv(S, S), x = c.getContext('2d');
+    x.drawImage(src, 0, 0, S, S);
+    const img = x.getImageData(0, 0, S, S);
+    const d = img.data;
+    const lum = new Float32Array(S * S);
+    let sum = 0;
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      const v = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+      lum[p] = v;
+      sum += v;
+    }
+    const mean = sum / (S * S);
+    let sq = 0;
+    for (let p = 0; p < lum.length; p++) {
+      const dv = lum[p] - mean;
+      sq += dv * dv;
+    }
+    const sd = Math.sqrt(sq / lum.length) || 0.01;
+    // лёгкое размытие 3×3 и запись в серый: без резких однопиксельных зубцов
+    const out = x.createImageData(S, S);
+    const od = out.data;
+    for (let y = 0; y < S; y++) {
+      for (let x2 = 0; x2 < S; x2++) {
+        let acc = 0, cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = (y + dy + S) % S;
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = (x2 + dx + S) % S;
+            acc += lum[yy * S + xx];
+            cnt++;
+          }
+        }
+        const v = acc / cnt;
+        let h = 128 + ((v - mean) / sd) * 21;
+        h = h < 0 ? 0 : h > 255 ? 255 : h;
+        const i = (y * S + x2) * 4;
+        od[i] = od[i + 1] = od[i + 2] = h;
+        od[i + 3] = 255;
+      }
+    }
+    x.putImageData(out, 0, 0);
+    return c;
+  }
+
   function bump(name) {
     if (!bumpCache[name]) {
-      const fn = drawers[name] || drawConcrete;
-      bumpCache[name] = makeTexture(fn(), 1, false);
+      const base = get(name); // гарантируем, что диффузная текстура уже нарисована
+      bumpCache[name] = makeTexture(heightCanvas(base.image), 1, false);
     }
     return bumpCache[name];
   }
@@ -450,10 +511,10 @@ window.Tex = (function () {
     else if (name === 'glow') c = drawGlow();
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 4;
+    t.anisotropy = anisotropy;
     sprites[name] = t;
     return t;
   }
 
-  return { get, bump, sprite, rnd, rr };
+  return { get, bump, sprite, rnd, rr, setAnisotropy };
 })();
