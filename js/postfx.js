@@ -10,7 +10,7 @@ window.PostFX = (function () {
   let quadScene = null, quadCam = null, quad = null;
   let matGrade = null, matBright = null, matBlur = null, matComp = null;
   let enabled = false, mode = 'off'; // off | grade | bloom
-  let msaa = 0;
+  let msaa = 0, bloomPasses = 2;
   let w = 1, h = 1, dpr = 1;
 
   const VERT = [
@@ -229,6 +229,9 @@ window.PostFX = (function () {
     enabled = !!on;
     mode = kind || (on ? 'bloom' : 'off');
     msaa = samples === undefined ? (mode === 'bloom' ? 4 : mode === 'grade' ? 2 : 0) : (samples | 0);
+    // второй проход размытия только при полноценном MSAA 4x (десктоп);
+    // на слабых устройствах хватает одного — картинка почти та же, а кадров больше
+    bloomPasses = msaa >= 4 ? 2 : 1;
   }
 
   function pass(material, target) {
@@ -251,16 +254,17 @@ window.PostFX = (function () {
       matBright.uniforms.uThreshold.value = 0.82;
       pass(matBright, rtA);
 
-      // два прохода размытия: широкий ореол + мягкая сердцевина
-      for (let i = 0; i < 2; i++) {
+      // размытие: на слабых устройствах один проход, на десктопе два
+      // (широкий ореол + мягкая сердцевина)
+      for (let i = 0; i < bloomPasses; i++) {
         matBlur.uniforms.tDiffuse.value = rtA.texture;
         matBlur.uniforms.uDir.value.set(1, 0);
-        matBlur.uniforms.uSpread.value = i === 0 ? 1.0 : 1.9;
+        matBlur.uniforms.uSpread.value = i === 0 ? (bloomPasses === 1 ? 1.4 : 1.0) : 1.9;
         pass(matBlur, rtB);
 
         matBlur.uniforms.tDiffuse.value = rtB.texture;
         matBlur.uniforms.uDir.value.set(0, 1);
-        matBlur.uniforms.uSpread.value = i === 0 ? 1.0 : 1.9;
+        matBlur.uniforms.uSpread.value = i === 0 ? (bloomPasses === 1 ? 1.4 : 1.0) : 1.9;
         pass(matBlur, rtA);
       }
 

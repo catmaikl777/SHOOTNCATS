@@ -260,6 +260,10 @@
   // ============================================================
   function initThree() {
     const canvas = $('c');
+    // телефон/планшет: мягче настройки рендера, чтобы не лагало
+    const ua = navigator.userAgent || '';
+    G.isMobile = /Android|iPhone|iPad|iPod|Mobile|Silk/i.test(ua) ||
+      (navigator.maxTouchPoints > 1 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const renderer = new THREE.WebGLRenderer({
       canvas: canvas,
       antialias: window.devicePixelRatio < 2,
@@ -1630,7 +1634,7 @@
     scene.add(G.muzzleLight);
 
     // --- пыль в воздухе ---
-    const dustCount = 260;
+    const dustCount = 170;
     const dg = new THREE.BufferGeometry();
     const dpos = new Float32Array(dustCount * 3);
     G.dustData = [];
@@ -1846,17 +1850,23 @@
       if (G.muzzleLight.intensity < 0.02) G.muzzleLight.intensity = 0;
     }
 
-    // пыль в воздухе
+    // пыль в воздухе: обновляем 30 раз в секунду — на глаз неотличимо,
+    // зато вдвое меньше тригонометрии и загрузки буфера каждый кадр
     if (G.dust) {
-      const pos = G.dust.geometry.attributes.position.array;
-      for (let i = 0; i < G.dustData.length; i++) {
-        const d = G.dustData[i];
-        pos[i * 3] += (d.vx + Math.sin(G.time * 0.6 + d.ph) * 0.08) * dt;
-        pos[i * 3 + 1] += d.vy * dt;
-        pos[i * 3 + 2] += (d.vz + Math.cos(G.time * 0.5 + d.ph) * 0.08) * dt;
-        if (pos[i * 3 + 1] > 8) pos[i * 3 + 1] = 0.3;
+      G._dustAcc = (G._dustAcc || 0) + dt;
+      if (G._dustAcc >= 0.033) {
+        const ddt = G._dustAcc;
+        G._dustAcc = 0;
+        const pos = G.dust.geometry.attributes.position.array;
+        for (let i = 0; i < G.dustData.length; i++) {
+          const d = G.dustData[i];
+          pos[i * 3] += (d.vx + Math.sin(G.time * 0.6 + d.ph) * 0.08) * ddt;
+          pos[i * 3 + 1] += d.vy * ddt;
+          pos[i * 3 + 2] += (d.vz + Math.cos(G.time * 0.5 + d.ph) * 0.08) * ddt;
+          if (pos[i * 3 + 1] > 8) pos[i * 3 + 1] = 0.3;
+        }
+        G.dust.geometry.attributes.position.needsUpdate = true;
       }
-      G.dust.geometry.attributes.position.needsUpdate = true;
     }
   }
 
@@ -2083,7 +2093,8 @@
     const p = makePlayer(id, BOT_NAMES[i % BOT_NAMES.length], false);
     p.isBot = true;
     p.palette = 1 + i;
-    p.skill = 0.55 + Math.random() * 0.35;
+    // боты-«середнячки»: с ними можно играть, а не прятаться по углам
+    p.skill = 0.32 + Math.random() * 0.28;
     G.players.set(id, p);
     createModel(p);
     addScore(id, p.name, 0, 0);
@@ -2161,22 +2172,27 @@
   }
 
   // A* по сетке. Возвращает массив точек {x,z} или null.
+  // Буферы поиска переиспользуются между вызовами: без аллокаций на каждый путь.
+  const NAV_N = NAV_W * NAV_H;
+  const navG = new Float32Array(NAV_N);
+  const navCame = new Int32Array(NAV_N);
+  const navClosed = new Uint8Array(NAV_N);
+  const navHeapF = new Float32Array(NAV_N * 4);
+  const navHeapI = new Int32Array(NAV_N * 4);
+  const NAV_DIRS = [1, 0, 1, -1, 0, 1, 0, 1, 1, 0, -1, 1,
+    1, 1, 1.4142, 1, -1, 1.4142, -1, 1, 1.4142, -1, -1, 1.4142];
+
   function navFind(sx, sz, tx, tz) {
     navBuild();
-    if (!navClear(sx, sz, tx, tz)) {
-      // цель вне сетки — не страшно, идём по клеткам
-    }
     let s = navNearestFree(sx, sz);
     let t = navNearestFree(tx, tz);
     if (s < 0 || t < 0) return null;
     if (s === t) return [{ x: tx, z: tz }];
 
-    const n = NAV_W * NAV_H;
-    const gScore = new Float32Array(n);
-    for (let i = 0; i < n; i++) gScore[i] = Infinity;
-    const came = new Int32Array(n);
-    for (let i = 0; i < n; i++) came[i] = -1;
-    const closed = new Uint8Array(n);
+    const n = NAV_N;
+    navG.fill(Infinity);
+    navCame.fill(-1);
+    navClosed.fill(0);
     const hx = t % NAV_W, hz = (t / NAV_W) | 0;
     const heur = function (i) {
       const x = i % NAV_W, z = (i / NAV_W) | 0;
@@ -2184,62 +2200,63 @@
       return (dx + dz) + (Math.SQRT2 - 2) * Math.min(dx, dz);
     };
 
-    const heap = [];
-    function hpush(f, i) {
-      heap.push([f, i]);
-      let k = heap.length - 1;
+    let heapLen = 0;
+    const hpush = function (f, i) {
+      let k = heapLen++;
+      navHeapF[k] = f; navHeapI[k] = i;
       while (k > 0) {
         const p = (k - 1) >> 1;
-        if (heap[p][0] <= heap[k][0]) break;
-        const tmp = heap[p]; heap[p] = heap[k]; heap[k] = tmp;
+        if (navHeapF[p] <= navHeapF[k]) break;
+        const tf = navHeapF[p]; navHeapF[p] = navHeapF[k]; navHeapF[k] = tf;
+        const ti = navHeapI[p]; navHeapI[p] = navHeapI[k]; navHeapI[k] = ti;
         k = p;
       }
-    }
-    function hpop() {
-      const top = heap[0];
-      const last = heap.pop();
-      if (heap.length) {
-        heap[0] = last;
+    };
+    const hpop = function () {
+      const topI = navHeapI[0];
+      heapLen--;
+      if (heapLen > 0) {
+        navHeapF[0] = navHeapF[heapLen]; navHeapI[0] = navHeapI[heapLen];
         let k = 0;
         for (;;) {
           let l = k * 2 + 1, r = l + 1, m = k;
-          if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
-          if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+          if (l < heapLen && navHeapF[l] < navHeapF[m]) m = l;
+          if (r < heapLen && navHeapF[r] < navHeapF[m]) m = r;
           if (m === k) break;
-          const tmp = heap[m]; heap[m] = heap[k]; heap[k] = tmp;
+          const tf = navHeapF[m]; navHeapF[m] = navHeapF[k]; navHeapF[k] = tf;
+          const ti = navHeapI[m]; navHeapI[m] = navHeapI[k]; navHeapI[k] = ti;
           k = m;
         }
       }
-      return top;
-    }
+      return topI;
+    };
 
-    gScore[s] = 0;
+    navG[s] = 0;
     hpush(heur(s), s);
-    const dirs = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
-                  [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142]];
     let guard = 0;
-    while (heap.length && guard++ < 4000) {
-      const cur = hpop()[1];
-      if (closed[cur]) continue;
-      closed[cur] = 1;
+    while (heapLen && guard++ < 3000) {
+      const cur = hpop();
+      if (navClosed[cur]) continue;
+      navClosed[cur] = 1;
       if (cur === t) break;
       const cx = cur % NAV_W, cz = (cur / NAV_W) | 0;
       for (let di = 0; di < 8; di++) {
-        const d = dirs[di];
-        const nx = cx + d[0], nz = cz + d[1];
+        const ddx = NAV_DIRS[di * 3], ddz = NAV_DIRS[di * 3 + 1], dc = NAV_DIRS[di * 3 + 2];
+        const nx = cx + ddx, nz = cz + ddz;
         if (nx < 0 || nx >= NAV_W || nz < 0 || nz >= NAV_H) continue;
         const ni = nz * NAV_W + nx;
-        if (navGrid[ni] || closed[ni]) continue;
+        if (navGrid[ni] || navClosed[ni]) continue;
         // по диагонали не срезаем углы
-        if (d[0] && d[1] && (navGrid[cz * NAV_W + nx] || navGrid[nz * NAV_W + cx])) continue;
-        const ng = gScore[cur] + d[2];
-        if (ng < gScore[ni]) {
-          gScore[ni] = ng;
-          came[ni] = cur;
+        if (ddx && ddz && (navGrid[cz * NAV_W + nx] || navGrid[nz * NAV_W + cx])) continue;
+        const ng = navG[cur] + dc;
+        if (ng < navG[ni]) {
+          navG[ni] = ng;
+          navCame[ni] = cur;
           hpush(ng + heur(ni), ni);
         }
       }
     }
+    const came = navCame;
     if (came[t] === -1) return null;
     const path = [];
     let cur = t;
@@ -2276,7 +2293,7 @@
     b.path = navFind(b.pos.x, b.pos.z, gx, gz);
     b.pathI = 0;
     b.pathGoal = { x: gx, z: gz };
-    b.pathT = G.time + 1.3;
+    b.pathT = G.time + 1.7;
   }
 
   function botFollow(b, gx, gz, speed, dt) {
@@ -2345,6 +2362,7 @@
     const t = botTarget(b);
     if (!t || b.retreat) return B3.SUCCESS;
     const ang = Math.atan2(b.pos.x - t.pos.x, b.pos.z - t.pos.z);
+    // (отход теперь мягче — см. условие HurtAndClose)
     let best = null, bd = -1;
     for (let k = 0; k < 10; k++) {
       const a = ang + (Math.random() - 0.5) * 1.8;
@@ -2363,9 +2381,18 @@
   function actRetreatMove(b) {
     if (!b.retreat) return B3.FAILURE;
     b.retreatT -= botDt;
-    botFollow(b, b.retreat.x, b.retreat.z, 4.7, botDt);
+    botFollow(b, b.retreat.x, b.retreat.z, 3.6, botDt);
     if (b.retreatT <= 0 || Math.hypot(b.retreat.x - b.pos.x, b.retreat.z - b.pos.z) < 1.8) b.retreat = null;
     return B3.SUCCESS;
+  }
+
+  // видимость цели для перемещения кэшируем на 0.15 с: не надо стрелять лучом каждый кадр
+  function botSees(b, t) {
+    if (b._seeFor === t && b._seeT !== undefined && G.time - b._seeT < 0.15) return b._seeVal;
+    b._seeFor = t;
+    b._seeT = G.time;
+    b._seeVal = hasLOS(b, t);
+    return b._seeVal;
   }
 
   function actCombatMove(b) {
@@ -2373,26 +2400,26 @@
     if (!t) return B3.FAILURE;
     const tD = t.pos.distanceTo(b.pos);
     if (tD > 13) {
-      if (hasLOS(b, t)) {
-        botDirect(b, (t.pos.x - b.pos.x) / tD * 4.6, (t.pos.z - b.pos.z) / tD * 4.6, botDt);
+      if (botSees(b, t)) {
+        botDirect(b, (t.pos.x - b.pos.x) / tD * 3.6, (t.pos.z - b.pos.z) / tD * 3.6, botDt);
       } else {
-        botFollow(b, t.pos.x, t.pos.z, 4.4, botDt);
+        botFollow(b, t.pos.x, t.pos.z, 3.4, botDt);
       }
-    } else if (!hasLOS(b, t) && tD > 4) {
-      botFollow(b, t.pos.x, t.pos.z, 4.2, botDt);
+    } else if (!botSees(b, t) && tD > 4) {
+      botFollow(b, t.pos.x, t.pos.z, 3.3, botDt);
     } else {
-      // бой: стрейф и подход/отход
+      // бой: спокойный стрейф и небольшой подход/отход
       b.strafeT -= botDt;
       if (b.strafeT <= 0) {
-        b.strafeT = 0.45 + Math.random() * 0.9;
+        b.strafeT = 0.6 + Math.random() * 1.1;
         b.strafe = Math.random() < 0.5 ? -1 : 1;
       }
       const dx = (t.pos.x - b.pos.x) / tD;
       const dz = (t.pos.z - b.pos.z) / tD;
       const px = -dz, pz = dx;
-      const adv = tD > 8 ? 0.6 : (tD < 4.5 ? -0.7 : 0.1);
-      botDirect(b, (px * b.strafe * 0.95 + dx * adv) * 4.2,
-                   (pz * b.strafe * 0.95 + dz * adv) * 4.2, botDt);
+      const adv = tD > 8 ? 0.5 : (tD < 4.5 ? -0.5 : 0.08);
+      botDirect(b, (px * b.strafe * 0.85 + dx * adv) * 3.1,
+                   (pz * b.strafe * 0.85 + dz * adv) * 3.1, botDt);
     }
     return B3.SUCCESS;
   }
@@ -2406,34 +2433,35 @@
     let dy = wantYaw - b.yaw;
     while (dy > Math.PI) dy -= Math.PI * 2;
     while (dy < -Math.PI) dy += Math.PI * 2;
-    const turn = (3.0 + b.skill * 3.0) * botDt;
+    // разворот медленнее: игрок успевает зайти сбоку или убежать
+    const turn = (1.8 + b.skill * 1.8) * botDt;
     b.yaw += Math.max(-turn, Math.min(turn, dy));
 
     const wantPitch = Math.atan2(
-      (t.pos.y + (t.crouch ? 0.82 : 1.16)) - (b.pos.y + 1.42),
+      (t.pos.y + (t.crouch ? 0.82 : 1.1)) - (b.pos.y + 1.42),
       Math.max(0.1, tD)
     );
-    b.pitch += (wantPitch - b.pitch) * Math.min(1, 8 * botDt);
+    b.pitch += (wantPitch - b.pitch) * Math.min(1, 6 * botDt);
 
-    const aligned = Math.abs(dy) < 0.15;
+    const aligned = Math.abs(dy) < 0.22;
     b.fireT -= botDt;
     if (!b.burst) b.burst = 0;
     if (aligned && b.reactT <= 0 && b.fireT <= 0) {
       if (b.burst <= 0) {
-        b.burst = 3 + Math.floor(Math.random() * 3);
-        b.fireT = 0.16 + Math.random() * 0.22;
+        b.burst = 2 + Math.floor(Math.random() * 2);
+        b.fireT = 0.3 + Math.random() * 0.3;
       } else {
         botShoot(b, t, tD);
         b.burst--;
-        b.fireT = 0.15;
-        if (b.burst <= 0) b.fireT = 0.75 + Math.random() * 0.7;
+        b.fireT = 0.25;
+        if (b.burst <= 0) b.fireT = 0.95 + Math.random() * 0.8;
       }
     }
     return B3.SUCCESS;
   }
 
   function actHuntMove(b) {
-    botFollow(b, b.lastSeen.x, b.lastSeen.z, 4.5, botDt);
+    botFollow(b, b.lastSeen.x, b.lastSeen.z, 3.5, botDt);
     if (Math.hypot(b.lastSeen.x - b.pos.x, b.lastSeen.z - b.pos.z) < 1.2) {
       b.lastSeen.t = -99;
       return B3.FAILURE;   // пришли — цель исчезла, дальше патруль
@@ -2468,7 +2496,7 @@
 
   function actPatrolMove(b) {
     if (!b.waypoint) return B3.FAILURE;
-    botFollow(b, b.waypoint.x, b.waypoint.z, 3.4, botDt);
+    botFollow(b, b.waypoint.x, b.waypoint.z, 2.8, botDt);
     return B3.SUCCESS;
   }
 
@@ -2498,7 +2526,7 @@
           children: [
             btCondition('HurtAndClose', function (b) {
               const t = botTarget(b);
-              return !!(b.hp < 38 && t && b.pos.distanceTo(t.pos) < 10);
+              return !!(b.hp < 28 && t && b.pos.distanceTo(t.pos) < 8);
             }),
             btAction('EnsureRetreatPoint', actEnsureRetreat),
             btAction('RetreatMove', actRetreatMove),
@@ -2578,12 +2606,13 @@
           if (o === b || o.dead) return;
           if (!isEnemy(b, o)) return;
           const raw = o.pos.distanceTo(b.pos);
-          if (raw > 34) return;
-          // живого игрока боты выбирают охотнее, чем друг друга
-          const score = raw * (o.isMe ? 0.78 : 1);
+          if (raw > 27) return;
+          // раньше боты намеренно охотились на игрока; теперь цель — ближайший
+          // противник (игрок даже чуть в приоритете по дистанции, но без наводки)
+          const score = raw * (o.isMe ? 1.08 : 1);
           if (score < bd && hasLOS(b, o)) { bd = score; best = o; }
         });
-        if (best && best !== b.aimAt) b.reactT = 0.22 + Math.random() * 0.3;
+        if (best && best !== b.aimAt) b.reactT = 0.45 + Math.random() * 0.4;
         b.aimAt = best;
       }
       const target = botTarget(b);
@@ -2624,9 +2653,10 @@
 
   function botShoot(b, target, dist) {
     const eye = new THREE.Vector3(b.pos.x, b.pos.y + 1.45, b.pos.z);
-    const aimY = target.pos.y + (Math.random() < 0.12 ? 1.46 : 1.15);
+    const aimY = target.pos.y + (Math.random() < 0.05 ? 1.46 : 1.05);
     const dir = new THREE.Vector3(target.pos.x - eye.x, aimY - eye.y, target.pos.z - eye.z).normalize();
-    const err = (1 - b.skill) * 0.12;
+    // разброс шире: попадания теперь не «все подряд», а через раз-два
+    const err = 0.045 + (1 - b.skill) * 0.13;
     dir.x += (Math.random() - .5) * err * 2;
     dir.y += (Math.random() - .5) * err * 1.4;
     dir.z += (Math.random() - .5) * err * 2;
@@ -2644,8 +2674,9 @@
     Snd.shot('rifle', distToMe, panOf(b.pos), false);
 
     if (ph) {
-      const w = { dmg: 5 + b.skill * 4, headMul: 2.0 };
-      let dmg = w.dmg * Math.pow(0.99, Math.max(0, dist - 10));
+      // урон снижен: бот больше не убивает с трёх попаданий
+      const w = { dmg: 3.5 + b.skill * 2.8, headMul: 1.5 };
+      let dmg = w.dmg * Math.pow(0.985, Math.max(0, dist - 10));
       if (ph.head) dmg *= w.headMul;
       dmg = Math.round(dmg);
       if (ph.p.isMe) {
@@ -2670,11 +2701,12 @@
     }
   }
 
+  const _panV = new THREE.Vector3(), _panR = new THREE.Vector3(1, 0, 0);
   function panOf(pos) {
     if (!G.camera) return 0;
-    const d = new THREE.Vector3().subVectors(pos, G.camera.position).normalize();
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(G.camera.quaternion);
-    return Math.max(-1, Math.min(1, d.dot(right)));
+    _panV.subVectors(pos, G.camera.position).normalize();
+    _panR.set(1, 0, 0).applyQuaternion(G.camera.quaternion);
+    return Math.max(-1, Math.min(1, _panV.dot(_panR)));
   }
 
   // ============================================================
@@ -3371,23 +3403,39 @@
     const sc = $('scope');
     if (sc) sc.classList.add('hidden');
   }
+  // запись в DOM только при изменении значения — иначе каждые 80 мс
+  // браузер пересчитывает стили и раскладку зря
+  function setTxt(node, txt) {
+    if (node && node._txt !== txt) { node._txt = txt; node.textContent = txt; }
+  }
+  function setCls(node, cls, on) {
+    if (!node) return;
+    const k = '_cl_' + cls;
+    on = !!on;
+    if (node[k] !== on) { node[k] = on; node.classList.toggle(cls, on); }
+  }
+
   function updateHud(dt) {
     updateBombHud();
     const p = G.me;
     if (!p) return;
 
     // здоровье
-    el.hpText.textContent = Math.max(0, Math.round(p.hp));
-    drawHealthBar(p.hp);
+    const hpR = Math.max(0, Math.round(p.hp));
+    setTxt(el.hpText, String(hpR));
+    if (G._hpDrawn !== hpR) { G._hpDrawn = hpR; drawHealthBar(p.hp); }
 
     // низкое здоровье: пульсирующая виньетка и сердцебиение
     const lowK = (!p.dead && p.hp <= 35) ? Math.max(0, Math.min(1, (35 - p.hp) / 30)) : 0;
     const vg = $('vignette');
     if (vg) {
-      vg.classList.toggle('low', lowK > 0);
-      if (lowK > 0) vg.style.setProperty('--pulse', (0.55 + 0.45 * lowK).toFixed(2));
+      setCls(vg, 'low', lowK > 0);
+      if (lowK > 0) {
+        const pulse = (0.55 + 0.45 * lowK).toFixed(2);
+        if (G._vgPulse !== pulse) { G._vgPulse = pulse; vg.style.setProperty('--pulse', pulse); }
+      }
     }
-    if (el.hpText) el.hpText.classList.toggle('low', lowK > 0.25);
+    setCls(el.hpText, 'low', lowK > 0.25);
     if (lowK > 0) {
       G.hbT = (G.hbT || 0) - dt;
       if (G.hbT <= 0) { G.hbT = 1.1 - 0.5 * lowK; Snd.heartbeat(lowK); }
@@ -3396,67 +3444,60 @@
     }
 
     // индикация включённых режимов на сенсорных кнопках
-    const aimBtn = $('btnAim');
-    if (aimBtn) aimBtn.classList.toggle('on', !!input.aimToggle);
-    const crouchBtn = $('btnCrouch');
-    if (crouchBtn) crouchBtn.classList.toggle('on', !!(G.me && G.me.crouch));
+    setCls($('btnAim'), 'on', !!input.aimToggle);
+    setCls($('btnCrouch'), 'on', p.crouch);
     // сброс оружия: показываем, только когда есть что выбросить
-    const dropBtn = $('btnDrop');
-    if (dropBtn) {
-      const cw = WEAPONS[p.weapon];
-      dropBtn.classList.toggle('hidden', !(cw && cw.slot !== 'knife'));
-    }
+    const cw = WEAPONS[p.weapon];
+    setCls($('btnDrop'), 'hidden', !(cw && cw.slot !== 'knife'));
 
     // прицел
     const w = currentWeapon();
     let spread = aiming() ? w.spreadAim : w.spreadHip;
     spread += (p.speed2d / 5.35) * w.moveSpread;
     if (!p.onGround) spread += 2.6;
-    const px = 4 + spread * 3.2;
-    el.crosshair.style.setProperty('--spread', px.toFixed(1) + 'px');
+    const px = (4 + spread * 3.2).toFixed(1);
+    if (G._spreadPx !== px) {
+      G._spreadPx = px;
+      el.crosshair.style.setProperty('--spread', px + 'px');
+    }
 
     // таймер раунда / закупки
     if (G.matchActive) {
       const buy = G.phase === 'buy';
       const t = Math.max(0, buy ? G.buyTime : G.roundTime);
       const m = Math.floor(t / 60), s = Math.floor(t % 60);
-      el.timerVal.textContent = m + ':' + (s < 10 ? '0' : '') + s;
-      const tl = $('timerLabel');
-      if (tl) tl.textContent = buy ? 'ЗАКУПКА' : (G.phase === 'end' ? 'ИЗМЕНЕНИЕ' : 'РАУНД');
-      const rs = $('roundVal');
-      if (rs) rs.textContent = (G.round || 1) + '/' + ROUNDS_TOTAL;
-      const mv = $('moneyVal');
-      if (mv) mv.textContent = '$' + Math.max(0, Math.round(G.money || 0));
+      setTxt(el.timerVal, m + ':' + (s < 10 ? '0' : '') + s);
+      setTxt($('timerLabel'), buy ? 'ЗАКУПКА' : (G.phase === 'end' ? 'ИЗМЕНЕНИЕ' : 'РАУНД'));
+      setTxt($('roundVal'), (G.round || 1) + '/' + ROUNDS_TOTAL);
+      setTxt($('moneyVal'), '$' + Math.max(0, Math.round(G.money || 0)));
       if (G.shopOpen) {
-        const sm = $('shopMoney');
-        if (sm) sm.textContent = Math.max(0, Math.round(G.money || 0));
-        const st = $('shopTime');
-        if (st) st.textContent = Math.max(0, Math.ceil(G.buyTime || 0));
+        setTxt($('shopMoney'), String(Math.max(0, Math.round(G.money || 0))));
+        setTxt($('shopTime'), String(Math.max(0, Math.ceil(G.buyTime || 0))));
       }
     }
 
     // сеть
     if (G.mode === 'online') {
       if (Net.connected) {
-        el.netVal.textContent = (window.RTC && RTC.active)
+        setTxt(el.netVal, (window.RTC && RTC.active)
           ? ('P2P ' + Math.round(RTC.rtt) + ' мс' + (RTC.jitter > 12 ? ' ±' + Math.round(RTC.jitter) : ''))
-          : ('СЕТЬ ' + Math.round(Net.rtt) + ' мс');
-        el.netVal.className = 'net-ok';
+          : ('СЕТЬ ' + Math.round(Net.rtt) + ' мс'));
+        if (el.netVal._cls !== 'net-ok') { el.netVal._cls = 'net-ok'; el.netVal.className = 'net-ok'; }
       } else {
-        el.netVal.textContent = 'НЕТ СВЯЗИ';
-        el.netVal.className = 'net-bad';
+        setTxt(el.netVal, 'НЕТ СВЯЗИ');
+        if (el.netVal._cls !== 'net-bad') { el.netVal._cls = 'net-bad'; el.netVal.className = 'net-bad'; }
       }
     } else {
-      el.netVal.textContent = 'ТРЕНИРОВКА';
-      el.netVal.className = 'net-wait';
+      setTxt(el.netVal, 'ТРЕНИРОВКА');
+      if (el.netVal._cls !== 'net-wait') { el.netVal._cls = 'net-wait'; el.netVal.className = 'net-wait'; }
     }
 
     // кнопка микрофона: только в онлайне и только если браузер умеет голос
     const vb = $('btnVoice');
     if (vb) {
       const canVoice = G.mode === 'online' && window.Voice && Voice.supported() && G.state === 'play';
-      vb.classList.toggle('hidden', !canVoice);
-      vb.classList.toggle('on', !!(canVoice && Voice.enabled));
+      setCls(vb, 'hidden', !canVoice);
+      setCls(vb, 'on', !!(canVoice && Voice.enabled));
     }
   }
 
@@ -3499,6 +3540,26 @@
     x.strokeRect(ox, oy + 3, w - 4, h - 6);
   }
 
+  // стены радара рисуются один раз на карту в отдельный холст,
+  // а не перерисовываются сотнями прямоугольников каждые 0.12 с
+  let radarWallsCanvas = null, radarWallsMap = null, radarWallsSize = 0;
+  function radarWallsFor(S, half, scale) {
+    if (radarWallsCanvas && radarWallsMap === World.mapId && radarWallsSize === S) return radarWallsCanvas;
+    const rc = document.createElement('canvas');
+    rc.width = rc.height = S;
+    const y = rc.getContext('2d');
+    y.fillStyle = 'rgba(230,220,190,.18)';
+    for (let i = 0; i < World.colliders.length; i++) {
+      const cd = World.colliders[i];
+      if (cd.y1 - cd.y0 < 1.2) continue;
+      const w = (cd.x1 - cd.x0) * scale, h = (cd.z1 - cd.z0) * scale;
+      if (w * h < 40) continue;
+      y.fillRect(half + cd.x0 * scale, half + cd.z0 * scale, w, h);
+    }
+    radarWallsCanvas = rc; radarWallsMap = World.mapId; radarWallsSize = S;
+    return rc;
+  }
+
   function drawRadar() {
     const c = el.radarCanvas;
     const x = c.getContext('2d');
@@ -3514,15 +3575,8 @@
     x.fillStyle = 'rgba(18,22,26,.55)';
     x.fillRect(0, 0, S, S);
 
-    // стены
-    x.fillStyle = 'rgba(230,220,190,.18)';
-    for (let i = 0; i < World.colliders.length; i++) {
-      const cd = World.colliders[i];
-      if (cd.y1 - cd.y0 < 1.2) continue;
-      const w = (cd.x1 - cd.x0) * scale, h = (cd.z1 - cd.z0) * scale;
-      if (w * h < 40) continue;
-      x.fillRect(half + cd.x0 * scale, half + cd.z0 * scale, w, h);
-    }
+    // стены (готовая подложка карты)
+    x.drawImage(radarWallsFor(S, half, scale), 0, 0);
 
     if (G.me) {
       const R = half - 14;
@@ -4488,7 +4542,7 @@
         if (tD > 9) { b.bombHold = true; b.vel.x *= 0.6; b.vel.z *= 0.6; return true; }
         return false;
       }
-      if (tD > 7) { botFollow(b, B.x, B.z, 4.8, dt); return true; }
+      if (tD > 7) { botFollow(b, B.x, B.z, 3.8, dt); return true; }
       return false;
     }
 
@@ -4500,11 +4554,11 @@
           if (tD > 6.5) { b.bombHold = true; b.vel.x *= 0.6; b.vel.z *= 0.6; return true; }
           return false;
         }
-        if (tD > 8) { botFollow(b, site.x, site.z, 4.8, dt); return true; }
+        if (tD > 8) { botFollow(b, site.x, site.z, 3.8, dt); return true; }
         return false;
       }
       if (!B.carrier && B.dropped && tD > 8) {
-        botFollow(b, B.x, B.z, 4.8, dt);
+        botFollow(b, B.x, B.z, 3.8, dt);
         return true;
       }
     }
@@ -5275,9 +5329,9 @@
     G.quality = q;
     const cfg = QUALITY[q];
     const dpr = window.devicePixelRatio || 1;
-    const pr = q === 0 ? 0.65
-      : q === 1 ? Math.min(dpr, 1.25)
-        : Math.min(Math.max(dpr, 1.5), 2);
+    const pr = q === 0 ? 0.6
+      : q === 1 ? Math.min(dpr, G.isMobile ? 1.0 : 1.25)
+        : (G.isMobile ? Math.min(Math.max(dpr, 1.0), 1.5) : Math.min(Math.max(dpr, 1.5), 2));
 
     G.renderer.setPixelRatio(pr);
     G.renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -5292,9 +5346,11 @@
     G.fogMul = cfg.fogMul;
     if (G.dust) G.dust.visible = cfg.dust;
 
-    // постобработка: низкая — без неё, средняя — грейд с MSAA 2x, высокая — bloom с MSAA 4x
+    // постобработка: низкая — без неё, средняя — грейд с MSAA 2x,
+    // высокая — bloom (на телефоне MSAA 2x и один проход размытия)
     if (window.PostFX) {
-      PostFX.setEnabled(q >= 1, q >= 2 ? 'bloom' : 'grade', q >= 2 ? 4 : (q >= 1 ? 2 : 0));
+      const samples = q >= 2 ? (G.isMobile ? 2 : 4) : (q >= 1 ? 2 : 0);
+      PostFX.setEnabled(q >= 1, q >= 2 ? 'bloom' : 'grade', samples);
       PostFX.setSize(window.innerWidth, window.innerHeight, G.renderer.getPixelRatio());
     }
     if (World.theme) applyTheme();

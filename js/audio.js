@@ -10,11 +10,21 @@ window.Snd = (function () {
 
   const S = {
     ctx: null, master: null, pre: null, comp: null, lim: null,
-    revIn: null, rev: null, revOut: null,
+    revIn: null, rev: null, revOut: null, echoIn: null,
     noise: null, ambBus: null, ambNodes: null,
     ambOn: false, space: 'yard', wet: 0.22,
     volume: 0.9, ready: false, voices: 0
   };
+
+  // освобождение узлов: без этого отработавшие графы копятся и аудио-поток «захлёбывается»
+  function release(nodes, after) {
+    const ms = Math.max(80, (after || 1) * 1000);
+    setTimeout(function () {
+      for (let i = 0; i < nodes.length; i++) {
+        try { nodes[i].disconnect(); } catch (e) { /* уже отключён */ }
+      }
+    }, ms);
+  }
 
   const SPEED_OF_SOUND = 343;
 
@@ -95,7 +105,8 @@ window.Snd = (function () {
     if (S.ready) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    const ctx = new AC();
+    let ctx;
+    try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); }
     S.ctx = ctx;
 
     // мастер-цепочка: громкость → срез низа → эквалайзер → компрессор → лимитер
@@ -144,6 +155,23 @@ window.Snd = (function () {
     rev.connect(revOut);
     revOut.connect(master);
 
+    // ---------- постоянная линия эха для выстрелов ----------
+    // раньше задержка с обратной связью создавалась на каждый выстрел и
+    // никогда не отключалась — после сотен выстрелов аудио-поток начинал
+    // трещать и «проглатывать» звуки. Теперь одна линия на всё.
+    const echoIn = ctx.createGain();
+    echoIn.gain.value = 1;
+    const echoD = ctx.createDelay(0.5);
+    echoD.delayTime.value = 0.095;
+    const echoFb = ctx.createGain();
+    echoFb.gain.value = 0.15;
+    const echoLp = ctx.createBiquadFilter();
+    echoLp.type = 'lowpass'; echoLp.frequency.value = 1700;
+    const echoOut = ctx.createGain();
+    echoOut.gain.value = 0.2;
+    echoIn.connect(echoD); echoD.connect(echoLp); echoLp.connect(echoFb); echoFb.connect(echoD);
+    echoLp.connect(echoOut); echoOut.connect(master);
+
     // ---------- шумовой буфер ----------
     S.noise = makeNoise(2.2);
 
@@ -154,6 +182,7 @@ window.Snd = (function () {
     S.revIn = revIn;
     S.rev = rev;
     S.revOut = revOut;
+    S.echoIn = echoIn;
     S.ready = true;
     ctx.onstatechange = function () {
       if (ctx.state === 'suspended' && !document.hidden) ctx.resume();
@@ -231,7 +260,7 @@ window.Snd = (function () {
   // ============================================================
   function shot(kind, dist, pan, isLocal) {
     if (!S.ready) return;
-    if (!canPlay(20)) return;
+    if (!canPlay(24)) return;
     const ctx = S.ctx;
     dist = dist || 0;
     const cfg = SHOT[kind] || SHOT.rifle;
@@ -258,23 +287,16 @@ window.Snd = (function () {
 
     const v = 0.92 + Math.random() * 0.16;
     const rate = 0.92 + Math.random() * 0.16;
+    const cleanup = [out, lp, panNode, revSend];
+    if (!S.clipCurve) S.clipCurve = softClip(2.2);
 
-    // 1) короткий резкий щелчок (атака)
+    // 1) щелчок-хлопок (высокие): короткая атака + быстрый спад
     {
-      const n = noiseBurst(t, 0.03, rate * 1.25);
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass'; hp.frequency.value = cfg.crack * 1.1;
-      const g = ctx.createGain();
-      env(g, t, 0.0008, 0.022, 0.8 * v);
-      n.connect(hp); hp.connect(g); g.connect(out);
-    }
-    // 2) щелчок-хлопок (высокие)
-    {
-      const n = noiseBurst(t, 0.06, rate * 1.1);
+      const n = noiseBurst(t, 0.06, rate * 1.15);
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass'; hp.frequency.value = cfg.crack;
       const g = ctx.createGain();
-      env(g, t, 0.0015, 0.05, 0.75 * v);
+      env(g, t, 0.001, 0.048, 0.95 * v);
       n.connect(hp); hp.connect(g); g.connect(out);
     }
     // 3) тело выстрела (свип вниз)
@@ -299,7 +321,7 @@ window.Snd = (function () {
       const g = ctx.createGain();
       env(g, t, 0.002, 0.2, 0.55 * cfg.punch);
       const sat = ctx.createWaveShaper();
-      sat.curve = softClip(2.2);
+      sat.curve = S.clipCurve;
       o.connect(g); g.connect(sat); sat.connect(out);
       const sub = ctx.createOscillator();
       sub.type = 'sine';
@@ -333,16 +355,14 @@ window.Snd = (function () {
       env(g, t + 0.01, 0.012, tl, (0.25 + 0.2 * far) * cfg.loud);
       n.connect(f); f.connect(g); g.connect(out);
     }
-    // 7) «эхо двора» — короткий слэпбэк (в помещении его роль берёт реверб)
+    // 7) «эхо двора» — посылка в постоянную линию задержки (в помещении тише,
+    // там хвост даёт реверб); никаких новых петель обратной связи на каждый выстрел
     if (dist < 46 && S.space !== 'warehouse') {
-      const dly = ctx.createDelay(0.5);
-      dly.delayTime.value = 0.085 + Math.random() * 0.03;
-      const fb = ctx.createGain(); fb.gain.value = 0.15;
-      const dg = ctx.createGain(); dg.gain.value = 0.2;
-      const df = ctx.createBiquadFilter();
-      df.type = 'lowpass'; df.frequency.value = 1700;
-      out.connect(dly); dly.connect(df); df.connect(fb); fb.connect(dly);
-      df.connect(dg); dg.connect(panNode);
+      const es = ctx.createGain();
+      es.gain.value = clamp(1 - dist / 46, 0, 1) * (isLocal ? 0.85 : 0.95);
+      out.connect(es);
+      es.connect(S.echoIn);
+      cleanup.push(es);
     }
     // 8) гильза
     if (dist < 14) {
@@ -357,6 +377,7 @@ window.Snd = (function () {
       o.connect(g); g.connect(panNode);
       o.start(ct); o.stop(ct + 0.14);
     }
+    release(cleanup, delay + cfg.tail * 2.2 + 1.2);
   }
 
   // ============================================================
@@ -445,6 +466,7 @@ window.Snd = (function () {
       r2.connect(rg2); rg2.connect(out);
       r2.start(t); r2.stop(t + 0.14);
     }
+    release([out, p, rev], 0.9 + (isLocal ? 0 : Math.min(dist / SPEED_OF_SOUND, 0.2)));
   }
 
   // ============================================================
@@ -476,6 +498,7 @@ window.Snd = (function () {
     env(rg, t, 0.001, 0.055, peak * 0.12);
     r.connect(rg); rg.connect(p);
     r.start(t); r.stop(t + 0.09);
+    release([p, g, bp], len + 0.5);
   }
 
   function reload(kind) {
@@ -547,6 +570,7 @@ window.Snd = (function () {
     o.start(t); o.stop(t + 0.18);
     const rev = ctx.createGain(); rev.gain.value = 0.1;
     og.connect(rev); rev.connect(S.revIn);
+    release([ng, og, rev], 1);
   }
 
   // попадание ножом: глухой удар + короткий металлический звон
@@ -578,6 +602,7 @@ window.Snd = (function () {
     env(rg, t, 0.002, 0.28, 0.12);
     ring.connect(rg); rg.connect(out);
     ring.start(t); ring.stop(t + 0.32);
+    release([out], 0.8);
   }
 
   // достаём нож
@@ -593,6 +618,7 @@ window.Snd = (function () {
     const g = S.ctx.createGain();
     env(g, t, 0.02, 0.13, 0.06);
     n.connect(f); f.connect(g); g.connect(S.master);
+    release([g, f], 0.6);
   }
   function switchWeapon() {
     if (!S.ready) return;
@@ -604,6 +630,7 @@ window.Snd = (function () {
     const g = S.ctx.createGain();
     env(g, t + 0.02, 0.02, 0.11, 0.07);
     n.connect(f); f.connect(g); g.connect(S.master);
+    release([g, f], 0.6);
     click(t + 0.18, 2600, 0.22, 0.03, 0.1);
   }
 
@@ -633,6 +660,7 @@ window.Snd = (function () {
     const ng = ctx.createGain();
     env(ng, t, 0.0006, 0.014, 0.35);
     n.connect(hp); hp.connect(ng); ng.connect(out);
+    release([out], 0.6);
   }
 
   // урон взглядом: дерево, бетон, мешковина, металл
@@ -729,6 +757,7 @@ window.Snd = (function () {
       env(gg, t + 0.02, 0.006, 0.11, 0.18);
       grit.connect(hpf); hpf.connect(gg); gg.connect(out);
     }
+    release([out, p, rev], 1.2 + Math.min(dist / SPEED_OF_SOUND, 0.25));
   }
 
   function whizz(pan) {
@@ -756,6 +785,7 @@ window.Snd = (function () {
     const cg = ctx.createGain();
     env(cg, t, 0.0006, 0.012, 0.3);
     c.connect(chp); chp.connect(cg); cg.connect(out);
+    release([out, p], 0.8);
   }
 
   // сердцебиение при низком здоровье: два глухих удара
@@ -775,6 +805,7 @@ window.Snd = (function () {
       o.connect(g); g.connect(out);
       o.start(t + off); o.stop(t + off + 0.22);
     });
+    release([out], 0.8);
   }
 
   function hurt() {
@@ -798,6 +829,7 @@ window.Snd = (function () {
     const ng = ctx.createGain();
     env(ng, t, 0.002, 0.14, 0.4);
     n.connect(lp); lp.connect(ng); ng.connect(out);
+    release([out, rev], 1);
   }
 
   function death() {
@@ -823,6 +855,7 @@ window.Snd = (function () {
     const ng = ctx.createGain();
     env(ng, t, 0.02, 0.5, 0.22);
     n.connect(lp); lp.connect(ng); ng.connect(out);
+    release([out, rev], 1.6);
   }
 
   function killConfirmed() {
@@ -845,6 +878,7 @@ window.Snd = (function () {
       o2.connect(g2); g2.connect(out);
       o2.start(t + i * 0.07); o2.stop(t + i * 0.07 + 0.14);
     });
+    release([out], 0.9);
   }
 
   function spawn() {
@@ -865,6 +899,7 @@ window.Snd = (function () {
     const ng = ctx.createGain();
     env(ng, t, 0.03, 0.26, 0.1);
     n.connect(bp); bp.connect(ng); ng.connect(out);
+    release([out], 0.9);
   }
 
   function ui() {
@@ -886,6 +921,7 @@ window.Snd = (function () {
       env(g, t, 0.002, 0.05, 0.05);
       o.connect(g); g.connect(S.master);
       o.start(t); o.stop(t + 0.06);
+      release([g], 0.3);
     } else {
       click(t, 760 + p * 620, 0.26, 0.03, 0.02);
       const o = ctx.createOscillator();
@@ -896,6 +932,7 @@ window.Snd = (function () {
       env(g, t, 0.003, 0.07, 0.12);
       o.connect(g); g.connect(S.master);
       o.start(t); o.stop(t + 0.09);
+      release([g], 0.3);
     }
   }
 
@@ -930,6 +967,7 @@ window.Snd = (function () {
     const cg = ctx.createGain();
     env(cg, t, 0.0006, 0.014, 0.12);
     c.connect(hp); hp.connect(cg); cg.connect(g);
+    release([g, rev], 0.7);
   }
 
   // взрыв рыбы: удар, низкий гул, хвост и разлетающиеся обломки
@@ -992,6 +1030,7 @@ window.Snd = (function () {
       env(bg, bt, 0.002, 0.05 + Math.random() * 0.07, 0.09 + Math.random() * 0.12);
       bn.connect(bf); bf.connect(bg); bg.connect(out);
     }
+    release([out, rev, pan], 5);
   }
 
   // покупка в магазине: двойной «кассовый» щелчок
@@ -1016,6 +1055,7 @@ window.Snd = (function () {
     env(g, t, 0.004, 0.14, 0.05);
     o.connect(g); g.connect(S.master);
     o.start(t); o.stop(t + 0.18);
+    release([g], 0.5);
   }
 
   // ============================================================

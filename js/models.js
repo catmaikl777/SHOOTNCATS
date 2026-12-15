@@ -49,6 +49,64 @@ window.Models = (function () {
     return m;
   }
 
+  // Склейка статических мешей внутри одной группы по материалам.
+  // Кот собран из десятков примитивов, и каждый рисовался отдельным
+  // draw call'ом (и в основном проходе, и в карте теней). Группы
+  // (ноги, руки, голова, хвост) остаются — анимация не страдает.
+  function mergeStatic(group) {
+    const buckets = new Map();
+    const kids = group.children.slice();
+    for (let i = 0; i < kids.length; i++) {
+      const ch = kids[i];
+      if (!ch.isMesh || ch.isSkinnedMesh || Array.isArray(ch.material)) continue;
+      let arr = buckets.get(ch.material);
+      if (!arr) { arr = []; buckets.set(ch.material, arr); }
+      arr.push(ch);
+    }
+    buckets.forEach(function (list, mat) {
+      if (list.length < 2) return;
+      let total = 0;
+      const geos = list.map(function (m) {
+        m.updateMatrix();
+        const src = m.geometry;
+        const g = src.index ? src.toNonIndexed() : src.clone();
+        g.applyMatrix4(m.matrix);
+        total += g.attributes.position.count;
+        return g;
+      });
+      const pos = new Float32Array(total * 3);
+      const nor = new Float32Array(total * 3);
+      const uv = new Float32Array(total * 2);
+      let off = 0;
+      geos.forEach(function (g) {
+        const n = g.attributes.position.count;
+        pos.set(g.attributes.position.array, off * 3);
+        if (g.attributes.normal) nor.set(g.attributes.normal.array, off * 3);
+        if (g.attributes.uv) uv.set(g.attributes.uv.array, off * 2);
+        off += n;
+        g.dispose();
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      list.forEach(function (m) {
+        group.remove(m);
+        m.geometry.dispose();
+      });
+    });
+  }
+
+  function mergeTree(root) {
+    const groups = [];
+    root.traverse(function (o) { if (o.isGroup) groups.push(o); });
+    for (let i = groups.length - 1; i >= 0; i--) mergeStatic(groups[i]);
+  }
+
   // ============================================================
   //  ПОРОДЫ / ОКРАСЫ
   // ============================================================
@@ -235,6 +293,11 @@ window.Models = (function () {
     return g;
   }
   function buildWeapon(kind, skin, cat) {
+    const g = buildWeaponRaw(kind, skin, cat);
+    mergeTree(g);
+    return g;
+  }
+  function buildWeaponRaw(kind, skin, cat) {
     const g = new THREE.Group();
     const sc = skin || { metal: 0x50555c, wood: 0x7d4a22, dark: 0x272a2e };
     const metal = new THREE.MeshStandardMaterial({ color: sc.metal, roughness: 0.42, metalness: 0.65 });
@@ -789,6 +852,8 @@ window.Models = (function () {
     root.traverse(function (o) {
       if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
     });
+    // после склейки частей остаются только группы для анимации
+    mergeTree(root);
 
     return root;
   }
