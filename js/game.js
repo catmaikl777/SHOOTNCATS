@@ -1085,6 +1085,7 @@
     updateAmmoHud();
     updatePickupHud();
     Snd.switchWeapon();
+    netWeaponChanged(p.weapon);
     return true;
   }
 
@@ -1153,16 +1154,22 @@
     return true;
   }
 
+  function netWeaponChanged(id) {
+    if (G.mode === 'online' && Net.connected) Net.send({ t: 'act', a: 'switch', w: id || G.me.weapon });
+  }
+
   function equipWeapon(id) {
     const p = G.me;
     const w = WEAPONS[id];
     if (!p || !w || !ownsWeapon(p, id)) return;
+    const changed = p.weapon !== id;
     p.weapon = id;
     p.nextShot = 0;
     p.reloading = 0;
     p.fireLatch = false;
     buildViewmodel();
     updateAmmoHud();
+    if (changed) netWeaponChanged(id);
   }
 
   function startReload() {
@@ -1174,6 +1181,7 @@
     if (st.reserve <= 0) return;
     p.reloading = w.reload;
     Snd.reload(p.weapon);
+    if (G.mode === 'online' && Net.connected) Net.send({ t: 'act', a: 'reload', d: +w.reload.toFixed(2) });
   }
 
   function switchWeapon() {
@@ -1193,6 +1201,7 @@
     if (p.weapon === 'knife') Snd.knifeOut(); else Snd.switchWeapon();
     updateAmmoHud();
     $('weaponName').textContent = WEAPONS[p.weapon].name;
+    netWeaponChanged(p.weapon);
   }
 
   // прямой выбор слота: 1 — основное, 2 — пистолет, 3 — нож
@@ -1297,6 +1306,7 @@
     p.nextShot = G.time + 60 / w.rpm;
     G.vmSwingT = 0.36;
     Snd.melee();
+    if (G.mode === 'online' && Net.connected) Net.send({ t: 'act', a: 'swing' });
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     let best = null, bestD = 1e9;
     G.players.forEach(function (o) {
@@ -2097,8 +2107,8 @@
     }
 
     if (parts.armL && parts.armR) {
-      parts.armL.rotation.x = -0.34 - swing * 0.16;
-      parts.armR.rotation.x = -0.42 + swing * 0.16;
+      parts.armL.rotation.x = 0.58 - swing * 0.09;
+      parts.armR.rotation.x = 0.52 + swing * 0.06;
     }
 
     // хвост живёт своей жизнью
@@ -2110,6 +2120,122 @@
         s.rotation.x = s.userData.baseX + Math.sin(t * 0.7 - i * 0.4) * 0.045;
       }
     }
+
+    // оружие в руках: модель по текущему стволу и анимации
+    updateCharacterWeapon(p, dt, parts, spd);
+  }
+
+  // ============================================================
+  //  ОРУЖИЕ В РУКАХ БОТОВ И СЕТЕВЫХ ИГРОКОВ
+  // ============================================================
+  function syncCharacterWeapon(p) {
+    if (!p || !p.model) return;
+    const parts = p.model.userData.parts;
+    if (!parts || !parts.gunMount) return;
+    const kind = p.weapon || DEFAULT_PISTOL;
+    if (p.model.userData.weaponKind !== kind) Models.setCharacterWeapon(p.model, kind, null);
+  }
+
+  function charWeaponAnim(p) {
+    if (!p || !p.model) return null;
+    let a = p.model.userData.anim;
+    if (!a) {
+      a = p.model.userData.anim = {
+        kick: 0, reload: 0, reloadDur: 1.6,
+        switchT: 0, switchDur: 0.3,
+        swingT: 0, swingDur: 0.36, melee: false, bobT: 0
+      };
+    }
+    return a;
+  }
+
+  function charWeaponFire(p) {
+    const a = charWeaponAnim(p);
+    if (a) a.kick = Math.min(1.7, (a.kick || 0) + 1);
+  }
+  function charWeaponReload(p, dur) {
+    const a = charWeaponAnim(p);
+    if (!a) return;
+    a.reload = Math.max(0.3, dur || 1.6);
+    a.reloadDur = a.reload;
+  }
+  function charWeaponSwitch(p) {
+    const a = charWeaponAnim(p);
+    if (!a) return;
+    a.switchT = a.switchDur = 0.3;
+    a.reload = 0;
+  }
+  function charWeaponSwing(p) {
+    const a = charWeaponAnim(p);
+    if (!a) return;
+    a.swingT = a.swingDur = 0.36;
+  }
+
+  function updateCharacterWeapon(p, dt, parts, spd) {
+    const mount = parts.gunMount;
+    if (!mount) return;
+    syncCharacterWeapon(p);
+    const a = charWeaponAnim(p);
+    if (!a) return;
+    if (!mount.userData.base) mount.userData.base = mount.position.clone();
+    const base = mount.userData.base;
+
+    a.kick = Math.max(0, (a.kick || 0) - dt * 7.5);
+
+    // смена оружия: ствол поднимается из опущенного положения
+    let sw = 0;
+    if (a.switchT > 0) {
+      a.switchT = Math.max(0, a.switchT - dt);
+      const u = 1 - a.switchT / (a.switchDur || 0.3);
+      sw = 1 - u * u * (3 - 2 * u);
+      sw = Math.max(0, Math.min(1, sw));
+    }
+
+    // перезарядка: ствол опускается и наклоняется, потом возвращается
+    let rl = 0, rr = 0, ry = 0;
+    if (a.reload > 0) {
+      a.reload = Math.max(0, a.reload - dt);
+      const u = 1 - a.reload / (a.reloadDur || 1.6);
+      const s = Math.sin(Math.PI * Math.min(1, u * 1.05));
+      rl = -s * 0.15;
+      rr = -s * 0.62;
+      ry = Math.sin(Math.PI * u) * 0.4;
+    }
+
+    // удар ножом: замах → быстрый выпад → возврат
+    let px = 0, py = 0, pz = 0, push = 0;
+    if (a.swingT > 0) {
+      a.swingT = Math.max(0, a.swingT - dt);
+      const t = 1 - a.swingT / (a.swingDur || 0.36);
+      if (t < 0.24) {
+        const u = t / 0.24, e = u * u * (3 - 2 * u);
+        px = 0.55 * e; py = -0.55 * e; pz = 0.35 * e; push = 0.05 * e;
+      } else if (t < 0.5) {
+        const u = (t - 0.24) / 0.26, e = 1 - Math.pow(1 - u, 3);
+        px = 0.55 - 1.2 * e; py = -0.55 + 1.55 * e; pz = 0.35 - 1.05 * e; push = 0.05 - 0.3 * e;
+      } else {
+        const u = (t - 0.5) / 0.5, e = u * u * (3 - 2 * u);
+        px = -0.65 * (1 - e); py = 1.0 * (1 - e); pz = -0.7 * (1 - e); push = -0.25 * (1 - e);
+      }
+    }
+
+    // покачивание при ходьбе
+    const moving = Math.min(1, (spd || 0) / 5.35);
+    a.bobT = (a.bobT || 0) + dt * (5 + moving * 9);
+    const bobY = Math.abs(Math.sin(a.bobT)) * 0.012 * moving;
+    const bobX = Math.sin(a.bobT) * 0.008 * moving;
+    const kick = a.kick || 0;
+
+    mount.position.set(
+      base.x + bobX,
+      base.y + bobY + rl - sw * 0.16 - kick * 0.012,
+      base.z - push + kick * 0.055 + sw * 0.05
+    );
+    mount.rotation.set(
+      kick * 0.16 + rr + px - sw * 0.55,
+      -0.03 + ry * 0.22 + py,
+      ry * 0.5 + pz - sw * 0.22
+    );
   }
 
   // ============================================================
@@ -2696,6 +2822,8 @@
     const end = eye.clone().addScaledVector(dir, endT);
 
     spawnTracer(eye, end);
+    spawnFlash(eye, end);
+    charWeaponFire(b);
     // звук выстрела бота
     const distToMe = b.pos.distanceTo(G.me ? G.me.pos : end);
     Snd.shot('rifle', distToMe, panOf(b.pos), false);
@@ -2922,6 +3050,11 @@
       p.target.x = msg.x; p.target.y = msg.y; p.target.z = msg.z;
       p.target.yaw = msg.yaw; p.target.pitch = msg.pitch || 0;
       p.target.crouch = !!msg.c;
+      // оружие в руках удалённого игрока
+      if (msg.w && WEAPONS[msg.w] && p.weapon !== msg.w) {
+        p.weapon = msg.w;
+        if (p.model) { syncCharacterWeapon(p); charWeaponSwitch(p); }
+      }
       const wasDead = p.dead;
       p.dead = !!msg.d;
       p.lastSeen = G.time;
@@ -2944,9 +3077,27 @@
       if (p.model && !p.model.visible && !p.dead) p.model.visible = true;
       return;
     }
+    if (msg.t === 'act') {
+      const p = G.players.get(msg.f);
+      if (!p || p.isMe) return;
+      if (msg.a === 'reload') charWeaponReload(p, msg.d);
+      else if (msg.a === 'swing') charWeaponSwing(p);
+      else if (msg.a === 'switch') {
+        if (msg.w && WEAPONS[msg.w]) {
+          p.weapon = msg.w;
+          if (p.model) { syncCharacterWeapon(p); charWeaponSwitch(p); }
+        }
+      }
+      return;
+    }
     if (msg.t === 'shot') {
       const p = G.players.get(msg.f);
       if (!p) return;
+      if (msg.w && WEAPONS[msg.w] && p.weapon !== msg.w) {
+        p.weapon = msg.w;
+        if (p.model) { syncCharacterWeapon(p); charWeaponSwitch(p); }
+      }
+      charWeaponFire(p);
       const o = msg.o ? new THREE.Vector3(msg.o[0], msg.o[1], msg.o[2])
         : new THREE.Vector3(p.pos.x, p.pos.y + 1.5, p.pos.z);
       let end = null;
@@ -3045,7 +3196,8 @@
       t: 'state',
       x: +G.me.pos.x.toFixed(2), y: +G.me.pos.y.toFixed(2), z: +G.me.pos.z.toFixed(2),
       yaw: +G.me.yaw.toFixed(3), pitch: +G.me.pitch.toFixed(3),
-      c: G.me.crouch ? 1 : 0, d: G.me.dead ? 1 : 0, k: G.me.palette | 0
+      c: G.me.crouch ? 1 : 0, d: G.me.dead ? 1 : 0, k: G.me.palette | 0,
+      w: G.me.weapon
     });
   }
 

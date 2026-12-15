@@ -292,12 +292,12 @@ window.Models = (function () {
     g.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     return g;
   }
-  function buildWeapon(kind, skin, cat) {
-    const g = buildWeaponRaw(kind, skin, cat);
+  function buildWeapon(kind, skin, cat, noArms) {
+    const g = buildWeaponRaw(kind, skin, cat, noArms);
     mergeTree(g);
     return g;
   }
-  function buildWeaponRaw(kind, skin, cat) {
+  function buildWeaponRaw(kind, skin, cat, noArms) {
     const g = new THREE.Group();
     const sc = skin || { metal: 0x50555c, wood: 0x7d4a22, dark: 0x272a2e };
     const glowCol = sc.glow || 0x000000;
@@ -312,7 +312,9 @@ window.Models = (function () {
     const furMat = furMaterial(CATS[ci].fur);
     const padMat = new THREE.MeshStandardMaterial({ color: 0xe0a0a0, roughness: 0.75, metalness: 0 });
 
+    // в мире оружие носят без «рук» вьюмодели
     function paw(x, y, z, rx, ry, rz, mirror) {
+      if (noArms) return null;
       const p = pawMesh(furMat, padMat, mirror);
       p.position.set(x, y, z);
       p.rotation.set(rx || 0, ry || 0, rz || 0);
@@ -321,6 +323,7 @@ window.Models = (function () {
       return p;
     }
     function forearm(x, y, z, rx, len) {
+      if (noArms) return null;
       const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, (len || 0.16) * 0.85, 5, 12), furMat);
       m.position.set(x, y, z);
       m.rotation.x = rx;
@@ -771,23 +774,26 @@ window.Models = (function () {
     head.add(tag);
 
     // ---------- лапы-руки ----------
+    // держат оружие перед собой: плечи вперёд, предплечья сведены к стволу
     const armL = new THREE.Group(), armR = new THREE.Group();
     armL.position.set(-0.225, 1.28, 0);
     armR.position.set(0.225, 1.28, 0);
     upper.add(armL); upper.add(armR);
-    [[armL, -1, -0.34, 0.16], [armR, 1, -0.42, 0.1]].forEach(function (pair) {
+    let elbowL = null, elbowR = null;
+    [[armL, -1, 0.58, 0.35], [armR, 1, 0.52, -0.16]].forEach(function (pair) {
       const g = pair[0], s = pair[1];
       sph(0.072, 0, 0, 0, mt.fur, g, 12);                 // плечо
       cap(0.055, 0.14, 0, -0.12, 0, mt.fur, g, 12);       // плечо-предплечье
       g.rotation.x = pair[2];
-      g.rotation.z = s * 0.12;
+      g.rotation.z = pair[3];
 
       // локоть
       const elbow = new THREE.Group();
       elbow.position.set(0, -0.22, 0);
-      elbow.rotation.x = -0.92 - pair[3];
-      elbow.rotation.z = -s * 0.2;
+      elbow.rotation.x = 0.78;
+      elbow.rotation.z = -pair[3] * 1.3;
       g.add(elbow);
+      if (s < 0) elbowL = elbow; else elbowR = elbow;
 
       cap(0.047, 0.13, 0, -0.08, 0, mt.fur, elbow, 12);
       const paw = sph(0.06, 0, -0.185, 0, mt.fur, elbow, 14);
@@ -827,27 +833,21 @@ window.Models = (function () {
     const tip = sph(0.019, 0, 0.095, 0, mt.belly, parentSeg, 10);
     tip.scale.set(1, 1.25, 1);
 
-    // ---------- оружие ----------
-    const gun = new THREE.Group();
-    const gm = new THREE.MeshStandardMaterial({ color: 0x2a2d31, roughness: 0.45, metalness: 0.75 });
-    const gd = new THREE.MeshStandardMaterial({ color: 0x191b1e, roughness: 0.7, metalness: 0.1 });
-    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.09, 0.44), gm);
-    rec.position.set(0, 0, 0); gun.add(rec);
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.34, 8), gm);
-    bar.rotation.x = Math.PI / 2; bar.position.set(0, 0.02, -0.38); gun.add(bar);
-    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.16, 0.08), gd);
-    mag.position.set(0, -0.11, -0.06); mag.rotation.x = 0.25; gun.add(mag);
-    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.07, 0.2), gd);
-    stock.position.set(0, 0, 0.3); gun.add(stock);
-    gun.position.set(0.125, 1.16, -0.3);
-    gun.rotation.y = 0.1;
-    upper.add(gun);
+    // ---------- оружие в руках ----------
+    // сюда подставляется модель текущего ствола (Models.setCharacterWeapon)
+    const gunMount = new THREE.Group();
+    gunMount.position.set(0.12, 1.1, -0.34);
+    upper.add(gunMount);
 
     // позиции для попаданий
     root.userData.parts = {
       head: head, body: body, legL: legL, legR: legR,
-      armL: armL, armR: armR, gun: gun, tail: tail, tailSegs: tailSegs, upper: upperPivot
+      armL: armL, armR: armR, elbowL: elbowL, elbowR: elbowR,
+      gunMount: gunMount, gun: gunMount, tail: tail, tailSegs: tailSegs, upper: upperPivot
     };
+    root.userData.weaponKind = null;
+    root.userData.weaponModel = null;
+    root.userData.anim = null;
     root.userData.cat = mt.c;
     root.userData.catIndex = idx;
 
@@ -860,5 +860,43 @@ window.Models = (function () {
     return root;
   }
 
-  return { buildWeapon: buildWeapon, buildCharacter: buildCharacter, buildFish: buildFish, buildWeaponProp: buildWeaponProp, CATS: CATS, catIndex: catIndex };
+  // ---------- оружие в руках персонажа (боты и сетевые игроки) ----------
+  function setCharacterWeapon(model, kind, palette) {
+    if (!model) return;
+    const parts = model.userData && model.userData.parts;
+    if (!parts || !parts.gunMount) return;
+    const k = kind || 'pistol';
+    if (model.userData.weaponKind === k && parts.weaponModel) return;
+    const mount = parts.gunMount;
+    if (parts.weaponModel) {
+      mount.remove(parts.weaponModel);
+      parts.weaponModel.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+      parts.weaponModel = null;
+    }
+    let w = null;
+    try { w = buildWeapon(k, palette || null, model.userData.catIndex || 0, true); } catch (e) { w = null; }
+    if (w) {
+      const isKnife = k === 'knife';
+      w.scale.setScalar(isKnife ? 0.95 : 0.78);
+      w.position.set(0, isKnife ? 0.04 : 0, isKnife ? 0.06 : -0.04);
+      w.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
+      mount.add(w);
+      parts.weaponModel = w;
+    }
+    model.userData.weaponKind = k;
+    parts.weaponKind = k;
+    // смена ствола: короткий подъём из опущенного положения
+    model.userData.anim = {
+      kick: 0, reload: 0, reloadDur: 1.6,
+      switchT: 0.3, switchDur: 0.3,
+      swingT: 0, swingDur: 0.36, melee: k === 'knife',
+      bobT: 0
+    };
+  }
+
+  return {
+    buildWeapon: buildWeapon, buildCharacter: buildCharacter, buildFish: buildFish,
+    buildWeaponProp: buildWeaponProp, setCharacterWeapon: setCharacterWeapon,
+    CATS: CATS, catIndex: catIndex
+  };
 })();

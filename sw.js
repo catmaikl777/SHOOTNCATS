@@ -1,5 +1,5 @@
 /* SHOOT'N'CATS — офлайн-кеш оболочки */
-const CACHE = 'shootncats-v39';
+const CACHE = 'shootncats-v40';
 const ASSETS = [
   './',
   './index.html',
