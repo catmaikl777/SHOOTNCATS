@@ -29,7 +29,7 @@
     <div class="tb-block"><span class="tb-label">РАУНД</span><span id="roundVal">1/5</span></div>
     <div class="tb-block" id="tbTeam"><span class="tb-label">СЧЁТ</span><span id="teamVal">0 : 0</span></div>
     <div class="tb-block tb-timer"><span class="tb-label" id="timerLabel">РАУНД</span><span id="timerVal">4:00</span></div>
-    <div class="tb-block tb-right"><span id="netVal" class="net-ok">СЕТЬ —</span><span id="fpsVal" class="fps">60</span></div>
+    <div class="tb-block tb-right"><span id="netVal" class="net-wait">P2P…</span><span id="fpsVal" class="fps">60</span></div>
     <div class="tb-block tb-money" id="tbMoney"><span class="tb-label">БАЛАНС</span><span id="moneyVal">$800</span></div>
   </div>
 
@@ -202,7 +202,7 @@
       <button id="btnMarket" class="btn small">РЫНОК И СКИНЫ</button>
       <button id="btnSettings" class="btn small">НАСТРОЙКИ</button>
 
-      <p class="hint">Онлайн идёт через Firebase Realtime Database: своего сервера нет, отдельная настройка не нужна.</p>
+      <p class="hint">Онлайн: лобби и поиск комнаты работают через Firebase, а игровой трафик идёт напрямую между игроками по P2P (WebRTC).</p>
     </div>
 
     <div class="menu-footer">УПРАВЛЕНИЕ · левый стик — ход · свайп справа — обзор · огонь — большая кнопка</div>
@@ -239,7 +239,7 @@
       <button id="btnLeave" class="btn">ВЫЙТИ</button>
     </div>
 
-    <p class="hint">Запустите игру у друга, введите этот код в поле «КОД КОМНАТЫ» — вы окажетесь на одной карте. Если список игроков пуст дольше 20 секунд, нажмите «СЕТЬ» — транспорт мог отвалиться. В «Рыбабомбе» в бой пускает только при 2 или 4 игроках (1×1 или 2×2).</p>
+    <p class="hint">Запустите игру у друга, введите этот код в поле «КОД КОМНАТЫ» — вы окажетесь на одной карте. Если список игроков пуст дольше 20 секунд, нажмите «СЕТЬ» — переподключим лобби и прямой P2P-канал. Матч стартует, когда P2P-канал открыт у всех. В «Рыбабомбе» в бой пускает только при 2 или 4 игроках (1×1 или 2×2).</p>
   </div>
 </div>
 
@@ -257,11 +257,6 @@
       <div class="switch-row">
         <span>Инверсия мыши по Y</span>
         <button id="invertBtn" class="switch"><i></i></button>
-      </div>
-
-      <div class="switch-row">
-        <span>Прямой канал (P2P)</span>
-        <button id="rtcBtn" class="switch"><i></i></button>
       </div>
 
       <div class="pick-row">

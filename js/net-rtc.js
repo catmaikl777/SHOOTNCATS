@@ -1,18 +1,21 @@
 // ============================================================
 //  ПРЯМОЙ КАНАЛ МЕЖДУ ИГРОКАМИ (WebRTC)
-//  Firebase остаётся для лобби и рукопожатия, игровой трафик
-//  идёт напрямую между компьютерами.
+//  Firebase остаётся только для лобби, списка игроков и рукопожатия;
+//  игровые сообщения идут напрямую между компьютерами и через Firebase
+//  не отправляются и не принимаются.
 //
 //  Два канала на каждого игрока:
 //   - rel  : надёжный упорядоченный — события (hit, died, round, sync...)
 //   - fast : ненадёжный неупорядоченный — частые state/shot и пинг,
-//            чтобы потеря пакета не стопорила очередь.
-//  Отправка по-пирово: у кого канал открыт — P2P, кому нет — через Firebase
-//  с тем же id сообщения (_m), на приёме дубли отбрасываются.
+//            чтобы потеря пакета не стопорила очередь; если fast закрыт,
+//            сообщение уходит по rel того же игрока.
+//  Надёжные сообщения, не заставшие канал открытым, ждут в локальной
+//  очереди (3 с) и уходят при открытии rel; частые — отбрасываются.
 // ============================================================
 window.RTC = (function () {
-  const STORE_KEY = 'dustyard.net.v1';
   const FAST_TYPES = { state: 1, shot: 1 };
+  const PENDING_TTL = 3000;
+  const PENDING_MAX = 120;
 
   const ICE = {
     iceServers: [
@@ -33,23 +36,9 @@ window.RTC = (function () {
   let seq = 0;
 
   const seen = new Map();      // peerId -> Set(id сообщений)
+  const pending = new Map();   // peerId -> [{ text, ts }] надёжные сообщения в ожидании канала
   const rttList = [];
-  const stats = { sent: 0, recv: 0, fallback: 0, rtt: 0, raw: 0, jitter: 0, ok: false };
-
-  function loadPref() {
-    try {
-      const v = localStorage.getItem(STORE_KEY);
-      if (v === 'fb') enabled = false;
-      if (v === 'rtc') enabled = true;
-    } catch (e) { }
-  }
-
-  function setEnabled(on) {
-    enabled = !!on;
-    try { localStorage.setItem(STORE_KEY, enabled ? 'rtc' : 'fb'); } catch (e) { }
-    if (!enabled) closeAll();
-    else syncAll();
-  }
+  const stats = { sent: 0, recv: 0, dropped: 0, queued: 0, rtt: 0, raw: 0, jitter: 0, ok: false };
 
   function supported() {
     return typeof RTCPeerConnection === 'function';
@@ -76,6 +65,18 @@ window.RTC = (function () {
     return !!(enabled && anyOpen());
   }
 
+  // готов ли прямой канал ко всем игрокам комнаты (без этого матч не стартует)
+  function ready() {
+    if (!enabled) return false;
+    const ids = others();
+    if (!ids.length) return false;
+    for (let i = 0; i < ids.length; i++) {
+      const e = peers.get(ids[i]);
+      if (!e || !e.dcRel || e.dcRel.readyState !== 'open') return false;
+    }
+    return true;
+  }
+
   // ---------- дедупликация ----------
   function isDup(from, id) {
     if (id === undefined || id === null) return false;
@@ -91,22 +92,69 @@ window.RTC = (function () {
   }
 
   // ---------- отправка ----------
-  // возвращает { sent, failed }: сколько пиров получили по каналу и сколько нет
+  function queuePending(id, text) {
+    let q = pending.get(id);
+    if (!q) { q = []; pending.set(id, q); }
+    q.push({ text: text, ts: Date.now() });
+    while (q.length > PENDING_MAX) { q.shift(); stats.dropped++; }
+    stats.queued++;
+  }
+
+  function flushPending(id) {
+    const e = peers.get(id);
+    const dc = e && e.dcRel;
+    const q = pending.get(id);
+    if (!q || !q.length) return;
+    pending.delete(id);
+    if (!dc || dc.readyState !== 'open') return;
+    const now = Date.now();
+    for (let i = 0; i < q.length; i++) {
+      if (now - q[i].ts > PENDING_TTL) { stats.dropped++; continue; }
+      try { dc.send(q[i].text); stats.sent++; }
+      catch (err) { stats.dropped++; }
+    }
+  }
+
+  function dropStalePending() {
+    const now = Date.now();
+    pending.forEach(function (q, id) {
+      const e = peers.get(id);
+      if (!e) { pending.delete(id); stats.dropped += q.length; return; }
+      while (q.length && now - q[0].ts > PENDING_TTL) { q.shift(); stats.dropped++; }
+      if (!q.length) pending.delete(id);
+    });
+  }
+
+  // Отправка всем игрокам строго по P2P, без публикации в Firebase.
+  //   sent   — ушло сразу по каналу
+  //   queued — надёжное сообщение ждёт открытия rel (уйдёт при onopen)
+  //   failed — потеряно (для state/shot канала нет)
   function channelSend(obj) {
     const kind = FAST_TYPES[obj.t] ? 'fast' : 'rel';
     const text = JSON.stringify(obj);
-    let sent = 0, failed = 0;
-    peers.forEach(function (e) {
-      const dc = kind === 'fast' ? e.dcFast : e.dcRel;
-      if (dc && dc.readyState === 'open') {
-        try { dc.send(text); sent++; }
-        catch (err) { failed++; }
+    const ids = others();
+    peers.forEach(function (e, id) { if (ids.indexOf(id) < 0) ids.push(id); });
+    let sent = 0, queued = 0, failed = 0;
+    ids.forEach(function (id) {
+      const e = peers.get(id);
+      let dc = null;
+      if (kind === 'fast') {
+        // быстрый канал неупорядоченный; если он закрыт — идём по тому же
+        // P2P-соединению надёжным каналом, но не через Firebase
+        dc = e && (e.dcFast && e.dcFast.readyState === 'open' ? e.dcFast
+          : (e.dcRel && e.dcRel.readyState === 'open' ? e.dcRel : null));
       } else {
-        failed++;
+        dc = e && e.dcRel && e.dcRel.readyState === 'open' ? e.dcRel : null;
       }
+      if (dc) {
+        try { dc.send(text); sent++; return; }
+        catch (err) { /* ниже поставим в очередь или потеряем */ }
+      }
+      if (kind === 'rel') { queuePending(id, text); queued++; }
+      else { failed++; stats.dropped++; }
     });
     if (sent) stats.sent++;
-    return { sent: sent, failed: failed };
+    return { sent: sent, queued: queued, failed: failed };
   }
 
   function signal(to, k, data) {
@@ -126,19 +174,36 @@ window.RTC = (function () {
     const e = peers.get(peerId);
     if (!e) return;
     if (kind === 'fast') e.dcFast = dc; else e.dcRel = dc;
-    dc.onopen = function () { stats.ok = true; };
+    dc.onopen = function () {
+      stats.ok = true;
+      if (kind === 'rel') flushPending(peerId);
+    };
     dc.onclose = function () {
       if (kind === 'fast' && e.dcFast === dc) e.dcFast = null;
       if (kind === 'rel' && e.dcRel === dc) e.dcRel = null;
       stats.ok = !!(e.dcRel && e.dcRel.readyState === 'open');
-      if (enabled && !e.dcRel && !e.dcFast) scheduleRetry();
+      if (!enabled) return;
+      if (kind === 'rel') schedulePeerRefresh(peerId, e);
+      else if (!e.dcRel && !e.dcFast) scheduleRetry();
     };
     dc.onmessage = function (ev) { onChannel(peerId, dc, ev); };
+  }
+
+  function schedulePeerRefresh(id, e) {
+    if (e._revT) clearTimeout(e._revT);
+    e._revT = setTimeout(function () {
+      e._revT = null;
+      if (peers.get(id) !== e) return;
+      if (e.dcRel && e.dcRel.readyState === 'open') return;
+      closePeer(id);
+      if (enabled) syncAll();
+    }, 1200);
   }
 
   function closePeer(id) {
     const e = peers.get(id);
     if (!e) return;
+    if (e._revT) { clearTimeout(e._revT); e._revT = null; }
     try { if (e.dcRel) e.dcRel.close(); } catch (x) { }
     try { if (e.dcFast) e.dcFast.close(); } catch (x) { }
     try { if (e.pc) e.pc.close(); } catch (x) { }
@@ -149,11 +214,12 @@ window.RTC = (function () {
 
   function closeAll() {
     Array.from(peers.keys()).forEach(closePeer);
+    pending.clear();
     stats.ok = false;
   }
 
   function createPeer(peerId, initiator) {
-    const e = { pc: null, dcRel: null, dcFast: null, state: 'new', ice: [] };
+    const e = { pc: null, dcRel: null, dcFast: null, state: 'new', ice: [], createdAt: Date.now(), _revT: null };
     const pc = new RTCPeerConnection(ICE);
     e.pc = pc;
     peers.set(peerId, e);
@@ -236,12 +302,18 @@ window.RTC = (function () {
     if (String(myId()) < String(from)) return;
     let e = peers.get(from);
     if (!e) e = createPeer(from, false);
+    else if (e.dcRel && e.dcRel.readyState === 'open') return;
     const pc = e.pc;
     pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp })
       .then(function () { flushIce(e); return pc.createAnswer(); })
       .then(function (a) { return pc.setLocalDescription(a); })
       .then(function () { if (pc.localDescription) signal(from, 'answer', { sdp: pc.localDescription.sdp }); })
-      .catch(function () { });
+      .catch(function () {
+        if (peers.get(from) !== e) return;
+        if (e.dcRel && e.dcRel.readyState === 'open') return;
+        closePeer(from);
+        scheduleRetry();
+      });
   }
 
   function onAnswer(msg) {
@@ -304,16 +376,24 @@ window.RTC = (function () {
       else if (msg.k === 'ice') onIceMsg(msg);
       return;
     }
-    if (msg && isDup(msg.f, msg._m)) return;
-    if (gameOnMessage) gameOnMessage(msg);
+    // Игровые сообщения из Firebase не принимаем: только P2P-канал.
   }
 
   function syncAll() {
     if (!enabled) return;
     const ids = others();
-    ids.forEach(function (id) { if (!peers.has(id)) connectTo(id); });
+    const now = Date.now();
+    ids.forEach(function (id) {
+      const e = peers.get(id);
+      if (!e) { connectTo(id); return; }
+      const relOpen = e.dcRel && e.dcRel.readyState === 'open';
+      if (!relOpen && now - e.createdAt > 10000) {
+        closePeer(id);
+        connectTo(id);
+      }
+    });
     Array.from(peers.keys()).forEach(function (id) {
-      if (ids.indexOf(id) < 0) closePeer(id);
+      if (ids.indexOf(id) < 0) { pending.delete(id); closePeer(id); }
     });
   }
 
@@ -333,6 +413,7 @@ window.RTC = (function () {
   // пинг раз в секунду по быстрому каналу; на приёме копится медиана
   function tick() {
     if (!enabled) return;
+    dropStalePending();
     const now = Date.now();
     if (now - pingT < 1000) return;
     pingT = now;
@@ -371,14 +452,10 @@ window.RTC = (function () {
       obj.f = N.id;
       obj.n = N.name;
       obj.ts = Date.now();
-      if (!enabled) return origSend(obj);
-      const list = others();
-      if (!list.length) return origSend(obj);
       obj._m = ++seq;
+      // Только P2P: в Firebase игровые сообщения не публикуются.
       const r = channelSend(obj);
-      if (r.sent > 0 && r.failed === 0) return true;
-      stats.fallback++;
-      return origSend(obj);
+      return r.sent > 0 || r.queued > 0;
     };
 
     N.stop = function () {
@@ -391,16 +468,15 @@ window.RTC = (function () {
     setInterval(tick, 500);
   }
 
-  loadPref();
   // транспорт выбирается в boot(): ловим подмену window.Net
   setInterval(function () { if (window.Net && !window.Net.__rtcPatched) patch(window.Net); }, 400);
 
   return {
     patch: patch,
-    setEnabled: setEnabled,
     refresh: refresh,
     get enabled() { return enabled; },
     get active() { return active(); },
+    get ready() { return ready(); },
     get rtt() { return stats.rtt; },
     get jitter() { return stats.jitter; },
     get stats() { return stats; },

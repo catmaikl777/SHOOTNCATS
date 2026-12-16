@@ -1242,7 +1242,7 @@
   }
 
   function netWeaponChanged(id) {
-    if (G.mode === 'online' && Net.connected) Net.send({ t: 'act', a: 'switch', w: id || G.me.weapon });
+    if (G.mode === 'online') Net.send({ t: 'act', a: 'switch', w: id || G.me.weapon });
   }
 
   function equipWeapon(id) {
@@ -1268,7 +1268,7 @@
     if (st.reserve <= 0) return;
     p.reloading = w.reload;
     Snd.reload(p.weapon);
-    if (G.mode === 'online' && Net.connected) Net.send({ t: 'act', a: 'reload', d: +w.reload.toFixed(2) });
+    if (G.mode === 'online') Net.send({ t: 'act', a: 'reload', d: +w.reload.toFixed(2) });
   }
 
   function switchWeapon() {
@@ -1393,7 +1393,7 @@
     p.nextShot = G.time + 60 / w.rpm;
     G.vmSwingT = 0.36;
     Snd.melee();
-    if (G.mode === 'online' && Net.connected) Net.send({ t: 'act', a: 'swing' });
+    if (G.mode === 'online') Net.send({ t: 'act', a: 'swing' });
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     let best = null, bestD = 1e9;
     G.players.forEach(function (o) {
@@ -3308,7 +3308,7 @@
   }
 
   function sendState() {
-    if (G.mode !== 'online' || !Net.connected || !G.me) return;
+    if (G.mode !== 'online' || !G.me) return;
     Net.send({
       t: 'state',
       x: +G.me.pos.x.toFixed(2), y: +G.me.pos.y.toFixed(2), z: +G.me.pos.z.toFixed(2),
@@ -3799,15 +3799,17 @@
       }
     }
 
-    // сеть
+    // сеть: только P2P, без отката на Firebase
     if (G.mode === 'online') {
-      if (Net.connected) {
-        setTxt(el.netVal, (window.RTC && RTC.active)
-          ? ('P2P ' + Math.round(RTC.rtt) + ' мс' + (RTC.jitter > 12 ? ' ±' + Math.round(RTC.jitter) : ''))
-          : ('СЕТЬ ' + Math.round(Net.rtt) + ' мс'));
+      const rtcOk = !!(window.RTC && RTC.supported && RTC.supported());
+      if (rtcOk && RTC.active && RTC.ready) {
+        setTxt(el.netVal, 'P2P ' + Math.round(RTC.rtt) + ' мс' + (RTC.jitter > 12 ? ' ±' + Math.round(RTC.jitter) : ''));
         if (el.netVal._cls !== 'net-ok') { el.netVal._cls = 'net-ok'; el.netVal.className = 'net-ok'; }
+      } else if (rtcOk) {
+        setTxt(el.netVal, 'P2P…');
+        if (el.netVal._cls !== 'net-wait') { el.netVal._cls = 'net-wait'; el.netVal.className = 'net-wait'; }
       } else {
-        setTxt(el.netVal, 'НЕТ СВЯЗИ');
+        setTxt(el.netVal, 'P2P НЕТ');
         if (el.netVal._cls !== 'net-bad') { el.netVal._cls = 'net-bad'; el.netVal.className = 'net-bad'; }
       }
     } else {
@@ -4131,6 +4133,11 @@
   //  МАТЧ: 5 РАУНДОВ ПО 4 МИНУТЫ, ЗАКУПКА И ДЕНЬГИ
   // ============================================================
   function startMatch(fromNet) {
+    // в онлайне матч стартует только когда прямой P2P-канал открыт у всех игроков
+    if (!fromNet && G.mode === 'online' && (!window.RTC || !RTC.ready)) {
+      setLobbyStatus('Прямой канал (P2P) ещё не готов — ждём соединения со всеми игроками…', 'wait');
+      return;
+    }
     // «Рыбабомба» онлайн: только 1×1 или 2×2
     if (!fromNet && G.mode === 'online' &&
         ((G.roomMode || Profile.data.mode) === 'bomb')) {
@@ -5638,8 +5645,6 @@
     if ($('fovVal')) $('fovVal').textContent = (G.fov || 74) + '°';
     const inv = $('invertBtn');
     if (inv) inv.classList.toggle('on', !!G.invertY);
-    const rtc = $('rtcBtn');
-    if (rtc) rtc.classList.toggle('on', !!(window.RTC && RTC.enabled));
     const ch = G.chColor || '#eafff0';
     document.getElementById('crosshair').style.setProperty('--ch', ch);
     const chips = document.querySelectorAll('#chPick .chip');
@@ -5799,7 +5804,7 @@
     G.roomMode = (id === 'bomb') ? 'bomb' : 'dm';
     Profile.setMode(G.roomMode);
     renderLobbyModePick();
-    if (broadcast && G.mode === 'online' && Net.connected) {
+    if (broadcast && G.mode === 'online') {
       Net.send({ t: 'mode', m: G.roomMode, h: (Net.isHost && Net.isHost()) ? 1 : 0 });
     }
   }
@@ -5857,7 +5862,7 @@
     Profile.setMap(id);
     updateLobbyMap();
     renderLobbyMapPick();
-    if (broadcast && G.mode === 'online' && Net.connected) {
+    if (broadcast && G.mode === 'online') {
       const host = !!(Net.isHost && Net.isHost());
       Net.send({ t: 'map', m: id, h: host ? 1 : 0 });
     }
@@ -6037,13 +6042,6 @@
       G.invertY = !G.invertY;
       syncSettingsUi();
       saveSettings();
-      Snd.ui();
-    });
-
-    if ($('rtcBtn')) $('rtcBtn').addEventListener('click', function () {
-      if (!window.RTC || !RTC.supported()) { Snd.ui(); return; }
-      RTC.setEnabled(!RTC.enabled);
-      syncSettingsUi();
       Snd.ui();
     });
 
@@ -6307,6 +6305,7 @@
         Net.send({ t: 'mode', m: G.roomMode || Profile.data.mode || 'dm', h: 1 });
       }
       if (G.searchDone && lobbyBombMode() && !bombSquadOk(n)) setLobbyStatus(lobbySquadStatus(n), 'bad');
+      else if (G.searchDone && n >= 2 && window.RTC && !RTC.ready) setLobbyStatus('Комната ' + Net.room + ' · настраиваем P2P-канал со всеми игроками…', 'wait');
       else if (!G.searchDone) setLobbyStatus('Ищем свободную комнату…', 'wait');
       else if (n >= 2) setLobbyStatus('Комната ' + Net.room + ' · игроков: ' + n, 'ok');
       else setLobbyStatus('Комната ' + Net.room + ' · ждём игроков…', 'wait');
@@ -6433,6 +6432,7 @@
       return;
     }
     if (n < 2) return;
+    if (window.RTC && !RTC.ready) { cancelAutoStart(); return; }
     if (G._autoT) return;
     let left = 5;
     const el = $('lobbyCountdown');
@@ -6495,7 +6495,7 @@
     initEffects();
 
     // выбор онлайн-транспорта до создания игрока (id общий для вкладки)
-    selectTransport(currentTransport());
+    selectTransport();
 
     G.me = makePlayer(Net.id, 'КОТ', true);
     G.me.palette = Profile.data.cat | 0;

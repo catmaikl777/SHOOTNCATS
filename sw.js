@@ -1,5 +1,5 @@
 ﻿/* SHOOT'N'CATS вЂ” РѕС„Р»Р°Р№РЅ-РєРµС€ РѕР±РѕР»РѕС‡РєРё */
-const CACHE = 'shootncats-v45';
+const CACHE = 'shootncats-v46';
 const ASSETS = [
   './',
   './index.html',
