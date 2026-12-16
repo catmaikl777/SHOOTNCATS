@@ -5687,7 +5687,9 @@
 
     G.renderer.shadowMap.enabled = cfg.shadows;
     G.sun.castShadow = cfg.shadows;
-    G.sun.shadow.mapSize.set(cfg.shadowSize, cfg.shadowSize);
+    // на телефоне высокое качество сохраняет тени, но карта теней 1024 вместо 2048
+    const shadowSize = (G.isMobile && q >= 2) ? 1024 : cfg.shadowSize;
+    G.sun.shadow.mapSize.set(shadowSize, shadowSize);
     if (G.sun.shadow.map) {
       G.sun.shadow.map.dispose();
       G.sun.shadow.map = null;

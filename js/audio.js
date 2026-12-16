@@ -1059,16 +1059,210 @@ window.Snd = (function () {
   }
 
   // ============================================================
-  //  ЭМБИЕНТ (ветер / помещение / доки)
+  //  ЭМБИЕНТ ПО КАРТАМ
+  //  двор — мягкое пение птиц, склад — гул приборов/холодильника,
+  //  доки — сверчки. Всё тихо, с плавными атаками и редкими паузами,
+  //  чтобы фон не раздражал и не перебивал стрельбу.
   // ============================================================
+  let ambTimers = {};
+
+  function clearAmbTimers() {
+    for (const k in ambTimers) {
+      clearTimeout(ambTimers[k]);
+      delete ambTimers[k];
+    }
+  }
+
+  function schedAmb(key, fn, minMs, maxMs) {
+    if (ambTimers[key]) clearTimeout(ambTimers[key]);
+    const delay = minMs + Math.random() * (maxMs - minMs);
+    ambTimers[key] = setTimeout(function () {
+      delete ambTimers[key];
+      if (!S.ready || !S.ambOn) return;
+      try { fn(); } catch (e) { /* звук фона не должен ломать игру */ }
+      if (S.ambOn) schedAmb(key, fn, minMs, maxMs);
+    }, delay);
+  }
+
+  function ambientOut(busKey, pan, revAmt) {
+    const ctx = S.ctx;
+    const out = ctx.createGain();
+    out.gain.value = 1;
+    const p = panner(pan || 0);
+    out.connect(p);
+    p.connect(S.ambNodes[busKey] || S.ambNodes.bus);
+    const nodes = [out, p];
+    if (revAmt && S.revIn) {
+      const rs = ctx.createGain();
+      rs.gain.value = revAmt;
+      out.connect(rs);
+      rs.connect(S.revIn);
+      nodes.push(rs);
+    }
+    return { out: out, nodes: nodes };
+  }
+
+  // пение птиц: 0 — короткое чириканье, 1 — мелодичный свист, 2 — дальнее воркование
+  function playBird(type, pan) {
+    const ctx = S.ctx, t = now() + 0.02;
+    const conn = ambientOut('yard', pan, 0.2);
+    const out = conn.out;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = type === 2 ? 1300 : 6200;
+    lp.Q.value = 0.4;
+    lp.connect(out);
+    const nodes = conn.nodes.concat([lp]);
+    const rand = function (a, b) { return a + Math.random() * (b - a); };
+
+    if (type === 0) {
+      // чириканье: 2–4 коротких слога с плавным скольжением тона
+      const n = 2 + Math.floor(Math.random() * 3);
+      const base = rand(2900, 3900);
+      const pan2 = rand(0.82, 1.12);
+      for (let i = 0; i < n; i++) {
+        const tt = t + i * rand(0.085, 0.12);
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        const f0 = base * rand(0.92, 1.08);
+        o.frequency.setValueAtTime(f0, tt);
+        o.frequency.exponentialRampToValueAtTime(f0 * pan2, tt + 0.035);
+        o.frequency.exponentialRampToValueAtTime(f0 * 0.94, tt + 0.075);
+        const g = ctx.createGain();
+        const peak = rand(0.018, 0.032) * (i === 0 ? 1 : 0.8);
+        g.gain.setValueAtTime(0.0001, tt);
+        g.gain.exponentialRampToValueAtTime(peak, tt + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.075);
+        o.connect(g); g.connect(lp);
+        o.start(tt); o.stop(tt + 0.1);
+        nodes.push(o, g);
+      }
+      release(nodes, 1.6);
+      return;
+    }
+    if (type === 1) {
+      // свист: две плавные ноты с мягкой атакой
+      const base = rand(1700, 2250);
+      const notes = [
+        { dt: 0, from: base, to: base * rand(1.12, 1.25), dur: rand(0.14, 0.2) },
+        { dt: 0.23, from: base * rand(1.05, 1.18), to: base * rand(0.86, 0.96), dur: rand(0.22, 0.32) }
+      ];
+      const peak = rand(0.016, 0.026);
+      notes.forEach(function (n) {
+        const tt = t + n.dt;
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(n.from, tt);
+        o.frequency.exponentialRampToValueAtTime(n.to, tt + n.dur);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, tt);
+        g.gain.exponentialRampToValueAtTime(peak, tt + 0.035);
+        g.gain.setValueAtTime(peak * 0.8, tt + n.dur * 0.55);
+        g.gain.exponentialRampToValueAtTime(0.0001, tt + n.dur + 0.05);
+        o.connect(g); g.connect(lp);
+        o.start(tt); o.stop(tt + n.dur + 0.08);
+        nodes.push(o, g);
+      });
+      release(nodes, 1.8);
+      return;
+    }
+    // воркование: две низкие мягкие ноты с лёгкой вибрацией
+    const base = rand(420, 500);
+    for (let i = 0; i < 2; i++) {
+      const tt = t + i * 0.32;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(base * (i ? 0.9 : 1), tt);
+      o.frequency.exponentialRampToValueAtTime(base * (i ? 0.82 : 0.94), tt + 0.26);
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine'; lfo.frequency.value = 5.5;
+      const lg = ctx.createGain(); lg.gain.value = 12;
+      lfo.connect(lg); lg.connect(o.frequency);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, tt);
+      g.gain.exponentialRampToValueAtTime(0.02, tt + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.3);
+      o.connect(g); g.connect(lp);
+      o.start(tt); o.stop(tt + 0.34);
+      lfo.start(tt); lfo.stop(tt + 0.34);
+      nodes.push(o, g, lfo, lg);
+    }
+    release(nodes, 2);
+  }
+
+  // сверчки: короткие серии мягких импульсов, разные голоса и панорамы
+  function playCricket(pan, freq, pulses) {
+    const ctx = S.ctx, t = now() + 0.02;
+    const conn = ambientOut('dock', pan, 0.16);
+    const out = conn.out;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 5600;
+    lp.Q.value = 0.5;
+    lp.connect(out);
+    const nodes = conn.nodes.concat([lp]);
+    const gap = 0.048 + Math.random() * 0.012;
+    const peakBase = 0.009 + Math.random() * 0.005;
+    for (let i = 0; i < pulses; i++) {
+      const tt = t + i * gap;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      const f = freq * (1 + (Math.random() - 0.5) * 0.012);
+      o.frequency.setValueAtTime(f, tt);
+      o.frequency.exponentialRampToValueAtTime(f * 0.985, tt + 0.03);
+      const g = ctx.createGain();
+      const peak = peakBase * (i === 0 ? 1.15 : i === pulses - 1 ? 0.7 : 0.9);
+      g.gain.setValueAtTime(0.0001, tt);
+      g.gain.exponentialRampToValueAtTime(peak, tt + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.032);
+      o.connect(g); g.connect(lp);
+      o.start(tt); o.stop(tt + 0.045);
+      nodes.push(o, g);
+    }
+    release(nodes, 1.2);
+  }
+
+  // редкий мягкий щелчок компрессора холодильника на складе
+  function playCompressorBlip() {
+    const ctx = S.ctx, t = now() + 0.02;
+    const conn = ambientOut('wh', 0.15, 0.12);
+    const out = conn.out;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 520; lp.Q.value = 0.6;
+    lp.connect(out);
+    const n = noiseBurst(t, 0.16, 0.6);
+    const g = ctx.createGain();
+    env(g, t, 0.02, 0.16, 0.012);
+    n.connect(lp); lp.connect(g); g.connect(out);
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(92, t);
+    o.frequency.exponentialRampToValueAtTime(70, t + 0.22);
+    const og = ctx.createGain();
+    env(og, t, 0.03, 0.22, 0.014);
+    o.connect(og); og.connect(lp);
+    o.start(t); o.stop(t + 0.3);
+    release(conn.nodes.concat([lp, g, og]), 1.5);
+  }
+
   function buildAmbient() {
     if (S.ambNodes) return;
     const ctx = S.ctx;
     const bus = ctx.createGain();
     bus.gain.value = 0;
     bus.connect(S.master);
+    const mkBus = function () {
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      g.connect(bus);
+      return g;
+    };
+    const yardBus = mkBus();
+    const whBus = mkBus();
+    const dockBus = mkBus();
+
     const nb = makeNoise(4.2);
-    const mkLayer = function (type, freq, q, gain, lfoF, lfoD, pan, rate) {
+    const mkLayer = function (dest, type, freq, q, gain, lfoF, lfoD, pan, rate) {
       const src = ctx.createBufferSource();
       src.buffer = nb; src.loop = true; src.playbackRate.value = rate || 1;
       const f = ctx.createBiquadFilter();
@@ -1080,39 +1274,71 @@ window.Snd = (function () {
       lfo.type = 'sine'; lfo.frequency.value = lfoF;
       const lg = ctx.createGain(); lg.gain.value = lfoD;
       lfo.connect(lg); lg.connect(g.gain);
-      src.connect(f); f.connect(g); g.connect(p); p.connect(bus);
+      src.connect(f); f.connect(g); g.connect(p); p.connect(dest);
       src.start(0, Math.random() * 3.5);
       lfo.start();
       return { src: src, f: f, g: g };
     };
-    const low = mkLayer('lowpass', 170, 0.5, 0.04, 0.043, 0.022, -0.35, 0.8);
-    const mid = mkLayer('bandpass', 520, 0.7, 0.026, 0.083, 0.016, 0.4, 1.0);
-    const hi = mkLayer('highpass', 2400, 0.4, 0.008, 0.11, 0.006, -0.2, 1.3);
-    // гул ламп/вентиляции для склада
-    const hum = ctx.createOscillator();
-    hum.type = 'sine'; hum.frequency.value = 50;
-    const hum2 = ctx.createOscillator();
-    hum2.type = 'triangle'; hum2.frequency.value = 100;
-    const humG = ctx.createGain(); humG.gain.value = 0;
-    hum.connect(humG); hum2.connect(humG); humG.connect(bus);
-    hum.start(); hum2.start();
-    S.ambNodes = { bus: bus, low: low, mid: mid, hi: hi, humG: humG };
+
+    // двор: очень лёгкий тёплый ветер под пением птиц
+    mkLayer(yardBus, 'lowpass', 230, 0.5, 0.014, 0.05, 0.006, -0.3, 0.7);
+    mkLayer(yardBus, 'bandpass', 480, 0.6, 0.006, 0.08, 0.004, 0.35, 0.9);
+
+    // склад: ровный низкий гул приборов + шум вентиляции
+    mkLayer(whBus, 'lowpass', 260, 0.5, 0.018, 0.03, 0.006, -0.2, 0.8);
+    mkLayer(whBus, 'bandpass', 420, 0.7, 0.007, 0.06, 0.003, 0.3, 1.0);
+    const humG = ctx.createGain();
+    humG.gain.value = 0.028;
+    const humLP = ctx.createBiquadFilter();
+    humLP.type = 'lowpass'; humLP.frequency.value = 420; humLP.Q.value = 0.4;
+    humG.connect(humLP); humLP.connect(whBus);
+    // 50 / 100 / 150 Гц с лёгким расхождением — мягкое «дыхание» мотора
+    [[50, 'sine', 0.9], [100.4, 'sine', 0.55], [150.2, 'triangle', 0.16]].forEach(function (h) {
+      const o = ctx.createOscillator();
+      o.type = h[1];
+      o.frequency.value = h[0];
+      const g = ctx.createGain();
+      g.gain.value = h[2];
+      o.connect(g); g.connect(humG);
+      o.start();
+    });
+    const humLfo = ctx.createOscillator();
+    humLfo.type = 'sine'; humLfo.frequency.value = 0.07;
+    const humLg = ctx.createGain(); humLg.gain.value = 0.004;
+    humLfo.connect(humLg); humLg.connect(humG.gain);
+    humLfo.start();
+
+    // доки: тихий ночной ветер с воды под сверчками
+    mkLayer(dockBus, 'lowpass', 200, 0.5, 0.016, 0.045, 0.007, -0.35, 0.75);
+    mkLayer(dockBus, 'bandpass', 380, 0.6, 0.006, 0.06, 0.003, 0.4, 0.9);
+
+    S.ambNodes = { bus: bus, yard: yardBus, wh: whBus, dock: dockBus, humG: humG };
   }
 
   function applyAmbientSpace(space) {
     if (!S.ambNodes) return;
     const n = S.ambNodes;
     const t = now();
-    const set = function (param, v) { param.setTargetAtTime(v, t, 0.4); };
-    if (space === 'warehouse') {
-      set(n.low.g.gain, 0.028); set(n.mid.g.gain, 0.012); set(n.hi.g.gain, 0.004); set(n.humG.gain, 0.009);
-      set(n.low.f.frequency, 140);
+    const set = function (node, v) { node.gain.setTargetAtTime(v, t, 0.5); };
+    set(n.yard, space === 'yard' ? 1 : 0);
+    set(n.wh, space === 'warehouse' ? 1 : 0);
+    set(n.dock, space === 'docks' ? 1 : 0);
+    startAmbientSchedulers(space);
+  }
+
+  function startAmbientSchedulers(space) {
+    clearAmbTimers();
+    if (!S.ready || !S.ambOn) return;
+    if (space === 'yard') {
+      schedAmb('bird0', function () { if (S.space === 'yard') playBird(0, -0.45); }, 1600, 4600);
+      schedAmb('bird1', function () { if (S.space === 'yard') playBird(1, 0.5); }, 2800, 7200);
+      schedAmb('bird2', function () { if (S.space === 'yard') playBird(2, 0.05); }, 4200, 9500);
     } else if (space === 'docks') {
-      set(n.low.g.gain, 0.05); set(n.mid.g.gain, 0.03); set(n.hi.g.gain, 0.007); set(n.humG.gain, 0);
-      set(n.low.f.frequency, 190);
-    } else {
-      set(n.low.g.gain, 0.04); set(n.mid.g.gain, 0.026); set(n.hi.g.gain, 0.01); set(n.humG.gain, 0);
-      set(n.low.f.frequency, 170);
+      schedAmb('cricket0', function () { if (S.space === 'docks') playCricket(-0.55, 3620, 3); }, 900, 2200);
+      schedAmb('cricket1', function () { if (S.space === 'docks') playCricket(0.5, 4180, 4); }, 1400, 3200);
+      schedAmb('cricket2', function () { if (S.space === 'docks') playCricket(0.05, 3880, 3); }, 2200, 4800);
+    } else if (space === 'warehouse') {
+      schedAmb('fridge', function () { if (S.space === 'warehouse') playCompressorBlip(); }, 9000, 20000);
     }
   }
 

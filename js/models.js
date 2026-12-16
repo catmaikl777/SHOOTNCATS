@@ -299,13 +299,19 @@ window.Models = (function () {
   }
   function buildWeaponRaw(kind, skin, cat, noArms) {
     const g = new THREE.Group();
-    const sc = skin || { metal: 0x50555c, wood: 0x7d4a22, dark: 0x272a2e };
+    // в руках соперников оружие чуть светлее и с мягкой подсветкой, чтобы читалось
+    // на любом фоне и в тени, даже если скин не передан
+    const sc = skin || (noArms
+      ? { metal: 0x8a939d, steel: 0xc2cad4, dark: 0x3c424a, wood: 0xa66532 }
+      : { metal: 0x50555c, wood: 0x7d4a22, dark: 0x272a2e });
     const glowCol = sc.glow || 0x000000;
     const glowI = sc.glowI || 0;
-    const metal = new THREE.MeshStandardMaterial({ color: sc.metal, roughness: 0.42, metalness: 0.65, emissive: glowCol, emissiveIntensity: glowI });
-    const steel = new THREE.MeshStandardMaterial({ color: sc.steel === undefined ? 0x777d85 : sc.steel, roughness: 0.32, metalness: 0.8, emissive: glowCol, emissiveIntensity: glowI * 0.6 });
-    const dark = new THREE.MeshStandardMaterial({ color: sc.dark, roughness: 0.68, metalness: 0.12 });
-    const wood = new THREE.MeshStandardMaterial({ color: sc.wood, roughness: 0.7, metalness: 0.0 });
+    const rimCol = noArms && !glowI ? 0x141a21 : glowCol;
+    const rimI = noArms && !glowI ? 0.36 : glowI;
+    const metal = new THREE.MeshStandardMaterial({ color: sc.metal, roughness: 0.42, metalness: 0.65, emissive: rimCol, emissiveIntensity: rimI });
+    const steel = new THREE.MeshStandardMaterial({ color: sc.steel === undefined ? 0x777d85 : sc.steel, roughness: 0.32, metalness: 0.8, emissive: rimCol, emissiveIntensity: rimI * 0.65 });
+    const dark = new THREE.MeshStandardMaterial({ color: sc.dark, roughness: 0.68, metalness: 0.12, emissive: rimCol, emissiveIntensity: rimI * 0.5 });
+    const wood = new THREE.MeshStandardMaterial({ color: sc.wood, roughness: 0.7, metalness: 0.0, emissive: rimCol, emissiveIntensity: rimI * 0.35 });
     const glow = M('sightGlow', 0xff3a1e, 0.3, 0.0, 0xff2a10);
 
     const ci = catIndex(cat === undefined ? 0 : cat);
@@ -836,7 +842,7 @@ window.Models = (function () {
     // ---------- оружие в руках ----------
     // сюда подставляется модель текущего ствола (Models.setCharacterWeapon)
     const gunMount = new THREE.Group();
-    gunMount.position.set(0.12, 1.1, -0.34);
+    gunMount.position.set(0.15, 1.12, -0.38);
     upper.add(gunMount);
 
     // позиции для попаданий
@@ -877,8 +883,8 @@ window.Models = (function () {
     try { w = buildWeapon(k, palette || null, model.userData.catIndex || 0, true); } catch (e) { w = null; }
     if (w) {
       const isKnife = k === 'knife';
-      w.scale.setScalar(isKnife ? 0.95 : 0.78);
-      w.position.set(0, isKnife ? 0.04 : 0, isKnife ? 0.06 : -0.04);
+      w.scale.setScalar(isKnife ? 1.08 : 0.95);
+      w.position.set(0, isKnife ? 0.05 : 0, isKnife ? 0.07 : -0.06);
       w.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
       mount.add(w);
       parts.weaponModel = w;

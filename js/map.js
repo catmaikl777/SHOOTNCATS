@@ -38,7 +38,13 @@ window.World = (function () {
     neonWarm: { basic: true, color: 0xffd9a0, bright: 1.7 },
     neonRed: { basic: true, color: 0xff5040, bright: 1.5 },
     neonBlue: { basic: true, color: 0x67d4ff, bright: 1.6 },
-    neonWhite: { basic: true, color: 0xeaf2ff, bright: 1.5 }
+    neonWhite: { basic: true, color: 0xeaf2ff, bright: 1.5 },
+    coneWarm: { basic: true, color: 0xffd9a0, transparent: true, opacity: 0.05, blending: 'additive', depthWrite: false, side: 'double', fog: false },
+    coneRed: { basic: true, color: 0xff6a4a, transparent: true, opacity: 0.03, blending: 'additive', depthWrite: false, side: 'double', fog: false },
+    poolWarm: { basic: true, color: 0xffd9a0, map: 'lightpool', transparent: true, opacity: 0.24, blending: 'additive', depthWrite: false, fog: false },
+    poolRed: { basic: true, color: 0xff5040, map: 'lightpool', transparent: true, opacity: 0.2, blending: 'additive', depthWrite: false, fog: false },
+    patchLight: { tex: 'concrete', tile: 2.4, rough: 0.9, metal: 0, normal: 0, env: 0.2, color: 0xb6a888, transparent: true, opacity: 0.5, depthWrite: false },
+    patchDark: { tex: 'concrete', tile: 2.4, rough: 0.9, metal: 0, normal: 0, env: 0.2, color: 0x2b3038, transparent: true, opacity: 0.55, depthWrite: false }
   };
 
   const materials = {};
@@ -81,7 +87,16 @@ window.World = (function () {
     for (const key in MATDEF) {
       const d = MATDEF[key];
       if (d.basic) {
-        const m = new THREE.MeshBasicMaterial({ color: d.color, fog: d.fog !== false });
+        const opts = { color: d.color, fog: d.fog !== false };
+        if (d.transparent) {
+          opts.transparent = true;
+          opts.opacity = d.opacity === undefined ? 1 : d.opacity;
+          opts.depthWrite = d.depthWrite !== false;
+        }
+        if (d.map && Tex.sprite) opts.map = Tex.sprite(d.map);
+        if (d.blending === 'additive') opts.blending = THREE.AdditiveBlending;
+        if (d.side === 'double') opts.side = THREE.DoubleSide;
+        const m = new THREE.MeshBasicMaterial(opts);
         if (d.bright) m.color.multiplyScalar(d.bright);
         m.toneMapped = false;
         materials[key] = m;
@@ -92,9 +107,14 @@ window.World = (function () {
         metalness: d.metal || 0,
         color: d.color || 0xffffff
       };
+      if (d.transparent) {
+        def.transparent = true;
+        def.opacity = d.opacity === undefined ? 1 : d.opacity;
+        def.depthWrite = d.depthWrite !== false;
+      }
       if (d.tex) {
         def.map = Tex.get(d.tex);
-        if (Tex.normal) {
+        if (d.normal !== 0 && Tex.normal) {
           def.normalMap = Tex.normal(d.tex);
           const ns = d.normal === undefined ? 0.8 : d.normal;
           def.normalScale = new THREE.Vector2(ns, ns);
@@ -234,42 +254,33 @@ window.World = (function () {
     cablePts = [];
   }
 
+  // конусы света и световые пятна сливаются в батч по цвету (2 draw call на карту)
   function lightCone(x, y, z, color, radius, height, opacity) {
     const h = Math.max(0.5, height || y || 4);
-    const g = new THREE.ConeGeometry(radius || 2.6, h, 14, 1, true);
-    const m = new THREE.MeshBasicMaterial({
-      color: color, transparent: true, opacity: opacity || 0.05,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-      side: THREE.DoubleSide, fog: false, toneMapped: false
-    });
-    const mesh = new THREE.Mesh(g, m);
-    mesh.position.set(x, y - h / 2, z);
-    mesh.renderOrder = 1;
-    root.add(mesh);
-    return mesh;
+    const g = new THREE.ConeGeometry(radius || 2.6, h, 10, 1, true);
+    g.translate(0, -h / 2, 0);
+    const ng = g.toNonIndexed(); g.dispose();
+    _e.set(0, 0, 0); _q.setFromEuler(_e);
+    _m.compose(_v.set(x, y, z), _q, _s);
+    const red = (color === 0xff6a4a || color === 0xff5040);
+    emit(red ? 'coneRed' : 'coneWarm', ng, _m);
   }
 
-  function lightPool(x, z, color, size, opacity) {
-    if (!Tex.sprite) return null;
-    const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(size || 6, size || 6),
-      new THREE.MeshBasicMaterial({
-        map: Tex.sprite('lightpool'), color: color, transparent: true,
-        opacity: opacity || 0.26, blending: THREE.AdditiveBlending,
-        depthWrite: false, fog: false, toneMapped: false
-      })
-    );
-    m.rotation.x = -Math.PI / 2;
-    m.position.set(x, 0.028, z);
-    m.renderOrder = 1;
-    root.add(m);
-    return m;
+  function lightPool(x, z, color, size) {
+    const g = new THREE.PlaneGeometry(size || 6, size || 6);
+    g.rotateX(-Math.PI / 2);
+    const ng = g.toNonIndexed(); g.dispose();
+    _e.set(0, 0, 0); _q.setFromEuler(_e);
+    _m.compose(_v.set(x, 0.028, z), _q, _s);
+    const red = (color === 0xff5040 || color === 0xff6a4a);
+    emit(red ? 'poolRed' : 'poolWarm', ng, _m);
+    return null;
   }
 
   function lamp(x, y, z, color, intensity, dist) {
     glowBox(x, y, z, 0.6, 0.12, 0.6, color);
-    lightCone(x, y - 0.06, z, color, Math.min(3.8, Math.max(1.9, y * 0.42)), y - 0.1, 0.045);
-    lightPool(x, z, color, Math.min(8.5, Math.max(4.5, (dist || 20) * 0.3)), 0.24);
+    lightCone(x, y - 0.06, z, color, Math.min(3.6, Math.max(1.9, y * 0.4)), y - 0.1, 0.045);
+    lightPool(x, z, color, Math.min(7.2, Math.max(4.2, (dist || 20) * 0.26)), 0.24);
     const l = new THREE.PointLight(color, intensity, dist, 2);
     l.position.set(x, y - 0.3, z);
     root.add(l);
@@ -461,20 +472,21 @@ window.World = (function () {
     groundMesh.receiveShadow = true;
     root.add(groundMesh);
 
-    // пятна утоптанной земли / лужи
+    // пятна утоптанной земли / лужи — все в одном батче (1 draw call)
     const dark = currentMap === 'docks';
-    const patchMat = new THREE.MeshStandardMaterial({
-      map: Tex.get('concrete'),
-      roughness: 0.9, metalness: 0,
-      color: dark ? 0x2b3038 : 0xb6a888,
-      transparent: true, opacity: dark ? 0.55 : 0.5, depthWrite: false
-    });
+    const patchMat = dark ? 'patchDark' : 'patchLight';
     for (let i = 0; i < 9; i++) {
       const s = 3 + Math.random() * 8;
-      const p = new THREE.Mesh(new THREE.CircleGeometry(s, 14), patchMat);
-      p.rotation.x = -Math.PI / 2;
-      p.position.set((Math.random() - .5) * 50, 0.012 + i * 0.001, (Math.random() - .5) * 50);
-      root.add(p);
+      const g = new THREE.PlaneGeometry(s, s);
+      const uv = g.attributes.uv;
+      for (let j = 0; j < uv.count; j++) {
+        uv.setXY(j, uv.getX(j) * s * 0.45, uv.getY(j) * s * 0.45);
+      }
+      g.rotateX(-Math.PI / 2);
+      const ng = g.toNonIndexed(); g.dispose();
+      _e.set(0, 0, 0); _q.setFromEuler(_e);
+      _m.compose(_v.set((Math.random() - .5) * 50, 0.012 + i * 0.001, (Math.random() - .5) * 50), _q, _s);
+      emit(patchMat, ng, _m);
     }
   }
 
@@ -918,13 +930,13 @@ window.World = (function () {
     boxG(0, W, 2 * W, H, 0.6, 'concrete');
     boxG(-W, 0, 0.6, H, 2 * W, 'concrete');
     boxG(W, 0, 0.6, H, 2 * W, 'concrete');
-    // вышки ограждения
+    // вышки ограждения: свет — эмиссивная лампа, конус и пятно (без лишних PointLight)
     [[-W, -W], [W, -W], [-W, W], [W, W]].forEach(function (p) {
       boxG(p[0], p[1], 1.6, 6.4, 1.6, 'concrete');
+      box(p[0], 6.35, p[1], 0.85, 0.12, 0.85, 'darkMetal', { collide: false });
       glowBox(p[0], 6.5, p[1], 0.5, 0.2, 0.5, 0xff5040);
-      const l = new THREE.PointLight(0xff6a4a, 40, 18, 2);
-      l.position.set(p[0], 6.2, p[1]);
-      root.add(l); mapLights.push(l);
+      lightCone(p[0], 6.3, p[1], 0xff6a4a, 2.0, 5.6, 0.028);
+      lightPool(p[0], p[1], 0xff5040, 6.0, 0.2);
     });
 
     // склад-фасад на севере
@@ -1246,8 +1258,10 @@ window.World = (function () {
       const material = materials[mat];
       const mesh = new THREE.Mesh(g, material);
       const basic = !!(material && material.isMeshBasicMaterial);
-      mesh.castShadow = !basic;
-      mesh.receiveShadow = !basic;
+      const transparent = !!(material && material.transparent);
+      mesh.castShadow = !basic && !transparent;
+      mesh.receiveShadow = !basic && !transparent;
+      if (transparent) mesh.renderOrder = 1;
       mesh.frustumCulled = false;
       root.add(mesh);
     });
