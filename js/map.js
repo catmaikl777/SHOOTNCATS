@@ -20,16 +20,25 @@ window.World = (function () {
   const mapLights = [];
 
   const MATDEF = {
-    brick: { tex: 'brick', tile: 2.4, rough: 0.94, metal: 0.0, bump: 0.045 },
-    plaster: { tex: 'plaster', tile: 3.0, rough: 0.95, metal: 0.0, bump: 0.028 },
-    concrete: { tex: 'concrete', tile: 2.2, rough: 0.93, metal: 0.0, bump: 0.024 },
-    wood: { tex: 'wood', tile: 1.3, rough: 0.88, metal: 0.0, bump: 0.03 },
-    burlap: { tex: 'burlap', tile: 1.1, rough: 1.0, metal: 0.0, bump: 0.045 },
-    steel: { tex: 'steel', tile: 1.6, rough: 0.52, metal: 0.65, bump: 0.018, color: 0xc9ced4 },
-    floor: { tex: 'floor', tile: 2.0, rough: 0.86, metal: 0.0, bump: 0.035 },
-    metalOrange: { tex: 'metalOrange', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.022 },
-    metalBlue: { tex: 'metalBlue', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.022 },
-    metalGreen: { tex: 'metalGreen', tile: 3.0, rough: 0.6, metal: 0.5, bump: 0.022 }
+    brick: { tex: 'brick', tile: 2.4, rough: 0.94, metal: 0.0, normal: 0.95, env: 0.35 },
+    plaster: { tex: 'plaster', tile: 3.0, rough: 0.95, metal: 0.0, normal: 0.7, env: 0.3 },
+    concrete: { tex: 'concrete', tile: 2.2, rough: 0.93, metal: 0.0, normal: 0.8, env: 0.3 },
+    wood: { tex: 'wood', tile: 1.3, rough: 0.88, metal: 0.0, normal: 1.0, env: 0.35 },
+    burlap: { tex: 'burlap', tile: 1.1, rough: 1.0, metal: 0.0, normal: 1.0, env: 0.25 },
+    steel: { tex: 'steel', tile: 1.6, rough: 0.46, metal: 0.75, normal: 0.55, env: 0.95, color: 0xc9ced4 },
+    floor: { tex: 'floor', tile: 2.0, rough: 0.84, metal: 0.0, normal: 0.85, env: 0.4 },
+    metalOrange: { tex: 'metalOrange', tile: 3.0, rough: 0.55, metal: 0.55, normal: 0.65, env: 0.7 },
+    metalBlue: { tex: 'metalBlue', tile: 3.0, rough: 0.55, metal: 0.55, normal: 0.65, env: 0.7 },
+    metalGreen: { tex: 'metalGreen', tile: 3.0, rough: 0.55, metal: 0.55, normal: 0.65, env: 0.7 },
+    darkMetal: { tex: 'steel', tile: 1.8, rough: 0.44, metal: 0.82, normal: 0.5, env: 0.9, color: 0x515861 },
+    plastic: { tex: 'concrete', tile: 0.6, rough: 0.7, metal: 0.0, normal: 0.3, env: 0.35, color: 0xff7a2a },
+    far: { basic: true, color: 0x1a2433 },
+    farWarm: { basic: true, color: 0x2a2c38 },
+    cable: { basic: true, color: 0x0b0d12 },
+    neonWarm: { basic: true, color: 0xffd9a0, bright: 1.7 },
+    neonRed: { basic: true, color: 0xff5040, bright: 1.5 },
+    neonBlue: { basic: true, color: 0x67d4ff, bright: 1.6 },
+    neonWhite: { basic: true, color: 0xeaf2ff, bright: 1.5 }
   };
 
   const materials = {};
@@ -43,24 +52,27 @@ window.World = (function () {
       sun: 0xfff0d6, sunPos: [26, 54, 34], sunInt: 2.9,
       hemiSky: 0xc3d8f0, hemiGround: 0xc39a63, hemiInt: 1.05,
       ambient: 0xffe2bd, ambInt: 0.32,
-      fog: 0xd7c19a, fogNear: 55, fogFar: 165, exposure: 1.05,
-      ground: { tex: 'sand', repeat: 12.8, tint: 0xffffff, bump: 0.055 }
+      fog: 0xd7c19a, fogNear: 55, fogFar: 165, exposure: 1.05, cloud: 0.85,
+      far: 0xa39a86, farWarm: 0xb9a88f,
+      ground: { tex: 'sand', repeat: 12.8, tint: 0xffffff, bump: 0.055, normal: 1.0 }
     },
     warehouse: {
       skyTop: 0x39424b, skyMid: 0x5c6064, skyBot: 0x3a3733,
       sun: 0xe6ecf2, sunPos: [-18, 46, 26], sunInt: 1.6,
       hemiSky: 0xb9c4d2, hemiGround: 0x6a5f4e, hemiInt: 1.55,
       ambient: 0xffe8c8, ambInt: 1.15,
-      fog: 0x4a4b48, fogNear: 26, fogFar: 95, exposure: 1.22,
-      ground: { tex: 'floor', repeat: 9, tint: 0xcac6bc, bump: 0.04 }
+      fog: 0x4a4b48, fogNear: 26, fogFar: 95, exposure: 1.22, cloud: 0.4,
+      far: 0x30353a, farWarm: 0x3a3d42,
+      ground: { tex: 'floor', repeat: 9, tint: 0xcac6bc, bump: 0.04, normal: 0.9 }
     },
     docks: {
       skyTop: 0x0d1730, skyMid: 0x22345a, skyBot: 0x33343f, stars: 1,
       sun: 0xa8c6ff, sunPos: [-34, 52, -22], sunInt: 1.15,
       hemiSky: 0x7d92bc, hemiGround: 0x3a342c, hemiInt: 0.95,
       ambient: 0x54689a, ambInt: 0.95,
-      fog: 0x1a2438, fogNear: 26, fogFar: 115, exposure: 1.28,
-      ground: { tex: 'concrete', repeat: 11, tint: 0xa2a2ad, bump: 0.04 }
+      fog: 0x1a2438, fogNear: 26, fogFar: 115, exposure: 1.28, cloud: 0.55,
+      far: 0x0d1524, farWarm: 0x131c2e,
+      ground: { tex: 'concrete', repeat: 11, tint: 0xa2a2ad, bump: 0.04, normal: 0.85 }
     }
   };
 
@@ -68,14 +80,32 @@ window.World = (function () {
     if (materials.brick) return;
     for (const key in MATDEF) {
       const d = MATDEF[key];
-      materials[key] = new THREE.MeshStandardMaterial({
-        map: Tex.get(d.tex),
-        bumpMap: Tex.bump(d.tex),
-        bumpScale: d.bump,
-        roughness: d.rough,
-        metalness: d.metal,
+      if (d.basic) {
+        const m = new THREE.MeshBasicMaterial({ color: d.color, fog: d.fog !== false });
+        if (d.bright) m.color.multiplyScalar(d.bright);
+        m.toneMapped = false;
+        materials[key] = m;
+        continue;
+      }
+      const def = {
+        roughness: d.rough === undefined ? 0.9 : d.rough,
+        metalness: d.metal || 0,
         color: d.color || 0xffffff
-      });
+      };
+      if (d.tex) {
+        def.map = Tex.get(d.tex);
+        if (Tex.normal) {
+          def.normalMap = Tex.normal(d.tex);
+          const ns = d.normal === undefined ? 0.8 : d.normal;
+          def.normalScale = new THREE.Vector2(ns, ns);
+        } else if (Tex.bump) {
+          def.bumpMap = Tex.bump(d.tex);
+          def.bumpScale = d.bump || 0.03;
+        }
+      }
+      const m = new THREE.MeshStandardMaterial(def);
+      m.envMapIntensity = d.env === undefined ? 0.45 : d.env;
+      materials[key] = m;
     }
   }
 
@@ -174,13 +204,227 @@ window.World = (function () {
     return m;
   }
 
+  // дополнительные материалы и атмосфера: дальние силуэты, провода,
+  // неон, световые конусы, лужи и мелкий реквизит — всё дешёвое по draw call
+  let cablePts = [];
+  let puddleMat = null;
+
+  function cableSpan(x1, y1, z1, x2, y2, z2, sag, seg) {
+    sag = sag === undefined ? 1.2 : sag;
+    seg = seg || 10;
+    let prev = null;
+    for (let i = 0; i <= seg; i++) {
+      const t = i / seg;
+      const x = x1 + (x2 - x1) * t;
+      const z = z1 + (z2 - z1) * t;
+      const y = y1 + (y2 - y1) * t - Math.sin(Math.PI * t) * sag;
+      if (prev) cablePts.push(prev[0], prev[1], prev[2], x, y, z);
+      prev = [x, y, z];
+    }
+  }
+
+  function flushCables() {
+    if (!cablePts.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(cablePts, 3));
+    const m = new THREE.LineBasicMaterial({ color: 0x0a0c10, transparent: true, opacity: 0.85, fog: true });
+    const line = new THREE.LineSegments(g, m);
+    line.frustumCulled = false;
+    root.add(line);
+    cablePts = [];
+  }
+
+  function lightCone(x, y, z, color, radius, height, opacity) {
+    const h = Math.max(0.5, height || y || 4);
+    const g = new THREE.ConeGeometry(radius || 2.6, h, 14, 1, true);
+    const m = new THREE.MeshBasicMaterial({
+      color: color, transparent: true, opacity: opacity || 0.05,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+      side: THREE.DoubleSide, fog: false, toneMapped: false
+    });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.position.set(x, y - h / 2, z);
+    mesh.renderOrder = 1;
+    root.add(mesh);
+    return mesh;
+  }
+
+  function lightPool(x, z, color, size, opacity) {
+    if (!Tex.sprite) return null;
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(size || 6, size || 6),
+      new THREE.MeshBasicMaterial({
+        map: Tex.sprite('lightpool'), color: color, transparent: true,
+        opacity: opacity || 0.26, blending: THREE.AdditiveBlending,
+        depthWrite: false, fog: false, toneMapped: false
+      })
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.028, z);
+    m.renderOrder = 1;
+    root.add(m);
+    return m;
+  }
+
   function lamp(x, y, z, color, intensity, dist) {
     glowBox(x, y, z, 0.6, 0.12, 0.6, color);
+    lightCone(x, y - 0.06, z, color, Math.min(3.8, Math.max(1.9, y * 0.42)), y - 0.1, 0.045);
+    lightPool(x, z, color, Math.min(8.5, Math.max(4.5, (dist || 20) * 0.3)), 0.24);
     const l = new THREE.PointLight(color, intensity, dist, 2);
     l.position.set(x, y - 0.3, z);
     root.add(l);
     mapLights.push(l);
     return l;
+  }
+
+  function farBox(cx, cy, cz, w, h, d, mat, ry) {
+    const g = new THREE.BoxGeometry(w, h, d);
+    const ng = g.toNonIndexed(); g.dispose();
+    _e.set(0, (ry || 0) * Math.PI / 180, 0);
+    _q.setFromEuler(_e);
+    _m.compose(_v.set(cx, cy, cz), _q, _s);
+    emit(mat || 'far', ng, _m);
+  }
+  function farCyl(cx, cy, cz, r, h, mat, seg) {
+    const g = new THREE.CylinderGeometry(r, r, h, seg || 8, 1);
+    const ng = g.toNonIndexed(); g.dispose();
+    _e.set(0, 0, 0); _q.setFromEuler(_e);
+    _m.compose(_v.set(cx, cy, cz), _q, _s);
+    emit(mat || 'far', ng, _m);
+  }
+  function neonBox(cx, cy, cz, w, h, d, mat, ry) {
+    farBox(cx, cy, cz, w, h, d, mat || 'neonWarm', ry);
+  }
+
+  function rotXZ(cx, cz, ox, oz, ryDeg) {
+    const r = (ryDeg || 0) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+    return [cx + ox * c + oz * s, cz - ox * s + oz * c];
+  }
+
+  function neonSign(text, x, y, z, ryDeg, colorCss, w) {
+    w = w || 7;
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 192;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, 512, 192);
+    let size = 112;
+    g.font = '900 ' + size + 'px Arial, Segoe UI, sans-serif';
+    while (g.measureText(text).width > 462 && size > 34) {
+      size -= 4;
+      g.font = '900 ' + size + 'px Arial, Segoe UI, sans-serif';
+    }
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = colorCss;
+    g.shadowBlur = 30;
+    g.fillStyle = colorCss;
+    g.fillText(text, 256, 100);
+    g.shadowBlur = 10;
+    g.fillStyle = 'rgba(255,255,255,.93)';
+    g.fillText(text, 256, 100);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, depthWrite: false, toneMapped: false, fog: false
+    });
+    const h = w * 192 / 512;
+    const ry = (ryDeg || 0) * Math.PI / 180;
+    const nx = Math.sin(ry), nz = Math.cos(ry);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    sign.position.set(x + nx * 0.075, y, z + nz * 0.075);
+    sign.rotation.y = ry;
+    sign.renderOrder = 2;
+    root.add(sign);
+    box(x, y, z, w + 0.34, h + 0.34, 0.1, 'darkMetal', { collide: false, ry: ryDeg || 0 });
+    return sign;
+  }
+
+  function laneArrow(x, z, ryDeg, color) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, 128, 128);
+    g.fillStyle = color || '#e8dcc0';
+    g.globalAlpha = 0.8;
+    g.beginPath();
+    g.moveTo(64, 10); g.lineTo(110, 66); g.lineTo(82, 66);
+    g.lineTo(82, 118); g.lineTo(46, 118); g.lineTo(46, 66);
+    g.lineTo(18, 66); g.closePath(); g.fill();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.1),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.55, toneMapped: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.rotation.z = -(ryDeg || 0) * Math.PI / 180;
+    m.position.set(x, 0.026, z);
+    root.add(m);
+  }
+
+  function puddle(x, z, w, d, ryDeg) {
+    if (!puddleMat) {
+      puddleMat = new THREE.MeshStandardMaterial({
+        color: 0x0b1420, roughness: 0.06, metalness: 0.8,
+        transparent: true, opacity: 0.7, depthWrite: false, envMapIntensity: 1.6
+      });
+    }
+    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 20), puddleMat);
+    m.rotation.x = -Math.PI / 2;
+    m.rotation.z = (ryDeg || 0) * Math.PI / 180;
+    m.scale.set(w, d, 1);
+    m.position.set(x, 0.023, z);
+    root.add(m);
+  }
+
+  function pallet(x, z, ryDeg, y0, withBox) {
+    y0 = y0 || 0;
+    for (let i = -1; i <= 1; i++) {
+      const p = rotXZ(x, z, i * 0.45, 0, ryDeg);
+      box(p[0], y0 + 0.06, p[1], 0.13, 0.12, 1.05, 'wood', { collide: false, ry: ryDeg });
+    }
+    for (let i = 0; i < 5; i++) {
+      const p = rotXZ(x, z, 0, -0.44 + i * 0.22, ryDeg);
+      box(p[0], y0 + 0.14, p[1], 1.12, 0.035, 0.16, 'wood', { collide: false, ry: ryDeg });
+    }
+    if (withBox) {
+      const p = rotXZ(x, z, 0.05, 0.05, ryDeg);
+      box(p[0], y0 + 0.6, p[1], 0.82, 0.86, 0.82, 'wood', { collide: false, ry: ryDeg + 12 });
+    }
+  }
+
+  function trafficCone(x, z) {
+    const g = new THREE.CylinderGeometry(0.035, 0.18, 0.58, 8);
+    const ng = g.toNonIndexed(); g.dispose();
+    _e.set(0, 0, 0); _q.setFromEuler(_e);
+    _m.compose(_v.set(x, 0.32, z), _q, _s);
+    emit('plastic', ng, _m);
+    box(x, 0.03, z, 0.36, 0.06, 0.36, 'plastic', { collide: false });
+  }
+
+  function barrier(x, z, ryDeg) {
+    box(x, 0.62, z, 1.9, 0.16, 0.08, 'steel', { collide: false, ry: ryDeg });
+    box(x, 0.3, z, 1.9, 0.12, 0.06, 'steel', { collide: false, ry: ryDeg });
+    [-0.82, 0.82].forEach(function (ox) {
+      const p = rotXZ(x, z, ox, 0, ryDeg);
+      box(p[0], 0.52, p[1], 0.1, 1.04, 0.62, 'darkMetal', { collide: false, ry: ryDeg });
+    });
+  }
+
+  function acUnit(x, y, z, ryDeg) {
+    const r = (ryDeg || 0) * Math.PI / 180;
+    const nx = Math.sin(r), nz = Math.cos(r);
+    box(x, y, z, 0.95, 0.64, 0.46, 'darkMetal', { collide: false, ry: ryDeg });
+    box(x + nx * 0.24, y, z + nz * 0.24, 0.72, 0.44, 0.04, 'steel', { collide: false, ry: ryDeg });
+  }
+
+  function pipeRun(cx, y, cz, len, ryDeg, r) {
+    r = r || 0.09;
+    box(cx, y, cz, len, r * 2, r * 2, 'darkMetal', { collide: false, ry: ryDeg });
+  }
+
+  function utilityPole(x, z, h) {
+    cylinder(x, h / 2, z, 0.12, h, 'darkMetal', 8, { collide: false });
+    box(x, h - 0.5, z, 1.5, 0.12, 0.12, 'darkMetal', { collide: false });
+    box(x, h - 1.0, z, 1.15, 0.1, 0.1, 'darkMetal', { collide: false });
   }
 
   // ============================================================
@@ -189,16 +433,29 @@ window.World = (function () {
   function buildGround() {
     const th = currentTheme.ground;
     const g = new THREE.PlaneGeometry(110, 110, 1, 1);
+    const gNM = Tex.normal ? Tex.normal(th.tex).clone() : null;
+    if (gNM) {
+      gNM.needsUpdate = true;
+      gNM.wrapS = gNM.wrapT = THREE.RepeatWrapping;
+      gNM.repeat.set(th.repeat, th.repeat);
+    }
     groundMat = new THREE.MeshStandardMaterial({
       map: Tex.get(th.tex),
-      bumpMap: Tex.bump(th.tex),
-      bumpScale: th.bump,
-      roughness: 0.96,
+      roughness: 0.92,
       metalness: 0.0,
       color: th.tint
     });
+    if (gNM) {
+      groundMat.normalMap = gNM;
+      const nsc = th.normal === undefined ? 0.9 : th.normal;
+      groundMat.normalScale = new THREE.Vector2(nsc, nsc);
+    } else if (Tex.bump) {
+      groundMat.bumpMap = Tex.bump(th.tex);
+      groundMat.bumpScale = th.bump;
+      groundMat.bumpMap.repeat.set(th.repeat, th.repeat);
+    }
+    groundMat.envMapIntensity = 0.45;
     groundMat.map.repeat.set(th.repeat, th.repeat);
-    groundMat.bumpMap.repeat.set(th.repeat, th.repeat);
     groundMesh = new THREE.Mesh(g, groundMat);
     groundMesh.rotation.x = -Math.PI / 2;
     groundMesh.receiveShadow = true;
@@ -505,7 +762,8 @@ window.World = (function () {
     boxG(-15.6, 4.4, 3.0, 1.0, 0.5, 'concrete');
     crateStack(14.2, -9.2, 1);
 
-    // мелочь
+    // мелочь и атмосфера
+    yardDecor();
     scatterClutter();
 
   }
@@ -635,6 +893,7 @@ window.World = (function () {
     boxG(-6.5, 4.0, 0.8, 1.0, 2.4, 'wood');
     boxG(8.5, 8.0, 2.4, 1.0, 0.8, 'concrete');
     crateStack(-2.0, 1.5, 2);
+    warehouseDecor();
   }
 
   function forklift(x, z) {
@@ -743,7 +1002,134 @@ window.World = (function () {
     water.position.set(0, -0.4, 34);
     root.add(water);
 
+    docksDecor();
     scatterClutter();
+  }
+
+  // ============================================================
+  //  АТМОСФЕРА И ДЕКОР КАРТ
+  // ============================================================
+  function yardDecor() {
+    // дальние кварталы за стеной
+    const bld = [
+      [-46, -34, 14, 18, 10], [-34, -44, 10, 11, 9], [-10, -48, 16, 15, 10],
+      [14, -46, 12, 12, 9], [36, -38, 15, 20, 11], [46, -14, 10, 14, 18],
+      [48, 12, 12, 10, 16], [42, 36, 14, 16, 12], [22, 46, 13, 12, 10],
+      [-6, 48, 18, 19, 10], [-28, 44, 11, 10, 12], [-46, 24, 10, 15, 16],
+      [-48, -8, 11, 9, 14]
+    ];
+    bld.forEach(function (b) { farBox(b[0], b[3] / 2, b[1], b[2], b[3], b[4]); });
+    // водонапорная башня и антенна
+    farCyl(-38, 11, 38, 2.4, 5, 'far', 10);
+    farCyl(-38, 15.5, 38, 3.0, 4, 'far', 10);
+    farBox(-38, 18, 38, 0.5, 3.5, 0.5, 'far');
+    farBox(32, 22, -42, 0.35, 10, 0.35, 'far');
+    // неон на стенах
+    neonSign('РЫБНЫЙ ДВОР', 29.42, 5.3, -14, -90, '#ff9d2e', 8);
+    neonSign("SHOOT'N'CATS", 29.42, 5.1, 14, -90, '#67d4ff', 8);
+    neonSign('РЫБА', -29.42, 4.8, -8, 90, '#ff5040', 4.4);
+    // столбы и провода вдоль западной стены
+    [[-29.0, -24], [-29.0, -8], [-29.0, 8], [-29.0, 24]].forEach(function (p) { utilityPole(p[0], p[1], 8.8); });
+    cableSpan(-29, 8.35, -29, -29, 8.35, -24, 0.4, 4);
+    cableSpan(-29, 8.35, -24, -29, 8.35, -8, 0.95, 8);
+    cableSpan(-29, 8.35, -8, -29, 8.35, 8, 0.95, 8);
+    cableSpan(-29, 8.35, 8, -29, 8.35, 24, 0.95, 8);
+    cableSpan(-29, 8.35, 24, -29, 8.35, 29, 0.4, 4);
+    // провода через двор высоко над ареной
+    cableSpan(-29, 9.2, -29, 29, 9.2, 29, 2.4, 16);
+    cableSpan(-29, 9.2, 29, 29, 9.2, -29, 2.4, 16);
+    // паллеты, конусы, ограждения, разметка
+    pallet(21.6, -8.7, 18, 0, true);
+    pallet(-13.1, -6.2, 70, 0, false);
+    pallet(28.2, 11.6, 10, 0, true);
+    trafficCone(13.0, -5.6); trafficCone(14.4, -5.2); trafficCone(-23.4, -1.0);
+    barrier(-16.2, 12.6, 0); barrier(23.4, -6.3, 90);
+    laneArrow(-6, -14, 90, '#e8dcc0'); laneArrow(6, 20, -90, '#e8dcc0');
+  }
+
+  function warehouseDecor() {
+    neonSign('СКЛАД №7', -15.42, 6.6, 5, 90, '#ff9d2e', 7.2);
+    neonSign('РЫБА', 15.42, 6.2, -6, -90, '#ff5040', 4.2);
+    // светящиеся лампы под потолком
+    [-11, -5, 1, 7, 12].forEach(function (x) {
+      neonBox(x, 8.28, -5.4, 2.6, 0.05, 0.12, 'neonWarm');
+      neonBox(x, 8.28, 5.4, 2.6, 0.05, 0.12, 'neonWarm');
+    });
+    // трубы, кондиционеры, подвесные цепи с сигнальными огнями
+    pipeRun(-15.36, 6.5, 6, 12, 90, 0.08);
+    pipeRun(-15.36, 7.1, 6, 12, 90, 0.06);
+    acUnit(-15.12, 7.2, -2, 90);
+    acUnit(-15.12, 7.2, 13, 90);
+    acUnit(15.12, 7.0, 9, -90);
+    for (let i = 0; i < 3; i++) {
+      cableSpan(-10 + i * 10, 8.55, 4, -10 + i * 10, 6.4 + i * 0.4, 4, 0.0, 2);
+      neonBox(-10 + i * 10, 6.35 + i * 0.4, 4, 0.18, 0.55, 0.18, 'neonRed');
+    }
+    // паллеты, конусы, ограждения, разметка
+    pallet(-4.4, 4.9, 20, 0, true);
+    pallet(3.2, 5.0, 75, 0, false);
+    pallet(-11.5, 6.2, 5, 0, true);
+    trafficCone(1.2, 8.4); trafficCone(5.8, 8.2); trafficCone(-6.4, -5.2);
+    barrier(0.6, 10.2, 0); barrier(-9.5, 12.8, 0);
+    laneArrow(-2.2, -5.2, 0, '#ffd166'); laneArrow(2.2, 6.2, 180, '#ffd166');
+  }
+
+  function docksDecor() {
+    // грузовой корабль на воде
+    farBox(-4, 1.2, 36, 26, 3.6, 5.2, 'far');
+    farBox(-4, 3.25, 36, 24, 0.8, 4.6, 'farWarm');
+    farBox(6, 4.2, 36, 4.2, 2.4, 4.2, 'far');
+    farBox(6, 6.0, 36, 1.8, 2.2, 1.8, 'far');
+    neonBox(6, 5.25, 33.82, 2.8, 0.32, 0.06, 'neonWarm');
+    for (let i = 0; i < 4; i++) {
+      boxG(-14 + i * 4.2, 36, 4.0, 2.2, 2.2, i % 2 ? 'metalBlue' : 'metalOrange', 3.6, { collide: false });
+    }
+    // портовые краны
+    function crane(x, z, dir) {
+      farBox(x, 7, z, 1.2, 14, 1.2, 'far');
+      farBox(x + dir * 6, 13.4, z, 13, 0.9, 0.9, 'far');
+      farBox(x - dir * 4.2, 13.4, z, 0.5, 0.9, 0.8, 'far');
+      farBox(x + dir * 5.5, 12.2, z, 0.16, 2.4, 0.16, 'far');
+      neonBox(x + dir * 5.5, 10.9, z, 0.26, 0.26, 0.26, 'neonRed');
+    }
+    crane(-24, 29, 1);
+    crane(21, 27, -1);
+    // маяк
+    farCyl(-28, 5, 26, 1.6, 10, 'far', 10);
+    farBox(-28, 10.2, 26, 2.4, 1.2, 2.4, 'farWarm');
+    neonBox(-28, 10.75, 26, 1.0, 0.5, 1.0, 'neonWhite');
+    // дальний город и огни
+    for (let i = 0; i < 13; i++) {
+      const x = -60 + i * 10;
+      const h = 10 + ((i * 7) % 13);
+      farBox(x, h / 2, 56 + (i % 3) * 3, 7 + (i % 3) * 2, h, 8, i % 2 ? 'far' : 'farWarm');
+    }
+    for (let i = 0; i < 14; i++) {
+      const x = -54 + ((i * 23) % 108);
+      neonBox(x, 4 + ((i * 5) % 9), 52.2, 0.35, 0.5, 0.1, i % 3 === 0 ? 'neonBlue' : 'neonWarm');
+    }
+    // неон
+    neonSign('НОЧНЫЕ ДОКИ', 0, 5.75, -17.85, 0, '#67d4ff', 7.5);
+    neonSign('13', 19.62, 2.9, -8, -90, '#ff5040', 3.2);
+    // гирлянда между фонарями
+    cableSpan(-11, 5.7, 8, 11, 5.7, 8, 0.9, 12);
+    for (let i = 1; i < 12; i++) {
+      const t = i / 12;
+      const x = -11 + 22 * t;
+      const y = 5.7 - Math.sin(Math.PI * t) * 0.9;
+      neonBox(x, y - 0.12, 8, 0.14, 0.18, 0.14, i % 2 ? 'neonWarm' : 'neonRed');
+    }
+    // лужи с отражением окружения
+    puddle(6, 5, 2.6, 1.2, 20);
+    puddle(-11, -3, 3.4, 1.5, 0);
+    puddle(12, 11, 2.2, 1.0, 40);
+    puddle(-4, 15, 2.8, 1.3, 80);
+    // реквизит
+    pallet(-15.5, 11.5, 10, 0, true);
+    pallet(8.0, 13.5, 80, 0, false);
+    trafficCone(4.2, -4.4); trafficCone(5.0, 8.2); trafficCone(-15.6, 5.6);
+    barrier(12.0, 10.4, 90); barrier(-4.8, -13.4, 0);
+    laneArrow(0.8, 10.2, 90, '#67d4ff'); laneArrow(-8, -12.5, -45, '#ff9d2e');
   }
 
   // ============================================================
@@ -811,6 +1197,8 @@ window.World = (function () {
     dispose();
     currentMap = MAPS[id] ? id : 'yard';
     currentTheme = THEMES[currentMap];
+    if (materials.far) materials.far.color.setHex(currentTheme.far || 0x1a2433);
+    if (materials.farWarm) materials.farWarm.color.setHex(currentTheme.farWarm || 0x2a2c38);
     spawnsList = MAPS[currentMap].spawns;
     sitesList = MAPS[currentMap].sites || [];
     teamSpawns = MAPS[currentMap].teams || null;
@@ -823,6 +1211,7 @@ window.World = (function () {
     buildGround();
     MAPS[currentMap].build();
     flushBuckets();
+    flushCables();
 
     scene.add(root);
     return { root: root, colliders: colliders, theme: currentTheme };
@@ -837,6 +1226,8 @@ window.World = (function () {
     }
     if (groundMesh && groundMesh.geometry) groundMesh.geometry.dispose();
     if (groundMat) groundMat.dispose();
+    if (puddleMat) { puddleMat.dispose(); puddleMat = null; }
+    cablePts = [];
     groundMesh = null;
     groundMat = null;
     root = null;
@@ -852,9 +1243,11 @@ window.World = (function () {
       g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
       g.computeBoundingSphere();
-      const mesh = new THREE.Mesh(g, materials[mat]);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      const material = materials[mat];
+      const mesh = new THREE.Mesh(g, material);
+      const basic = !!(material && material.isMeshBasicMaterial);
+      mesh.castShadow = !basic;
+      mesh.receiveShadow = !basic;
       mesh.frustumCulled = false;
       root.add(mesh);
     });

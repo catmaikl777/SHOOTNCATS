@@ -8,6 +8,7 @@ window.Tex = (function () {
 
   const cache = {};
   const bumpCache = {};
+  const normalCache = {};
   let anisotropy = 4;
 
   function setAnisotropy(n) {
@@ -19,6 +20,7 @@ window.Tex = (function () {
     }
     for (const k in cache) apply(cache[k]);
     for (const k in bumpCache) apply(bumpCache[k]);
+    for (const k in normalCache) apply(normalCache[k]);
     for (const k in sprites) apply(sprites[k]);
   }
 
@@ -500,6 +502,95 @@ window.Tex = (function () {
     return bumpCache[name];
   }
 
+  // нормальная карта (Sobel) из яркости диффуза: свет по швам и рельефу
+  // играет по-настоящему объёмно, а не только «бампом» без направления
+  function normalCanvas(src) {
+    const S = Math.max(1, src.width | 0);
+    const c = cv(S, S), x = c.getContext('2d');
+    x.drawImage(src, 0, 0, S, S);
+    const img = x.getImageData(0, 0, S, S);
+    const d = img.data;
+    const lum = new Float32Array(S * S);
+    let sum = 0;
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      const v = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+      lum[p] = v;
+      sum += v;
+    }
+    const mean = sum / (S * S);
+    let sq = 0;
+    for (let p = 0; p < lum.length; p++) {
+      const dv = lum[p] - mean;
+      sq += dv * dv;
+    }
+    const sd = Math.sqrt(sq / lum.length) || 0.01;
+    // нормализуем высоту и чуть сглаживаем, чтобы не было однопиксельного шума
+    const h = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) {
+      const yy = (y + S) % S;
+      for (let x2 = 0; x2 < S; x2++) {
+        const xx = (x2 + S) % S;
+        const v = (lum[yy * S + xx] + lum[yy * S + ((x2 + 1) % S)] +
+          lum[yy * S + ((x2 - 1 + S) % S)] + lum[((y + 1) % S) * S + xx] +
+          lum[((y - 1 + S) % S) * S + xx]) / 5;
+        h[y * S + x2] = (v - mean) / sd;
+      }
+    }
+    const out = x.createImageData(S, S);
+    const od = out.data;
+    const strength = 1.35;
+    for (let y = 0; y < S; y++) {
+      const y0 = (y - 1 + S) % S, y1 = (y + 1) % S;
+      for (let x2 = 0; x2 < S; x2++) {
+        const x0 = (x2 - 1 + S) % S, x1 = (x2 + 1) % S;
+        const dx = (h[y * S + x1] - h[y * S + x0]) * strength;
+        const dy = (h[y1 * S + x2] - h[y0 * S + x2]) * strength;
+        let nx = -dx, ny = dy, nz = 1.0;
+        const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        nx /= len; ny /= len; nz /= len;
+        const i = (y * S + x2) * 4;
+        od[i] = Math.round((nx * 0.5 + 0.5) * 255);
+        od[i + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+        od[i + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+        od[i + 3] = 255;
+      }
+    }
+    x.putImageData(out, 0, 0);
+    return c;
+  }
+
+  function normal(name) {
+    if (!normalCache[name]) {
+      const base = get(name);
+      const t = makeTexture(normalCanvas(base.image), 1, false);
+      t.colorSpace = THREE.NoColorSpace;
+      normalCache[name] = t;
+    }
+    return normalCache[name];
+  }
+
+  function drawShadow() {
+    const S = 128, c = cv(S, S), x = c.getContext('2d');
+    const g = x.createRadialGradient(S / 2, S / 2, S * 0.08, S / 2, S / 2, S * 0.5);
+    g.addColorStop(0, 'rgba(0,0,0,.62)');
+    g.addColorStop(.55, 'rgba(0,0,0,.34)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, S, S);
+    return c;
+  }
+
+  function drawLightPool() {
+    const S = 128, c = cv(S, S), x = c.getContext('2d');
+    const g = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    g.addColorStop(0, 'rgba(255,255,255,.65)');
+    g.addColorStop(.5, 'rgba(255,255,255,.22)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, S, S);
+    return c;
+  }
+
   const sprites = {};
   function sprite(name) {
     if (sprites[name]) return sprites[name];
@@ -509,6 +600,8 @@ window.Tex = (function () {
     else if (name === 'hole') c = drawHole();
     else if (name === 'spark') c = drawSpark();
     else if (name === 'glow') c = drawGlow();
+    else if (name === 'shadow') c = drawShadow();
+    else if (name === 'lightpool') c = drawLightPool();
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = anisotropy;
@@ -516,5 +609,5 @@ window.Tex = (function () {
     return t;
   }
 
-  return { get, bump, sprite, rnd, rr, setAnisotropy };
+  return { get, bump, normal, sprite, rnd, rr, setAnisotropy };
 })();

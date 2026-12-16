@@ -293,8 +293,8 @@
     camera.rotation.order = 'YXZ';
     G.camera = camera;
 
-    // ---- небо ----
-    const skyGeo = new THREE.SphereGeometry(200, 24, 16);
+    // ---- небо: градиент, светило с диском, звёзды и облака ----
+    const skyGeo = new THREE.SphereGeometry(200, 32, 20);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -304,29 +304,59 @@
         bot: { value: new THREE.Color(0xf0dcb4) },
         sun: { value: new THREE.Vector3(26, 54, 34).normalize() },
         stars: { value: 0.0 },
-        sunCol: { value: new THREE.Color(0xfff0d6) }
+        sunCol: { value: new THREE.Color(0xfff0d6) },
+        uTime: { value: 0 },
+        uCloud: { value: 0.7 }
       },
       vertexShader: [
         'varying vec3 vDir;',
         'void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }'
       ].join('\n'),
       fragmentShader: [
-        'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; uniform vec3 sun; uniform vec3 sunCol; uniform float stars;',
+        'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; uniform vec3 sun; uniform vec3 sunCol;',
+        'uniform float stars; uniform float uTime; uniform float uCloud;',
         'varying vec3 vDir;',
+        'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+        'float noise(vec2 p){',
+        '  vec2 i = floor(p), f = fract(p);',
+        '  f = f * f * (3.0 - 2.0 * f);',
+        '  float a = hash(i), b = hash(i + vec2(1.0, 0.0));',
+        '  float c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));',
+        '  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);',
+        '}',
+        'float fbm(vec2 p){',
+        '  float v = 0.0, a = 0.5;',
+        '  for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + vec2(17.1, 3.7); a *= 0.5; }',
+        '  return v;',
+        '}',
         'void main(){',
-        '  float h = clamp(vDir.y, -1.0, 1.0);',
+        '  vec3 dir = normalize(vDir);',
+        '  float h = clamp(dir.y, -1.0, 1.0);',
         '  vec3 c = h > 0.0 ? mix(mid, top, smoothstep(0.0, 0.62, h)) : mix(mid, bot, smoothstep(0.0, 0.35, -h));',
-        '  float d = max(dot(normalize(vDir), normalize(sun)), 0.0);',
-        '  c += sunCol * pow(d, 22.0) * 1.1;',
-        '  c += sunCol * pow(d, 4.0) * 0.12;',
-        '  vec3 sd = normalize(vDir);',
-        '  vec2 st = vec2(atan(sd.z, sd.x) * 45.0, asin(clamp(sd.y, -1.0, 1.0)) * 45.0);',
+        '  float sd = max(dot(dir, normalize(sun)), 0.0);',
+        '  c += sunCol * pow(sd, 22.0) * 1.05;',
+        '  c += sunCol * pow(sd, 4.0) * 0.14;',
+        '  c += sunCol * (1.0 - smoothstep(0.9992, 0.9998, sd)) * 0.0;',
+        '  c += sunCol * smoothstep(0.9991, 0.9997, sd) * 2.2;',
+        '  vec2 st = vec2(atan(dir.z, dir.x) * 55.0, asin(clamp(dir.y, -1.0, 1.0)) * 55.0);',
         '  vec2 cell = floor(st);',
         '  vec2 gv = fract(st) - 0.5;',
-        '  float sn = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);',
-        '  float star = step(0.985, sn) * smoothstep(0.24, 0.0, length(gv));',
-        '  star *= smoothstep(0.02, 0.35, sd.y) * stars;',
-        '  c += vec3(0.86, 0.92, 1.0) * star;',
+        '  float sn = hash(cell);',
+        '  float tw = 0.74 + 0.26 * sin(uTime * (1.0 + sn * 2.5) + sn * 40.0);',
+        '  float star = step(0.978, sn) * (1.0 - smoothstep(0.04, 0.26, length(gv)));',
+        '  star *= smoothstep(0.02, 0.32, dir.y) * stars * tw;',
+        '  c += vec3(0.82, 0.9, 1.0) * star * 1.45;',
+        '  if (dir.y > 0.015 && uCloud > 0.01) {',
+        '    vec2 p = dir.xz / (dir.y + 0.28) * 1.55;',
+        '    p += vec2(uTime * 0.006, uTime * 0.0022);',
+        '    float f = fbm(p);',
+        '    float f2 = fbm(p * 2.25 + 4.0);',
+        '    float cl = smoothstep(0.48, 0.82, f * 0.72 + f2 * 0.28);',
+        '    cl *= smoothstep(0.015, 0.16, dir.y);',
+        '    vec3 cloudCol = mix(mid * 0.82, sunCol, 0.32 + 0.34 * sd);',
+        '    cloudCol = mix(cloudCol, top * 1.05, 0.35);',
+        '    c = mix(c, cloudCol, cl * 0.7 * uCloud);',
+        '  }',
         '  gl_FragColor = vec4(c, 1.0);',
         '}'
       ].join('\n')
@@ -394,6 +424,48 @@
     window.addEventListener('resize', onResize);
   }
 
+  function hex6(n) { return ('000000' + ((n || 0) >>> 0).toString(16)).slice(-6); }
+
+  // окружение для PBR-бликов: панорама из цветов темы → PMREM
+  function buildEnvTexture(t) {
+    if (!G.renderer || !THREE.PMREMGenerator) return null;
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#' + hex6(t.skyTop));
+    grad.addColorStop(0.42, '#' + hex6(t.skyMid));
+    grad.addColorStop(0.5, '#' + hex6(t.skyBot));
+    grad.addColorStop(0.58, '#1b1a18');
+    grad.addColorStop(1, '#080807');
+    g.fillStyle = grad; g.fillRect(0, 0, 512, 256);
+    // светило: яркое пятно для бликов на металле
+    const sx = 0.5 + Math.atan2(t.sunPos[0], t.sunPos[2]) / (Math.PI * 2);
+    const sy = Math.max(0.16, Math.min(0.42, 0.42 - t.sunPos[1] / 240));
+    const rg = g.createRadialGradient(sx * 512, sy * 256, 1, sx * 512, sy * 256, 84);
+    rg.addColorStop(0, 'rgba(255,255,255,1)');
+    rg.addColorStop(0.14, '#' + hex6(t.sun));
+    rg.addColorStop(0.45, 'rgba(255,240,210,.22)');
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 512, 256);
+    // второй мягкий отсвет с противоположной стороны
+    const rg2 = g.createRadialGradient(512 - sx * 512, 130, 2, 512 - sx * 512, 130, 100);
+    rg2.addColorStop(0, '#' + hex6(t.hemiSky));
+    rg2.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalAlpha = 0.35;
+    g.fillStyle = rg2; g.fillRect(0, 0, 512, 256);
+    g.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const pm = new THREE.PMREMGenerator(G.renderer);
+    pm.compileEquirectangularShader();
+    const rt = pm.fromEquirectangular(tex);
+    tex.dispose();
+    pm.dispose();
+    return rt.texture;
+  }
+
   // переносим палитру карты в сцену: небо, солнце, туман, экспозиция
   function applyTheme() {
     const t = World.theme;
@@ -420,6 +492,18 @@
       u.sun.value.set(t.sunPos[0], t.sunPos[1], t.sunPos[2]).normalize();
       if (u.stars) u.stars.value = t.stars || 0;
       if (u.sunCol) u.sunCol.value.setHex(t.sun);
+      if (u.uCloud) u.uCloud.value = t.cloud === undefined ? 0.7 : t.cloud;
+    }
+    // PBR-окружение для бликов (сцена и оружие в руках)
+    if (G.renderer && window.World && World.mapId && G._envMapId !== World.mapId) {
+      const env = buildEnvTexture(t);
+      if (env) {
+        if (G._envMap) G._envMap.dispose();
+        G._envMap = env;
+        G._envMapId = World.mapId;
+        G.scene.environment = env;
+        if (G.viewScene) G.viewScene.environment = env;
+      }
     }
     G.renderer.toneMappingExposure = t.exposure || 1.05;
     if (G.sunHalo) {
@@ -576,6 +660,9 @@
       p.model.rotation.set(0, p.yaw, 0);
     }
     if (p.isMe) {
+      G._vmPrevYaw = p.yaw;
+      G._vmPrevPitch = p.pitch;
+      G.vmLookX = 0; G.vmLookY = 0;
       G.camY = p.pos.y + eyeHeight(p);
       G.camera.position.set(p.pos.x, G.camY, p.pos.z);
       hideDeathScreen();
@@ -1978,6 +2065,14 @@
     const bobX = Math.sin(G.vmBob) * 0.006 * moving;
     const bobY = Math.abs(Math.cos(G.vmBob)) * 0.006 * moving;
 
+    // инерция обзора: оружие чуть отстаёт при повороте камеры
+    const dyaw = p.yaw - (G._vmPrevYaw === undefined ? p.yaw : G._vmPrevYaw);
+    const dpitch = p.pitch - (G._vmPrevPitch === undefined ? p.pitch : G._vmPrevPitch);
+    G._vmPrevYaw = p.yaw; G._vmPrevPitch = p.pitch;
+    const lk = 1 - Math.exp(-11 * dt);
+    G.vmLookX = (G.vmLookX || 0) + (Math.max(-1, Math.min(1, -dyaw * 12)) - (G.vmLookX || 0)) * lk;
+    G.vmLookY = (G.vmLookY || 0) + (Math.max(-1, Math.min(1, -dpitch * 12)) - (G.vmLookY || 0)) * lk;
+
     // анимация перезарядки
     let rl = 0, rr = 0, ry = 0;
     if (p.reloading > 0) {
@@ -2011,6 +2106,14 @@
       -0.02 + ry * 0.2,
       ry * 0.5
     );
+
+    // лёгкая инерция и дыхание ствола
+    const lx = G.vmLookX || 0, ly = G.vmLookY || 0;
+    G.weaponMesh.position.x += lx * 0.021;
+    G.weaponMesh.position.y += ly * 0.015 + Math.sin(G.time * 1.6) * 0.0026 * (1 - aimK * 0.5);
+    G.weaponMesh.rotation.y += lx * 0.045;
+    G.weaponMesh.rotation.x += ly * 0.036;
+    G.weaponMesh.rotation.z += lx * 0.03;
 
     // анимация ножа: замах → быстрый удар → возврат
     if (G.vmMelee && G.vmSwingT > 0) {
@@ -2051,6 +2154,20 @@
   // ============================================================
   function createModel(p) {
     const m = Models.buildCharacter(p.palette);
+    // мягкая контактная тень под персонажем: держит его на земле
+    if (!G._blobMat && window.Tex && Tex.sprite) {
+      G._blobMat = new THREE.MeshBasicMaterial({
+        map: Tex.sprite('shadow'), transparent: true, opacity: 0.6,
+        depthWrite: false, toneMapped: false
+      });
+    }
+    if (G._blobMat) {
+      const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.55), G._blobMat);
+      sh.rotation.x = -Math.PI / 2;
+      sh.position.y = 0.035;
+      sh.renderOrder = 1;
+      m.add(sh);
+    }
     m.position.copy(p.pos);
     m.rotation.y = p.yaw;
     m.userData.lastPos = p.pos.clone();
@@ -5079,16 +5196,42 @@
   function loop(ts) {
     requestAnimationFrame(loop);
     if (!G.lastFrame) G.lastFrame = ts;
-    let dt = (ts - G.lastFrame) / 1000;
+    const rawDt = Math.max(0.0001, (ts - G.lastFrame) / 1000);
+    let dt = rawDt;
     G.lastFrame = ts;
     if (dt > 0.06) dt = 0.06;
 
+    if (G.sky) G.sky.material.uniforms.uTime.value = ts * 0.001;
+
     if (G.state === 'play') update(dt);
     if (G.fpsAcc === undefined) { G.fpsAcc = 0; G.fpsN = 0; }
-    G.fpsAcc += dt; G.fpsN++;
+    G.fpsAcc += rawDt; G.fpsN++;
     if (G.fpsAcc > 0.5) {
-      const fps = Math.round(G.fpsN / G.fpsAcc);
-      if (el.fpsVal) el.fpsVal.textContent = fps;
+      const fps = G.fpsN / G.fpsAcc;
+      if (el.fpsVal) el.fpsVal.textContent = Math.round(fps);
+      // адаптивное разрешение в бою: не даём кадрам проваливаться
+      // (в фоновой вкладке rAF тормозится браузером — не штрафуем разрешение)
+      if (G.state === 'play' && G.quality >= 1 && !G.paused && !document.hidden) {
+        G.perfT = (G.perfT || 0) + G.fpsAcc;
+        G.perfSlow = (G.perfSlow || 0) + (fps < 42 ? 1 : 0);
+        G.perfFast = (G.perfFast || 0) + (fps > 56 ? 1 : 0);
+        G.perfN = (G.perfN || 0) + 1;
+        if (G.perfT >= 2.5) {
+          const slowK = G.perfSlow / Math.max(1, G.perfN);
+          const fastK = G.perfFast / Math.max(1, G.perfN);
+          let sc = G.adaptiveScale || 1;
+          if (slowK > 0.5 && sc > 0.65) {
+            sc = Math.max(0.65, sc - 0.1);
+            updatePixelRatio(sc);
+          } else if (fastK > 0.7 && sc < 1) {
+            sc = Math.min(1, sc + 0.05);
+            updatePixelRatio(sc);
+          }
+          G.perfT = 0; G.perfN = 0; G.perfSlow = 0; G.perfFast = 0;
+        }
+      } else {
+        G.perfT = 0; G.perfN = 0; G.perfSlow = 0; G.perfFast = 0;
+      }
       G.fpsAcc = 0; G.fpsN = 0;
     }
     if (G.state === 'play') updateEffects(dt);
@@ -5536,6 +5679,9 @@
       : q === 1 ? Math.min(dpr, G.isMobile ? 1.0 : 1.25)
         : (G.isMobile ? Math.min(Math.max(dpr, 1.0), 1.5) : Math.min(Math.max(dpr, 1.5), 2));
 
+    G.basePR = pr;
+    G.adaptiveScale = 1;
+    G.perfT = 0; G.perfN = 0; G.perfSlow = 0; G.perfFast = 0;
     G.renderer.setPixelRatio(pr);
     G.renderer.setSize(window.innerWidth, window.innerHeight, false);
 
@@ -5567,6 +5713,16 @@
         if (o.isMesh && o.material) o.material.needsUpdate = true;
       });
     }
+  }
+
+  // адаптивное разрешение: при просадке FPS снижаем pixel ratio, при запасе — возвращаем
+  function updatePixelRatio(scale) {
+    const base = G.basePR || (window.devicePixelRatio || 1);
+    const pr = Math.max(0.5, base * scale);
+    G.adaptiveScale = scale;
+    G.renderer.setPixelRatio(pr);
+    G.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    if (window.PostFX) PostFX.setSize(window.innerWidth, window.innerHeight, pr);
   }
 
   const MAP_NAMES = { yard: 'ПЫЛЬНЫЙ ДВОР', warehouse: 'СКЛАД', docks: 'НОЧНЫЕ ДОКИ' };

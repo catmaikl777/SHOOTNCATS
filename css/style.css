@@ -727,3 +727,217 @@ select.mk-input{flex:1 1 260px;min-width:180px}
 .mk-case.poor{opacity:.65}
 .mk-craft{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
+
+/* ================= КОММЕРЧЕСКАЯ ПОЛИРОВКА UI ================= */
+*{scrollbar-width:thin;scrollbar-color:rgba(255,157,46,.35) transparent}
+::selection{background:rgba(255,157,46,.35);color:#fff}
+body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+
+/* --- верхняя панель HUD --- */
+#topbar{gap:7px}
+.tb-block{
+  position:relative;overflow:hidden;
+  background:linear-gradient(180deg,rgba(22,27,32,.88),rgba(10,13,16,.82));
+  border:1px solid rgba(255,255,255,.09);
+  border-top:1px solid rgba(255,157,46,.35);
+  border-radius:6px;padding:6px 12px 7px;
+  box-shadow:0 6px 18px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.06);
+}
+.tb-block::after{
+  content:'';position:absolute;left:0;right:0;top:0;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(255,197,120,.6),transparent);
+  pointer-events:none;
+}
+.tb-label{font-size:7.5px;letter-spacing:.22em;color:#92978f}
+#scoreVal,#roundVal,#timerVal,#teamVal{text-shadow:0 2px 10px rgba(0,0,0,.8)}
+#timerVal{color:#ffd081;text-shadow:0 0 14px rgba(255,157,46,.45)}
+.fps{color:#8fd6a8;font-variant-numeric:tabular-nums}
+
+/* --- радар и кнопки HUD --- */
+#radar{
+  border-radius:50%;
+  border:1px solid rgba(255,157,46,.38);
+  box-shadow:0 0 0 4px rgba(8,10,12,.55), 0 10px 26px rgba(0,0,0,.5), inset 0 0 26px rgba(0,0,0,.55);
+}
+.hudbtn{
+  background:linear-gradient(180deg,rgba(28,34,40,.86),rgba(10,13,16,.86));
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 6px 16px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.08);
+  transition:transform .12s, background .16s, border-color .16s;
+}
+.hudbtn:hover{border-color:rgba(255,157,46,.55);background:rgba(255,157,46,.16)}
+
+/* --- прицел --- */
+.ch{
+  background:var(--ch,#f4fff6);
+  box-shadow:0 0 0 1px rgba(0,0,0,.72), 0 0 7px rgba(0,0,0,.55);
+  border-radius:1px;
+}
+.ch-dot{box-shadow:0 0 0 1px rgba(0,0,0,.75), 0 0 5px rgba(255,255,255,.5)}
+#hitmarker{filter:drop-shadow(0 0 4px rgba(255,255,255,.55))}
+
+/* --- киллфид и баннеры --- */
+.kf{
+  background:linear-gradient(90deg,rgba(10,13,16,.88),rgba(10,13,16,.45));
+  border-left:2px solid var(--accent);
+  border-radius:0 5px 5px 0;
+  padding:5px 10px;
+  box-shadow:0 4px 14px rgba(0,0,0,.35);
+}
+#killfeed{gap:4px}
+#xpPop{color:#ffd98c;text-shadow:0 0 14px rgba(255,170,60,.55), 0 2px 6px rgba(0,0,0,.95)}
+#killBanner{
+  font-weight:900;
+  text-shadow:0 0 22px rgba(255,157,46,.55), 0 3px 12px rgba(0,0,0,.9);
+}
+
+/* --- нижние панели HUD --- */
+#bottomLeft,#bottomRight{
+  background:linear-gradient(180deg,rgba(16,20,24,.78),rgba(8,10,12,.62));
+  border:1px solid rgba(255,255,255,.07);
+  border-radius:8px;padding:8px 12px 10px;
+  box-shadow:0 10px 26px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.05);
+}
+#bottomLeft{border-left:2px solid rgba(84,209,140,.55)}
+#bottomRight{border-right:2px solid rgba(255,157,46,.6)}
+#weaponName{letter-spacing:.22em;color:#d9d4c8;text-shadow:0 2px 6px rgba(0,0,0,.8)}
+#ammoVal{text-shadow:0 3px 14px rgba(0,0,0,.85)}
+#moneyVal{color:#ffd081;text-shadow:0 0 12px rgba(255,157,46,.35)}
+#hpText{font-weight:900;text-shadow:0 0 12px rgba(84,209,140,.45), 0 2px 6px rgba(0,0,0,.9)}
+
+/* --- сенсорные кнопки --- */
+.tbtn{
+  background:
+    radial-gradient(circle at 35% 28%,rgba(255,255,255,.14),transparent 55%),
+    linear-gradient(180deg,rgba(30,36,42,.82),rgba(10,13,16,.78));
+  border:1px solid rgba(255,255,255,.17);
+  box-shadow:0 8px 20px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.08);
+  color:#e9e3d6;text-shadow:0 1px 4px rgba(0,0,0,.8);
+}
+.tbtn.on,.tbtn.held{background:rgba(255,157,46,.22);border-color:rgba(255,157,46,.8);color:#fff;box-shadow:0 0 18px rgba(255,157,46,.25)}
+.tbtn.fire{
+  background:
+    radial-gradient(circle at 42% 38%,rgba(255,255,255,.22),transparent 46%),
+    radial-gradient(circle at 50% 50%,rgba(255,120,50,.55),rgba(120,35,10,.45) 62%,rgba(30,12,6,.7));
+  border:1px solid rgba(255,177,100,.55);
+  box-shadow:0 10px 26px rgba(0,0,0,.45), 0 0 24px rgba(255,120,50,.22), inset 0 2px 0 rgba(255,255,255,.12);
+}
+.tbtn.fire::after{border-color:rgba(255,225,190,.5)}
+.tbtn.small{font-weight:800;letter-spacing:.06em}
+
+/* --- меню, карточки, заголовки --- */
+.screen{
+  background:
+    radial-gradient(ellipse at 50% -10%,rgba(54,72,88,.55) 0%,transparent 55%),
+    radial-gradient(ellipse at 50% 105%,rgba(255,140,50,.10) 0%,transparent 55%),
+    linear-gradient(180deg,#0b1015 0%,#07090c 55%,#040608 100%);
+}
+.menu-card{
+  background:
+    linear-gradient(180deg,rgba(26,32,38,.86),rgba(11,14,18,.9));
+  border:1px solid rgba(255,255,255,.09);
+  border-top:1px solid rgba(255,157,46,.32);
+  border-radius:10px;
+  padding:20px 18px;
+  box-shadow:0 24px 70px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.06);
+}
+.logo h1{
+  background:linear-gradient(180deg,#fff7e8 0%,#f3e5cc 45%,#ffb45c 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 0 26px rgba(255,157,46,.28)) drop-shadow(0 4px 10px rgba(0,0,0,.55));
+}
+.logo h1 span{
+  background:linear-gradient(180deg,#ffd48a 0%,#ff9d2e 55%,#d96b12 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 0 22px rgba(255,140,40,.35));
+}
+.logo .sub{color:#9aa19a;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+.screen-title{
+  position:relative;letter-spacing:.36em;font-weight:900;
+  text-shadow:0 0 18px rgba(255,157,46,.35);
+}
+.screen-title::after{
+  content:'';display:block;width:54px;height:2px;margin:8px auto 0;
+  background:linear-gradient(90deg,transparent,var(--accent),transparent);
+  box-shadow:0 0 10px rgba(255,157,46,.55);
+}
+.btn{
+  background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.035));
+  border:1px solid rgba(255,255,255,.16);
+  border-radius:7px;
+  box-shadow:0 4px 14px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.06);
+  transition:transform .14s, background .16s, border-color .16s, box-shadow .16s, color .16s;
+}
+.btn:hover{
+  background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.06));
+  border-color:rgba(255,157,46,.45);
+  box-shadow:0 6px 18px rgba(0,0,0,.36), 0 0 16px rgba(255,157,46,.12);
+  transform:translateY(-1px);
+}
+.btn:active{transform:translateY(1px)}
+.btn.primary{
+  background:linear-gradient(180deg,#ffc06a 0%,#ff9d2e 45%,#d87414 100%);
+  border-color:#ffcf8a;color:#1a0e03;font-weight:900;
+  box-shadow:0 8px 24px rgba(255,140,30,.28), inset 0 1px 0 rgba(255,255,255,.45);
+}
+.btn.primary:hover{
+  background:linear-gradient(180deg,#ffd08a 0%,#ffab44 45%,#e6821c 100%);
+  box-shadow:0 10px 28px rgba(255,140,30,.4), inset 0 1px 0 rgba(255,255,255,.5);
+}
+.chip{
+  background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.025));
+  border:1px solid rgba(255,255,255,.13);border-radius:7px;
+  transition:.16s;
+}
+.chip:hover{border-color:rgba(255,157,46,.45);background:rgba(255,255,255,.09)}
+.chip.on{
+  background:linear-gradient(180deg,rgba(255,157,46,.28),rgba(255,120,20,.12));
+  border-color:rgba(255,157,46,.8);color:#fff;
+  box-shadow:0 0 16px rgba(255,157,46,.18), inset 0 1px 0 rgba(255,255,255,.1);
+}
+.profile-bar{
+  background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(0,0,0,.25));
+  border:1px solid rgba(255,255,255,.11);border-radius:8px;
+  transition:.16s;
+}
+.profile-bar:hover{border-color:rgba(255,157,46,.55)}
+.pb-track{background:rgba(255,255,255,.09);box-shadow:inset 0 1px 2px rgba(0,0,0,.5)}
+.pb-track i{box-shadow:0 0 10px rgba(255,170,60,.45)}
+.field input,#roomInput,.mk-input{
+  background:rgba(0,0,0,.48);
+  border:1px solid rgba(255,255,255,.14);
+  border-radius:6px;transition:border-color .16s, box-shadow .16s;
+}
+.field input:focus,#roomInput:focus,.mk-input:focus{
+  border-color:rgba(255,157,46,.7);
+  box-shadow:0 0 0 3px rgba(255,157,46,.12);
+}
+.hint{color:#8e948d}
+
+/* --- магазин и рынок --- */
+.wcard{
+  border-radius:8px;
+  background:linear-gradient(180deg,rgba(24,29,34,.9),rgba(12,15,18,.92));
+  box-shadow:0 6px 18px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.04);
+  transition:transform .14s, border-color .16s, box-shadow .16s;
+}
+.wcard:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(0,0,0,.42), 0 0 18px rgba(255,157,46,.12)}
+.wcard.owned{box-shadow:0 6px 18px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.05), 0 0 16px rgba(84,209,140,.12)}
+.mk-item{
+  background:linear-gradient(180deg,rgba(24,29,34,.9),rgba(12,15,18,.92));
+  box-shadow:0 6px 16px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.04);
+  transition:transform .14s, box-shadow .16s;
+}
+.mk-item:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(0,0,0,.42)}
+.shop-head .shop-money,.shop-head .shop-timer{text-shadow:0 0 12px rgba(255,157,46,.35)}
+.stats>div{
+  background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(0,0,0,.2));
+  border:1px solid rgba(255,255,255,.07);border-radius:6px;
+}
+
+/* --- загрузка --- */
+#loading{background:radial-gradient(ellipse at 50% 40%,#121820 0%,#07090b 65%,#040506 100%)}
+.spinner{
+  box-shadow:0 0 26px rgba(255,157,46,.3), inset 0 0 14px rgba(255,157,46,.12);
+}
+#loadText{letter-spacing:.26em;color:#c9c3b7}
