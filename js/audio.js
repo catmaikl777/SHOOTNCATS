@@ -1109,32 +1109,32 @@ window.Snd = (function () {
     const out = conn.out;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = type === 2 ? 1300 : 6200;
-    lp.Q.value = 0.4;
+    lp.frequency.value = type === 2 ? 1200 : 4200;
+    lp.Q.value = 0.35;
     lp.connect(out);
     const nodes = conn.nodes.concat([lp]);
     const rand = function (a, b) { return a + Math.random() * (b - a); };
 
     if (type === 0) {
-      // чириканье: 2–4 коротких слога с плавным скольжением тона
+      // чириканье: 2–4 коротких слога с плавным скольжением тона (мягче и тише)
       const n = 2 + Math.floor(Math.random() * 3);
-      const base = rand(2900, 3900);
-      const pan2 = rand(0.82, 1.12);
+      const base = rand(2300, 3100);
+      const bend = rand(0.9, 1.08);
       for (let i = 0; i < n; i++) {
         const tt = t + i * rand(0.085, 0.12);
         const o = ctx.createOscillator();
         o.type = 'sine';
         const f0 = base * rand(0.92, 1.08);
         o.frequency.setValueAtTime(f0, tt);
-        o.frequency.exponentialRampToValueAtTime(f0 * pan2, tt + 0.035);
-        o.frequency.exponentialRampToValueAtTime(f0 * 0.94, tt + 0.075);
+        o.frequency.exponentialRampToValueAtTime(f0 * bend, tt + 0.04);
+        o.frequency.exponentialRampToValueAtTime(f0 * 0.95, tt + 0.08);
         const g = ctx.createGain();
-        const peak = rand(0.018, 0.032) * (i === 0 ? 1 : 0.8);
+        const peak = rand(0.012, 0.022) * (i === 0 ? 1 : 0.8);
         g.gain.setValueAtTime(0.0001, tt);
-        g.gain.exponentialRampToValueAtTime(peak, tt + 0.012);
-        g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.075);
+        g.gain.exponentialRampToValueAtTime(peak, tt + 0.022);
+        g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.085);
         o.connect(g); g.connect(lp);
-        o.start(tt); o.stop(tt + 0.1);
+        o.start(tt); o.stop(tt + 0.11);
         nodes.push(o, g);
       }
       release(nodes, 1.6);
@@ -1142,12 +1142,12 @@ window.Snd = (function () {
     }
     if (type === 1) {
       // свист: две плавные ноты с мягкой атакой
-      const base = rand(1700, 2250);
+      const base = rand(1600, 2100);
       const notes = [
-        { dt: 0, from: base, to: base * rand(1.12, 1.25), dur: rand(0.14, 0.2) },
-        { dt: 0.23, from: base * rand(1.05, 1.18), to: base * rand(0.86, 0.96), dur: rand(0.22, 0.32) }
+        { dt: 0, from: base, to: base * rand(1.1, 1.22), dur: rand(0.14, 0.2) },
+        { dt: 0.23, from: base * rand(1.05, 1.16), to: base * rand(0.86, 0.96), dur: rand(0.22, 0.32) }
       ];
-      const peak = rand(0.016, 0.026);
+      const peak = rand(0.012, 0.019);
       notes.forEach(function (n) {
         const tt = t + n.dt;
         const o = ctx.createOscillator();
@@ -1156,7 +1156,7 @@ window.Snd = (function () {
         o.frequency.exponentialRampToValueAtTime(n.to, tt + n.dur);
         const g = ctx.createGain();
         g.gain.setValueAtTime(0.0001, tt);
-        g.gain.exponentialRampToValueAtTime(peak, tt + 0.035);
+        g.gain.exponentialRampToValueAtTime(peak, tt + 0.045);
         g.gain.setValueAtTime(peak * 0.8, tt + n.dur * 0.55);
         g.gain.exponentialRampToValueAtTime(0.0001, tt + n.dur + 0.05);
         o.connect(g); g.connect(lp);
@@ -1180,7 +1180,7 @@ window.Snd = (function () {
       lfo.connect(lg); lg.connect(o.frequency);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, tt);
-      g.gain.exponentialRampToValueAtTime(0.02, tt + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.016, tt + 0.07);
       g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.3);
       o.connect(g); g.connect(lp);
       o.start(tt); o.stop(tt + 0.34);
@@ -1193,56 +1193,33 @@ window.Snd = (function () {
   // сверчки: короткие серии мягких импульсов, разные голоса и панорамы
   function playCricket(pan, freq, pulses) {
     const ctx = S.ctx, t = now() + 0.02;
-    const conn = ambientOut('dock', pan, 0.16);
+    const conn = ambientOut('dock', pan, 0.14);
     const out = conn.out;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 5600;
-    lp.Q.value = 0.5;
+    lp.frequency.value = 4200;
+    lp.Q.value = 0.4;
     lp.connect(out);
     const nodes = conn.nodes.concat([lp]);
-    const gap = 0.048 + Math.random() * 0.012;
-    const peakBase = 0.009 + Math.random() * 0.005;
+    const gap = 0.05 + Math.random() * 0.012;
+    const peakBase = 0.005 + Math.random() * 0.003;
     for (let i = 0; i < pulses; i++) {
       const tt = t + i * gap;
       const o = ctx.createOscillator();
       o.type = 'sine';
       const f = freq * (1 + (Math.random() - 0.5) * 0.012);
       o.frequency.setValueAtTime(f, tt);
-      o.frequency.exponentialRampToValueAtTime(f * 0.985, tt + 0.03);
+      o.frequency.exponentialRampToValueAtTime(f * 0.985, tt + 0.032);
       const g = ctx.createGain();
       const peak = peakBase * (i === 0 ? 1.15 : i === pulses - 1 ? 0.7 : 0.9);
       g.gain.setValueAtTime(0.0001, tt);
-      g.gain.exponentialRampToValueAtTime(peak, tt + 0.006);
-      g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.032);
+      g.gain.exponentialRampToValueAtTime(peak, tt + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.036);
       o.connect(g); g.connect(lp);
-      o.start(tt); o.stop(tt + 0.045);
+      o.start(tt); o.stop(tt + 0.05);
       nodes.push(o, g);
     }
     release(nodes, 1.2);
-  }
-
-  // редкий мягкий щелчок компрессора холодильника на складе
-  function playCompressorBlip() {
-    const ctx = S.ctx, t = now() + 0.02;
-    const conn = ambientOut('wh', 0.15, 0.12);
-    const out = conn.out;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 520; lp.Q.value = 0.6;
-    lp.connect(out);
-    const n = noiseBurst(t, 0.16, 0.6);
-    const g = ctx.createGain();
-    env(g, t, 0.02, 0.16, 0.012);
-    n.connect(lp); lp.connect(g); g.connect(out);
-    const o = ctx.createOscillator();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(92, t);
-    o.frequency.exponentialRampToValueAtTime(70, t + 0.22);
-    const og = ctx.createGain();
-    env(og, t, 0.03, 0.22, 0.014);
-    o.connect(og); og.connect(lp);
-    o.start(t); o.stop(t + 0.3);
-    release(conn.nodes.concat([lp, g, og]), 1.5);
   }
 
   function buildAmbient() {
@@ -1250,7 +1227,13 @@ window.Snd = (function () {
     const ctx = S.ctx;
     const bus = ctx.createGain();
     bus.gain.value = 0;
-    bus.connect(S.master);
+    // мягкий срез верхов на шине эмбиента: никаких резких высокочастотных пиков
+    const busLP = ctx.createBiquadFilter();
+    busLP.type = 'lowpass';
+    busLP.frequency.value = 4800;
+    busLP.Q.value = 0.4;
+    bus.connect(busLP);
+    busLP.connect(S.master);
     const mkBus = function () {
       const g = ctx.createGain();
       g.gain.value = 0;
@@ -1334,12 +1317,11 @@ window.Snd = (function () {
       schedAmb('bird1', function () { if (S.space === 'yard') playBird(1, 0.5); }, 2800, 7200);
       schedAmb('bird2', function () { if (S.space === 'yard') playBird(2, 0.05); }, 4200, 9500);
     } else if (space === 'docks') {
-      schedAmb('cricket0', function () { if (S.space === 'docks') playCricket(-0.55, 3620, 3); }, 900, 2200);
-      schedAmb('cricket1', function () { if (S.space === 'docks') playCricket(0.5, 4180, 4); }, 1400, 3200);
-      schedAmb('cricket2', function () { if (S.space === 'docks') playCricket(0.05, 3880, 3); }, 2200, 4800);
-    } else if (space === 'warehouse') {
-      schedAmb('fridge', function () { if (S.space === 'warehouse') playCompressorBlip(); }, 9000, 20000);
+      schedAmb('cricket0', function () { if (S.space === 'docks') playCricket(-0.55, 3050, 3); }, 1000, 2400);
+      schedAmb('cricket1', function () { if (S.space === 'docks') playCricket(0.5, 3420, 4); }, 1600, 3600);
+      schedAmb('cricket2', function () { if (S.space === 'docks') playCricket(0.05, 3250, 3); }, 2600, 5200);
     }
+    // склад: ровный гул приборов и вентиляции, без случайных резких щелчков
   }
 
   function setSpace(space) {
@@ -1348,10 +1330,26 @@ window.Snd = (function () {
     S.space = space;
     S.wet = SPACES[space].wet;
     if (!S.ready) return;
+    const t = now();
+    // подмена импульсной характеристики на работающем свёртке даёт щелчок:
+    // приглушаем вход реверба, меняем буфер и плавно возвращаем
     try {
-      S.rev.buffer = makeIR(space);
-    } catch (e) { /* нет свёртки — работаем без смены зала */ }
-    S.revOut.gain.setTargetAtTime(SPACES[space].wet, now(), 0.3);
+      if (S.revIn) {
+        S.revIn.gain.cancelScheduledValues(t);
+        S.revIn.gain.setTargetAtTime(0.0001, t, 0.02);
+      }
+    } catch (e) { }
+    setTimeout(function () {
+      if (S.space !== space) return;
+      try {
+        S.rev.buffer = makeIR(space);
+      } catch (e) { /* нет свёртки — работаем без смены зала */ }
+      const t2 = now();
+      try {
+        S.revOut.gain.setTargetAtTime(SPACES[space].wet, t2, 0.25);
+        if (S.revIn) S.revIn.gain.setTargetAtTime(0.65, t2, 0.08);
+      } catch (e) { }
+    }, 100);
     applyAmbientSpace(space);
   }
 
