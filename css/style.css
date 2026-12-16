@@ -941,3 +941,45 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
   box-shadow:0 0 26px rgba(255,157,46,.3), inset 0 0 14px rgba(255,157,46,.12);
 }
 #loadText{letter-spacing:.26em;color:#c9c3b7}
+
+/* ================= HUD: БАЛАНС ВВЕРХУ, КОМПАКТНЫЙ УГОЛ ================= */
+.tb-money{min-width:84px;border-top-color:rgba(255,157,46,.7);background:linear-gradient(180deg,rgba(34,26,14,.88),rgba(16,12,8,.8))}
+.tb-money #moneyVal{font-size:15px;font-weight:900;color:#ffd166;line-height:1.05;letter-spacing:.04em;font-variant-numeric:tabular-nums;text-shadow:0 0 10px rgba(255,157,46,.35)}
+
+#bottomLeft{
+  left:calc(8px + var(--safe-l));
+  bottom:calc(8px + var(--safe-b));
+  gap:2px;
+  padding:6px 9px 5px;
+  background:linear-gradient(180deg,rgba(16,20,24,.78),rgba(8,10,12,.62));
+  border:1px solid rgba(255,255,255,.07);
+  border-left:2px solid rgba(84,209,140,.55);
+  border-radius:7px;
+  box-shadow:0 8px 20px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.05);
+}
+#blMain{display:flex;align-items:center;gap:8px}
+#healthWrap{width:112px;height:28px}
+#healthCanvas{width:112px;height:28px}
+#hpText{left:7px;font-size:14px;font-weight:900;letter-spacing:.02em}
+#ammoRow{display:flex;align-items:baseline;gap:2px;text-shadow:0 2px 6px rgba(0,0,0,.9)}
+#ammoVal{font-size:17px;font-weight:900;line-height:1}
+#ammoRes{font-size:10px}
+#weaponName{font-size:8px;letter-spacing:.16em;padding-left:2px;line-height:1.2;color:#aab0a8}
+#bottomRight{display:none}
+
+@media (max-width:760px){
+  #topbar{gap:4px;top:calc(6px + env(safe-area-inset-top,0px))}
+  .tb-block{padding:4px 6px;min-width:42px;border-radius:5px}
+  .tb-label{font-size:6px;letter-spacing:.08em}
+  #scoreVal,#timerVal{font-size:12px}
+  #roundVal,#teamVal{font-size:11px}
+  .tb-right{min-width:54px}
+  .tb-money{min-width:54px}
+  .tb-money #moneyVal{font-size:11px}
+  #bottomLeft{transform:scale(.9);transform-origin:bottom left}
+}
+
+/* на очень узких экранах верхняя панель уходит под кнопки паузы/микрофона */
+@media (max-width:520px){
+  #topbar{top:calc(50px + env(safe-area-inset-top,0px))}
+}

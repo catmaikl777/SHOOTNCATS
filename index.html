@@ -30,9 +30,9 @@
     <div class="tb-block" id="tbTeam"><span class="tb-label">СЧЁТ</span><span id="teamVal">0 : 0</span></div>
     <div class="tb-block tb-timer"><span class="tb-label" id="timerLabel">РАУНД</span><span id="timerVal">4:00</span></div>
     <div class="tb-block tb-right"><span id="netVal" class="net-ok">СЕТЬ —</span><span id="fpsVal" class="fps">60</span></div>
+    <div class="tb-block tb-money" id="tbMoney"><span class="tb-label">БАЛАНС</span><span id="moneyVal">$800</span></div>
   </div>
 
-  <div id="radar"><canvas id="radarCanvas" width="300" height="300"></canvas></div>
   <button id="btnPause" class="hudbtn">II</button>
   <button id="btnVoice" class="hudbtn hidden">МИК</button>
 
@@ -48,16 +48,14 @@
   <div id="killfeed"></div>
 
   <div id="bottomLeft">
-    <div id="healthWrap">
-      <canvas id="healthCanvas" width="240" height="60"></canvas>
-      <div id="hpText">100</div>
+    <div id="blMain">
+      <div id="healthWrap">
+        <canvas id="healthCanvas" width="240" height="60"></canvas>
+        <div id="hpText">100</div>
+      </div>
+      <div id="ammoRow"><span id="ammoVal">12</span><span id="ammoRes">/ 48</span></div>
     </div>
     <div id="weaponName">AK-74</div>
-  </div>
-
-  <div id="bottomRight">
-    <div id="moneyVal">$800</div>
-    <div id="ammoRow"><span id="ammoVal">12</span><span id="ammoRes">/ 48</span></div>
   </div>
 
   <div id="deathScreen" class="hidden">

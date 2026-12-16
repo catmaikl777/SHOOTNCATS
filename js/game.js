@@ -3885,6 +3885,7 @@
 
   function drawRadar() {
     const c = el.radarCanvas;
+    if (!c) return;
     const x = c.getContext('2d');
     const S = c.width, half = S / 2;
     const scale = S / 66;
@@ -5171,10 +5172,6 @@
         G.lastHud = G.time;
         updateHud(dt);
       }
-      if (G.time - G.lastRadar > 0.12) {
-        G.lastRadar = G.time;
-        drawRadar();
-      }
     }
   }
 
@@ -6144,12 +6141,6 @@
       });
     });
 
-    $('radar').addEventListener('pointerdown', function () {
-      if (G.state !== 'play') return;
-      const now = performance.now();
-      if (G._lastRadarTap && now - G._lastRadarTap < 320) setPaused(true);
-      G._lastRadarTap = now;
-    });
   }
 
   // Ползунки: своё перетаскивание — нативный drag на телефоне
