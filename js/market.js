@@ -216,7 +216,7 @@ window.Market = (function () {
       });
     }).then(function (res) {
       if (!res || res.isNew) return null;
-      // ��������� �����, ������������ � ������ ����� ������� �������������
+      // локальные рыбки, заработанные в матчах после прошлой синхронизации
       const delta = Profile.localFishDelta();
       if (!delta) return null;
       return db.ref('market/users/' + uid).once('value').then(function (snap) {
@@ -274,8 +274,8 @@ window.Market = (function () {
     return prepareEpoch().then(function (myRev) {
       // прогреваем локальный кэш, чтобы транзакция не получила null на первом шаге
       return db.ref('market').once('value').then(function () {
-        // applyLocally=false: ������ �� ��������� ���������� �� �������������
-        // �������� � ��� ������� ������ ����� ������� ������ ��������� ������
+        // applyLocally=false: клиент не применяет транзакцию до подтверждения
+        // сервером — при запрете правил иначе остаётся ложная локальная запись
         return db.ref('market').transaction(function (mkt) {
           txErr = '';
           if (mkt === null || mkt === undefined) {
@@ -291,8 +291,8 @@ window.Market = (function () {
           const root = { market: mkt };
           const out = build(root, mkt, myRev);
           if (!out || !out.ok) {
-            txErr = (out && out.error) || '������ ������';
-            return; // abort: ��� ���������� ����������
+            txErr = (out && out.error) || 'Ошибка сделки';
+            return; // abort: без локального применения
           }
           return mkt;
         }, undefined, false);
