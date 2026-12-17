@@ -2250,7 +2250,11 @@
     const parts = p.model.userData.parts;
     if (!parts || !parts.gunMount) return;
     const kind = p.weapon || DEFAULT_PISTOL;
-    if (p.model.userData.weaponKind !== kind) Models.setCharacterWeapon(p.model, kind, null);
+    const sdef = (p.skinId && Skins.defById(p.skinId)) ? Skins.defById(p.skinId) : null;
+    const key = sdef ? sdef.id : '';
+    if (p.model.userData.weaponKind !== kind || p.model.userData.weaponSkin !== key) {
+      Models.setCharacterWeapon(p.model, kind, sdef ? sdef.palette : null, key);
+    }
   }
 
   function charWeaponAnim(p) {
@@ -3019,6 +3023,7 @@
     }
     p = makePlayer(id, name || id, false);
     p.palette = hashPalette(id);
+    p.skinId = '';
     p.pos.set(0, 0, 0);
     G.players.set(id, p);
     createModel(p);
@@ -3167,7 +3172,12 @@
       p.target.x = msg.x; p.target.y = msg.y; p.target.z = msg.z;
       p.target.yaw = msg.yaw; p.target.pitch = msg.pitch || 0;
       p.target.crouch = !!msg.c;
-      // оружие в руках удалённого игрока
+      // оружие и скин в руках удалённого игрока
+      const sk = (typeof msg.sk === 'string' && Skins.defById(msg.sk)) ? msg.sk : '';
+      if (sk !== (p.skinId || '')) {
+        p.skinId = sk;
+        if (p.model) syncCharacterWeapon(p);
+      }
       if (msg.w && WEAPONS[msg.w] && p.weapon !== msg.w) {
         p.weapon = msg.w;
         if (p.model) { syncCharacterWeapon(p); charWeaponSwitch(p); }
@@ -3309,12 +3319,13 @@
 
   function sendState() {
     if (G.mode !== 'online' || !G.me) return;
+    const eq = Profile.equippedItem(G.me.weapon);
     Net.send({
       t: 'state',
       x: +G.me.pos.x.toFixed(2), y: +G.me.pos.y.toFixed(2), z: +G.me.pos.z.toFixed(2),
       yaw: +G.me.yaw.toFixed(3), pitch: +G.me.pitch.toFixed(3),
       c: G.me.crouch ? 1 : 0, d: G.me.dead ? 1 : 0, k: G.me.palette | 0,
-      w: G.me.weapon
+      w: G.me.weapon, sk: eq ? eq.def : ''
     });
   }
 
@@ -6189,8 +6200,6 @@
     $('pbXp').textContent = li.inLevel + ' / ' + li.need;
     const pf = $('pbFish');
     if (pf) pf.textContent = Profile.fish();
-    const pc = $('pbCoins');
-    if (pc) pc.textContent = Profile.coins();
   }
 
   function renderCatPick() {
@@ -6226,8 +6235,7 @@
       '<div>ХЕДШОТЫ<b>' + (d.headshots || 0) + '</b></div>' +
       '<div>МАТЧИ<b>' + (d.matches || 0) + '</b></div>' +
       '<div>ПОБЕДЫ<b>' + (d.wins || 0) + '</b></div>' +
-      '<div>РЫБКИ<b>' + Profile.fish() + '</b></div>' +
-      '<div>МОНЕТКИ<b>' + Profile.coins() + '</b></div>';
+      '<div>РЫБКИ<b>' + Profile.fish() + '</b></div>';
     renderCatPick();
   }
 
@@ -6245,14 +6253,14 @@
     const totalXp = (G.matchXp || 0) + bonus;
     const xpRes = Profile.addXp(bonus);
     const matchGain = Profile.addMatch(won, G.matchKills || 0);
-    const coinsGain = (matchGain.coins || 0) + (xpRes.coins || 0);
+    const fishGain = (matchGain.fish || 0) + (xpRes.fish || 0);
     const li = Profile.levelInfo();
 
     $('sumTitle').textContent = won ? 'ПОБЕДА' : 'МАТЧ ЗАВЕРШЁН';
     $('sumStats').innerHTML =
-      '<div>УБИЙСТВА<b>' + (G.matchKills || 0) + '</b></div>' +
+      '<div>УБИЙСТВA<b>' + (G.matchKills || 0) + '</b></div>' +
       '<div>СМЕРТИ<b>' + (G.matchDeaths || 0) + '</b></div>' +
-      '<div>МОНЕТКИ<b>+' + coinsGain + '</b></div>' +
+      '<div>РЫБКИ<b>+' + fishGain + '</b></div>' +
       '<div>ХЕДШОТЫ<b>' + (G.matchHeadshots || 0) + '</b></div>' +
       '<div>РАУНДЫ<b>' + (G.roundWins || 0) + ' / ' + (G.roundLoses || 0) + '</b></div>' +
       '<div>K/D<b>' + ((G.matchDeaths || 0) ? ((G.matchKills || 0) / G.matchDeaths).toFixed(2) : (G.matchKills || 0)) + '</b></div>';
@@ -6270,6 +6278,7 @@
     closeShop(true);
     showScreen('summary');
     renderProfileBar();
+    if (window.Market && Market.ensureOnline) Market.ensureOnline();
     Snd.ambient(false);
     if (document.pointerLockElement) document.exitPointerLock();
   }
@@ -6532,6 +6541,7 @@
     renderProfileBar();
     renderModePick();
     renderMapPick();
+    if (window.Market && Market.ensureOnline) Market.ensureOnline();
 
     requestAnimationFrame(loop);
 

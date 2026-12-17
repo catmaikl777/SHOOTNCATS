@@ -304,14 +304,33 @@ window.Models = (function () {
     const sc = skin || (noArms
       ? { metal: 0x8a939d, steel: 0xc2cad4, dark: 0x3c424a, wood: 0xa66532 }
       : { metal: 0x50555c, wood: 0x7d4a22, dark: 0x272a2e });
+    const maps = (window.Skins && sc.style && Skins.textures) ? Skins.textures(sc.style, sc.seed) : null;
     const glowCol = sc.glow || 0x000000;
     const glowI = sc.glowI || 0;
     const rimCol = noArms && !glowI ? 0x141a21 : glowCol;
     const rimI = noArms && !glowI ? 0.36 : glowI;
-    const metal = new THREE.MeshStandardMaterial({ color: sc.metal, roughness: 0.42, metalness: 0.65, emissive: rimCol, emissiveIntensity: rimI });
-    const steel = new THREE.MeshStandardMaterial({ color: sc.steel === undefined ? 0x777d85 : sc.steel, roughness: 0.32, metalness: 0.8, emissive: rimCol, emissiveIntensity: rimI * 0.65 });
-    const dark = new THREE.MeshStandardMaterial({ color: sc.dark, roughness: 0.68, metalness: 0.12, emissive: rimCol, emissiveIntensity: rimI * 0.5 });
-    const wood = new THREE.MeshStandardMaterial({ color: sc.wood, roughness: 0.7, metalness: 0.0, emissive: rimCol, emissiveIntensity: rimI * 0.35 });
+    function weaponMat(color, map, rough, metalness, emMul) {
+      return new THREE.MeshStandardMaterial({
+        color: map ? 0xffffff : color,
+        map: map || null,
+        roughness: rough,
+        metalness: metalness,
+        emissive: rimCol,
+        emissiveIntensity: rimI * emMul
+      });
+    }
+    const metal = weaponMat(sc.metal, maps && maps.metal,
+      sc.metalRough !== undefined ? sc.metalRough : 0.42,
+      sc.metalMetal !== undefined ? sc.metalMetal : 0.65, 1);
+    const steel = weaponMat(sc.steel === undefined ? 0x777d85 : sc.steel, maps && maps.steel,
+      sc.steelRough !== undefined ? sc.steelRough : 0.32,
+      sc.steelMetal !== undefined ? sc.steelMetal : 0.8, 0.65);
+    const dark = weaponMat(sc.dark, maps && maps.dark,
+      sc.darkRough !== undefined ? sc.darkRough : 0.68,
+      sc.darkMetal !== undefined ? sc.darkMetal : 0.12, 0.5);
+    const wood = weaponMat(sc.wood, maps && maps.wood,
+      sc.woodRough !== undefined ? sc.woodRough : 0.7,
+      sc.woodMetal !== undefined ? sc.woodMetal : 0.0, 0.35);
     const glow = M('sightGlow', 0xff3a1e, 0.3, 0.0, 0xff2a10);
 
     const ci = catIndex(cat === undefined ? 0 : cat);
@@ -387,7 +406,13 @@ window.Models = (function () {
     }
 
     if (kind === 'knife') {
-      const bladeM = new THREE.MeshStandardMaterial({ color: 0xdde6f0, roughness: 0.22, metalness: 0.5 });
+      const bladeM = new THREE.MeshStandardMaterial({
+        color: maps && maps.steel ? 0xffffff : 0xdde6f0,
+        map: maps && maps.steel ? maps.steel : null,
+        roughness: 0.22,
+        metalness: maps ? Math.max(0.72, sc.steelMetal !== undefined ? sc.steelMetal : 0.85) : 0.5,
+        emissive: rimCol, emissiveIntensity: rimI * 0.7
+      });
       // рукоять и гарда
       bx(0.036, 0.05, 0.13, 0, -0.012, 0.10, dark, g);
       bx(0.078, 0.018, 0.032, 0, 0.014, 0.028, steel, g);
@@ -867,12 +892,13 @@ window.Models = (function () {
   }
 
   // ---------- оружие в руках персонажа (боты и сетевые игроки) ----------
-  function setCharacterWeapon(model, kind, palette) {
+  function setCharacterWeapon(model, kind, palette, skinKey) {
     if (!model) return;
     const parts = model.userData && model.userData.parts;
     if (!parts || !parts.gunMount) return;
     const k = kind || 'pistol';
-    if (model.userData.weaponKind === k && parts.weaponModel) return;
+    const key = skinKey || '';
+    if (model.userData.weaponKind === k && model.userData.weaponSkin === key && parts.weaponModel) return;
     const mount = parts.gunMount;
     if (parts.weaponModel) {
       mount.remove(parts.weaponModel);
@@ -890,6 +916,7 @@ window.Models = (function () {
       parts.weaponModel = w;
     }
     model.userData.weaponKind = k;
+    model.userData.weaponSkin = key;
     parts.weaponKind = k;
     // смена ствола: короткий подъём из опущенного положения
     model.userData.anim = {

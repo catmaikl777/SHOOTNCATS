@@ -1,7 +1,8 @@
 ﻿/* ============================================================
-   SHOOT'N'CATS — профиль игрока в духе Standoff 2:
-   опыт и уровни, рыбки (рынок) и монетки (контейнеры),
-   инвентарь скинов со StatTrak и лоты рынка
+   SHOOT'N'CATS — локальный профиль игрока:
+   опыт и уровни, рыбки, инвентарь скинов и экипировка.
+   Общий рынок хранит копию рыбалки и инвентаря в Firebase
+   (см. js/market.js); здесь — локальный кэш и офлайн-прогресс.
    ============================================================ */
 window.Profile = (function () {
   'use strict';
@@ -11,15 +12,9 @@ window.Profile = (function () {
   const WEAPON_UNLOCK = { ak: 1, pistol: 1, smg: 3, shotgun: 5 };
 
   const FISH_START = 500;
-  const COINS_START = 100;
-  const COINS_MATCH = 20;
-  const COINS_WIN = 20;
-  const COINS_LEVEL = 10;
-
-  // рынок: комиссия 20%, обмен 10 рыбок → 100 монеток
-  const MARKET_FEE = 0.2;
-  const EXCHANGE_FISH = 10;
-  const EXCHANGE_COINS = 100;
+  const FISH_MATCH = 20;
+  const FISH_WIN = 20;
+  const FISH_LEVEL = 10;
 
   const defaults = {
     xp: 0,
@@ -35,15 +30,26 @@ window.Profile = (function () {
     map: 'auto',
     mode: 'dm',
     fish: FISH_START,
-    coins: COINS_START,
     inv: [],
     equipped: {},
     skinSeq: 0,
-    market: null,
     starterGranted: false
   };
 
   let data = Object.assign({}, defaults);
+
+  function cleanItem(it) {
+    if (!it || typeof it !== 'object') return null;
+    const d = it.def && window.Skins ? Skins.defById(it.def) : null;
+    if (!d) return null;
+    return {
+      iid: String(it.iid || ''),
+      def: d.id,
+      st: (it.st && d.canStatTrak) ? 1 : 0,
+      kills: Math.max(0, Math.floor(it.kills || 0)),
+      locked: !!it.locked
+    };
+  }
 
   function load() {
     try {
@@ -54,11 +60,14 @@ window.Profile = (function () {
       }
     } catch (e) { }
     if (typeof data.fish !== 'number' || !isFinite(data.fish)) data.fish = FISH_START;
-    if (typeof data.coins !== 'number' || !isFinite(data.coins)) data.coins = COINS_START;
     if (!Array.isArray(data.inv)) data.inv = [];
     if (!data.equipped || typeof data.equipped !== 'object') data.equipped = {};
-    if (typeof data.skinSeq !== 'number') data.skinSeq = 0;
-    // миграция старых экземпляров: износа больше нет, добавляем StatTrak/замок
+    if (typeof data.skinSeq !== 'number' || !isFinite(data.skinSeq)) data.skinSeq = 0;
+    // удаляем устаревшие поля старой валюты/рынка
+    delete data.coins;
+    delete data.market;
+    // миграция старых экземпляров
+    const fixed = [];
     data.inv.forEach(function (it) {
       if (!it || typeof it !== 'object') return;
       delete it.wear;
@@ -66,8 +75,11 @@ window.Profile = (function () {
       if (typeof it.kills !== 'number') it.kills = 0;
       if (it.locked === undefined) it.locked = false;
       if (!it.iid) it.iid = 's' + (++data.skinSeq);
+      const c = cleanItem(it);
+      if (c) fixed.push(c);
     });
-    // стартовый скин: надеть нельзя продать (статус «не для продажи»)
+    data.inv = fixed;
+    // стартовый скин: нельзя продать (статус «не для продажи»), но можно надеть
     if (!data.starterGranted) {
       data.starterGranted = true;
       const has = data.inv.some(function (it) { return it.def === 'pistol_common'; });
@@ -75,7 +87,12 @@ window.Profile = (function () {
         data.inv.push({ iid: 's' + (++data.skinSeq), def: 'pistol_common', st: 0, kills: 0, locked: true });
       }
     }
-    ensureMarket();
+    // equipped должен ссылаться на существующие предметы
+    for (const w in data.equipped) {
+      const it = findSkin(data.equipped[w]);
+      const d = it && window.Skins ? Skins.defById(it.def) : null;
+      if (!d || d.weapon !== w) delete data.equipped[w];
+    }
     return data;
   }
 
@@ -100,13 +117,13 @@ window.Profile = (function () {
     const before = levelInfo().level;
     data.xp = Math.max(0, (data.xp || 0) + n);
     const after = levelInfo();
-    let coinsGain = 0;
+    let fishGain = 0;
     if (after.level > before) {
-      coinsGain = (after.level - before) * COINS_LEVEL;
-      data.coins = coins() + coinsGain;
+      fishGain = (after.level - before) * FISH_LEVEL;
+      data.fish = fish() + fishGain;
     }
     save();
-    return { gained: n, leveled: after.level > before, level: after.level, before: before, coins: coinsGain };
+    return { gained: n, leveled: after.level > before, level: after.level, before: before, fish: fishGain };
   }
 
   // ---- оружие ----
@@ -114,16 +131,14 @@ window.Profile = (function () {
     return (WEAPON_UNLOCK[id] || 99) <= levelInfo().level;
   }
   function unlockLevel(id) { return WEAPON_UNLOCK[id] || 99; }
-
   function bestPrimary() {
     const cur = data.primary;
     if (cur && cur !== 'pistol' && isUnlocked(cur)) return cur;
     return 'ak';
   }
 
-  // ---- валюты: рыбки (рынок) и монетки (контейнеры) ----
+  // ---- рыбки ----
   function fish() { return Math.max(0, Math.floor(data.fish || 0)); }
-  function coins() { return Math.max(0, Math.floor(data.coins || 0)); }
   function addFish(n) {
     data.fish = Math.max(0, fish() + Math.floor(n || 0));
     save();
@@ -136,25 +151,20 @@ window.Profile = (function () {
     save();
     return true;
   }
-  function addCoins(n) {
-    data.coins = Math.max(0, coins() + Math.floor(n || 0));
-    save();
-    return data.coins;
+
+  // синхронизация с общим аккаунтом рынка:
+  // syncedFish — сколько рыбок уже было подтверждено сервером;
+  // разница (fish - syncedFish) — заработок матчей/уровней, ещё не улетевший в базу.
+  function syncedFish() {
+    const v = data.syncedFish;
+    return (typeof v === 'number' && isFinite(v)) ? Math.max(0, Math.floor(v)) : fish();
   }
-  function spendCoins(n) {
-    n = Math.max(0, Math.floor(n || 0));
-    if (coins() < n) return false;
-    data.coins = coins() - n;
+  function setSyncedFish(n) {
+    data.syncedFish = Math.max(0, Math.floor(n || 0));
     save();
-    return true;
   }
-  // обмен как в Standoff 2: 10 рыбок → 100 монеток (обратно нельзя)
-  function exchangeFishToCoins() {
-    if (fish() < EXCHANGE_FISH) return false;
-    data.fish = fish() - EXCHANGE_FISH;
-    data.coins = coins() + EXCHANGE_COINS;
-    save();
-    return true;
+  function localFishDelta() {
+    return fish() - syncedFish();
   }
 
   // ---- инвентарь скинов ----
@@ -165,14 +175,22 @@ window.Profile = (function () {
     return null;
   }
 
+  function newIid() {
+    let iid;
+    do { iid = 's' + (++data.skinSeq); } while (findSkin(iid));
+    return iid;
+  }
+
   function addSkin(defId, st, opts) {
     const d = window.Skins && Skins.defById(defId);
     if (!d) return null;
+    let iid = (opts && opts.iid) ? String(opts.iid) : newIid();
+    while (findSkin(iid)) iid = newIid();
     const item = {
-      iid: 's' + (++data.skinSeq),
+      iid: iid,
       def: defId,
       st: (st && d.canStatTrak) ? 1 : 0,
-      kills: 0,
+      kills: Math.max(0, Math.floor((opts && opts.kills) || 0)),
       locked: !!(opts && opts.locked)
     };
     data.inv.push(item);
@@ -193,7 +211,7 @@ window.Profile = (function () {
 
   function equipSkin(iid) {
     const item = findSkin(iid);
-    if (!item || isListed(iid)) return false;
+    if (!item) return false;
     const d = Skins.defById(item.def);
     if (!d) return false;
     data.equipped[d.weapon] = iid;
@@ -240,130 +258,33 @@ window.Profile = (function () {
     return item;
   }
 
-  // ---- рынок: лоты, запросы на покупку ----
-  function ensureMarket() {
-    if (!data.market || typeof data.market !== 'object') {
-      data.market = { listings: [], orders: [], myOrders: [], mine: [], nextRefresh: 0, seq: 0 };
-    }
-    const m = data.market;
-    ['listings', 'orders', 'myOrders', 'mine'].forEach(function (k) {
-      if (!Array.isArray(m[k])) m[k] = [];
+  // применить аккаунт общего рынка: рыбки, инвентарь и отметка синхронизации
+  function applyAccount(fishVal, list, syncedVal) {
+    data.fish = Math.max(0, Math.floor(fishVal || 0));
+    data.inv = [];
+    const seen = {};
+    (list || []).forEach(function (it) {
+      const c = cleanItem(it);
+      if (!c || !c.iid || seen[c.iid]) return;
+      seen[c.iid] = 1;
+      data.inv.push(c);
     });
-    if (typeof m.nextRefresh !== 'number') m.nextRefresh = 0;
-    if (typeof m.seq !== 'number') m.seq = 0;
-    return m;
-  }
-  function market() { return ensureMarket(); }
-
-  function nextLotId(prefix) {
-    const m = ensureMarket();
-    m.seq++;
-    return (prefix || 'l') + m.seq;
-  }
-
-  function mineFor(iid) {
-    const m = ensureMarket();
-    for (let i = 0; i < m.mine.length; i++) if (m.mine[i].iid === iid) return m.mine[i];
-    return null;
-  }
-  function isListed(iid) { return !!mineFor(iid); }
-
-  function listSkin(iid, price, endT) {
-    const m = ensureMarket();
-    const item = findSkin(iid);
-    if (!item || mineFor(iid)) return null;
-    if (item.locked) return null; // «не для продажи»
-    const lot = {
-      id: nextLotId('m'),
-      iid: iid,
-      def: item.def,
-      st: item.st ? 1 : 0,
-      price: Math.max(1, Math.floor(price || 0)),
-      endT: endT || (Date.now() + 45000)
-    };
-    m.mine.push(lot);
+    // equipped: оставляем только то, что всё ещё есть в инвентаре
+    for (const w in data.equipped) {
+      const it = findSkin(data.equipped[w]);
+      const d = it && window.Skins ? Skins.defById(it.def) : null;
+      if (!d || d.weapon !== w) delete data.equipped[w];
+    }
+    // подтягиваем skinSeq для старых iid вида s12
+    data.inv.forEach(function (it) {
+      const m = /^s(\d+)$/.exec(it.iid);
+      if (m) data.skinSeq = Math.max(data.skinSeq || 0, parseInt(m[1], 10) || 0);
+    });
+    data.syncedFish = Math.max(0, Math.floor(syncedVal === undefined ? data.fish : syncedVal));
     save();
-    return lot;
-  }
-
-  function cancelListing(id) {
-    const m = ensureMarket();
-    for (let i = 0; i < m.mine.length; i++) {
-      if (m.mine[i].id === id) {
-        const lot = m.mine.splice(i, 1)[0];
-        save();
-        return lot;
-      }
-    }
-    return null;
-  }
-
-  // завершить созревшие лоты: скин уходит покупателю, на баланс — цена минус 20%
-  function settleListings(now) {
-    const m = ensureMarket();
-    const t = now || Date.now();
-    const done = [];
-    for (let i = m.mine.length - 1; i >= 0; i--) {
-      const lot = m.mine[i];
-      if (lot.endT > t) continue;
-      m.mine.splice(i, 1);
-      const item = removeSkin(lot.iid);
-      if (!item) continue;
-      const net = Math.max(1, Math.round(lot.price * (1 - MARKET_FEE)));
-      data.fish = fish() + net;
-      done.push({ lot: lot, item: item, net: net });
-    }
-    if (done.length) save();
-    return done;
-  }
-
-  function placeBuyOrder(defId, st, price) {
-    const d = window.Skins && Skins.defById(defId);
-    if (!d) return null;
-    const p = Math.max(1, Math.floor(price || 0));
-    if (fish() < p) return null;
-    data.fish = fish() - p;
-    const m = ensureMarket();
-    const order = {
-      id: nextLotId('o'),
-      def: defId,
-      st: (st && d.canStatTrak) ? 1 : 0,
-      price: p
-    };
-    m.myOrders.push(order);
-    save();
-    return order;
-  }
-
-  // снять свой запрос на покупку с возвратом рыбок
-  function cancelBuyOrder(id) {
-    const m = ensureMarket();
-    for (let i = 0; i < m.myOrders.length; i++) {
-      if (m.myOrders[i].id === id) {
-        const o = m.myOrders.splice(i, 1)[0];
-        data.fish = fish() + o.price;
-        save();
-        return o;
-      }
-    }
-    return null;
-  }
-
-  // исполнить свой запрос (деньги уже списаны при создании)
-  function takeBuyOrder(id) {
-    const m = ensureMarket();
-    for (let i = 0; i < m.myOrders.length; i++) {
-      if (m.myOrders[i].id === id) {
-        const o = m.myOrders.splice(i, 1)[0];
-        save();
-        return o;
-      }
-    }
-    return null;
   }
 
   // ---- статистика и награды ----
-  // убийства дают опыт; рыбки не начисляются (рынок, как в Standoff 2)
   function addKill(head) {
     data.kills = (data.kills || 0) + 1;
     if (head) data.headshots = (data.headshots || 0) + 1;
@@ -374,14 +295,14 @@ window.Profile = (function () {
     data.deaths = (data.deaths || 0) + 1;
     save();
   }
-  // матч даёт монетки (аналог Silver в Standoff 2), победа — бонус
-  function addMatch(won, kills) {
+  // матч приносит рыбки; победа — бонус
+  function addMatch(won) {
     data.matches = (data.matches || 0) + 1;
     if (won) data.wins = (data.wins || 0) + 1;
-    const gain = COINS_MATCH + (won ? COINS_WIN : 0);
-    data.coins = coins() + gain;
+    const gain = FISH_MATCH + (won ? FISH_WIN : 0);
+    data.fish = fish() + gain;
     save();
-    return { coins: gain };
+    return { fish: gain };
   }
 
   function kd() {
@@ -412,8 +333,8 @@ window.Profile = (function () {
     { id: 2, name: 'ХАКИ', level: 7 },
     { id: 3, name: 'НОЧЬ', level: 10 }
   ];
-  function skinById(id) { return SKINS[0]; }
-  function isSkinUnlocked(id) { return true; }
+  function skinById() { return SKINS[0]; }
+  function isSkinUnlocked() { return true; }
 
   load();
 
@@ -441,17 +362,15 @@ window.Profile = (function () {
     WEAPON_UNLOCK: WEAPON_UNLOCK,
 
     FISH_START: FISH_START,
-    COINS_START: COINS_START,
-    MARKET_FEE: MARKET_FEE,
-    EXCHANGE_FISH: EXCHANGE_FISH,
-    EXCHANGE_COINS: EXCHANGE_COINS,
+    FISH_MATCH: FISH_MATCH,
+    FISH_WIN: FISH_WIN,
+    FISH_LEVEL: FISH_LEVEL,
     fish: fish,
-    coins: coins,
     addFish: addFish,
     spendFish: spendFish,
-    addCoins: addCoins,
-    spendCoins: spendCoins,
-    exchangeFishToCoins: exchangeFishToCoins,
+    syncedFish: syncedFish,
+    setSyncedFish: setSyncedFish,
+    localFishDelta: localFishDelta,
 
     invList: invList,
     findSkin: findSkin,
@@ -463,16 +382,6 @@ window.Profile = (function () {
     paletteFor: paletteFor,
     itemPrice: itemPrice,
     addStatKill: addStatKill,
-
-    market: market,
-    nextLotId: nextLotId,
-    mineFor: mineFor,
-    isListed: isListed,
-    listSkin: listSkin,
-    cancelListing: cancelListing,
-    settleListings: settleListings,
-    placeBuyOrder: placeBuyOrder,
-    cancelBuyOrder: cancelBuyOrder,
-    takeBuyOrder: takeBuyOrder
+    applyAccount: applyAccount
   };
 })();

@@ -171,7 +171,7 @@
         <span class="pb-track"><i id="pbFill"></i></span>
         <span class="pb-num" id="pbXp">0 / 400</span>
       </button>
-      <div class="pb-fish">РЫБКИ: <b id="pbFish">500</b> · МОНЕТКИ: <b id="pbCoins">100</b></div>
+      <div class="pb-fish">РЫБКИ: <b id="pbFish">500</b></div>
 
       <label class="field">
         <span>КОТ (ПОЗЫВНОЙ)</span>
@@ -346,18 +346,26 @@
   <div class="menu-inner narrow">
     <h2 class="screen-title">РЫНОК</h2>
     <div class="mk-top">
-      <div class="mk-wallet">РЫБКИ: <b id="mkFish">0</b> · МОНЕТКИ: <b id="mkCoins">0</b></div>
+      <div class="mk-wallet">РЫБКИ: <b id="mkFish">0</b><span id="mkUid"></span></div>
       <div id="mkTabs" class="chips">
-        <button class="chip on" data-tab="market">РЫНОК</button>
+        <button class="chip on" data-tab="shop">МАГАЗИН</button>
+        <button class="chip" data-tab="my">МОИ ЛОТЫ</button>
         <button class="chip" data-tab="inv">ИНВЕНТАРЬ</button>
-        <button class="chip" data-tab="cont">КОНТЕЙНЕРЫ</button>
-        <button class="chip" data-tab="craft">КРАФТ</button>
       </div>
     </div>
-    <div class="mk-top2">
-      <button id="btnExchange" class="btn small">ОБМЕН: 10 РЫБОК → 100 МОНЕТОК</button>
-    </div>
+    <div id="mkStatus" class="mk-status wait">ПОДКЛЮЧЕНИЕ К РЫНКУ…</div>
     <div id="mkBody" class="mk-body"></div>
+    <div id="mkPriceModal" class="mk-modal hidden">
+      <div class="mk-modal-box">
+        <div class="mk-modal-title">ЦЕНА ЛОТА, РЫБКИ</div>
+        <div class="mk-modal-item" id="mkPriceItem"></div>
+        <input id="mkPriceInput" type="number" min="1" max="1000000" step="1" class="mk-input mk-num" value="1">
+      <div class="mk-modal-row">
+          <button id="mkPriceCancel" class="btn small">ОТМЕНА</button>
+          <button id="mkPriceOk" class="btn small primary">ВЫСТАВИТЬ</button>
+        </div>
+    </div>
+    </div>
     <div id="mkToast" class="mk-toast hidden"></div>
     <div class="btn-row">
       <button id="btnMarketBack" class="btn primary">НАЗАД</button>

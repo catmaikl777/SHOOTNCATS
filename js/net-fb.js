@@ -76,6 +76,19 @@ window.NetFB = (function () {
         if (cfg && cfg.databaseURL) return cfg;
       }
     } catch (e) { }
+    // локальный эмулятор RTDB: ?emulator=... в адресе страницы
+    try {
+      const emu = new URLSearchParams(location.search).get('emulator');
+      if (emu) {
+        return {
+          apiKey: 'demo-key',
+          authDomain: 'demo-shootncats.firebaseapp.com',
+          databaseURL: 'http://' + emu + '?ns=demo-shootncats-default-rtdb',
+          projectId: 'demo-shootncats',
+          appId: '1:1:web:1'
+        };
+      }
+    } catch (e) { }
     return Object.assign({}, DEFAULT_CONFIG);
   }
 
@@ -248,6 +261,17 @@ window.NetFB = (function () {
     ping();
     log('room ' + next);
     return next;
+  }
+
+  // Доступ к базе для рынка: SDK и приложение Firebase без подключения к комнате.
+  function ensureDb() {
+    const cfg = getConfig();
+    if (!cfg) return Promise.reject(new Error('Firebase не настроен'));
+    return ensureSdk().then(function () {
+      initApp(cfg);
+      if (!st.db) st.db = window.firebase.database();
+      return st.db;
+    });
   }
 
   function openBackend(reset) {
@@ -490,6 +514,7 @@ window.NetFB = (function () {
     setRoom: setRoom,
     activityFor: function (room) { return st.activity[String(room).toUpperCase()] || 0; },
     publish: publish,
+    ensureDb: ensureDb,
     sweepRooms: sweepRooms,
     wipeRooms: wipeRooms,
     send: function (obj) {

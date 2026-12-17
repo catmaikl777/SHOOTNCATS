@@ -1,5 +1,5 @@
 ﻿/* SHOOT'N'CATS вЂ” РѕС„Р»Р°Р№РЅ-РєРµС€ РѕР±РѕР»РѕС‡РєРё */
-const CACHE = 'shootncats-v46';
+const CACHE = 'shootncats-v55';
 const ASSETS = [
   './',
   './index.html',
@@ -62,4 +62,11 @@ self.addEventListener('fetch', function (e) {
     })
   );
 });
+
+
+
+
+
+
+
 
