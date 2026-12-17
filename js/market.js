@@ -1,9 +1,9 @@
-﻿/* ============================================================
-   SHOOT'N'CATS вЂ” РѕР±С‰РёР№ СЂС‹РЅРѕРє РЅР° Firebase Realtime Database.
-   РћРґРёРЅ Р°РєРєР°СѓРЅС‚ РЅР° РёРіСЂРѕРєР° (РЅРѕРјРµСЂ С…СЂР°РЅРёС‚СЃСЏ РІ localStorage), РѕР±С‰РёР№
-   СЃРїРёСЃРѕРє Р»РѕС‚РѕРІ, РІС‹СЃС‚Р°РІР»РµРЅРёРµ/СЃРЅСЏС‚РёРµ/РїРѕРєСѓРїРєР° вЂ” Р°С‚РѕРјР°СЂРЅРѕР№
-   С‚СЂР°РЅР·Р°РєС†РёРµР№ РЅР°Рґ РєРѕСЂРЅРµРј /market (optimistic concurrency).
-   РўСЂРё РІРєР»Р°РґРєРё: РњР°РіР°Р·РёРЅ В· РњРѕРё Р»РѕС‚С‹ В· РРЅРІРµРЅС‚Р°СЂСЊ.
+/* ============================================================
+   SHOOT'N'CATS — общий рынок на Firebase Realtime Database.
+   Один аккаунт на игрока (номер хранится в localStorage), общий
+   список лотов, выставление/снятие/покупка — атомарной
+   транзакцией над корнем /market (optimistic concurrency).
+   Три вкладки: Магазин · Мои лоты · Инвентарь.
    ============================================================ */
 window.Market = (function () {
   'use strict';
@@ -39,7 +39,7 @@ window.Market = (function () {
   function playerName() {
     const inp = $('nameInput');
     const n = inp ? String(inp.value || '').trim().slice(0, 12) : '';
-    return n || 'РљРћРў';
+    return n || 'КОТ';
   }
 
   function toast(text, bad) {
@@ -64,7 +64,7 @@ window.Market = (function () {
   }
 
   // ============================================================
-  //  Р”РђРќРќР«Р•
+  //  ДАННЫЕ
   // ============================================================
   function normMarket(raw) {
     const m = raw && typeof raw === 'object' ? raw : {};
@@ -120,11 +120,11 @@ window.Market = (function () {
   }
 
   function uidNum() {
-    return uid ? String(uid).replace(/^u/, '') : 'вЂ”';
+    return uid ? String(uid).replace(/^u/, '') : '—';
   }
 
   // ============================================================
-  //  FIREBASE / РђРљРљРђРЈРќРў
+  //  FIREBASE / АККАУНТ
   // ============================================================
   function resolveUid() {
     let saved = null;
@@ -136,7 +136,7 @@ window.Market = (function () {
     let attempts = 0;
     function pick() {
       attempts++;
-      if (attempts > 20) return Promise.reject(new Error('РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РЅРѕРјРµСЂ РёРіСЂРѕРєР°'));
+      if (attempts > 20) return Promise.reject(new Error('Не удалось получить номер игрока'));
       const cand = 'u' + Math.floor(10000000 + Math.random() * 90000000);
       return db.ref('market/users/' + cand).once('value').then(function (snap) {
         if (snap.exists()) return pick();
@@ -216,7 +216,7 @@ window.Market = (function () {
       });
     }).then(function (res) {
       if (!res || res.isNew) return null;
-      // локальные рыбки, заработанные в матчах после прошлой синхронизации
+      // ��������� �����, ������������ � ������ ����� ������� �������������
       const delta = Profile.localFishDelta();
       if (!delta) return null;
       return db.ref('market/users/' + uid).once('value').then(function (snap) {
@@ -263,7 +263,7 @@ window.Market = (function () {
   }
 
   // ============================================================
-  //  РђРўРћРњРђР РќР«Р• РўР РђРќР—РђРљР¦РР
+  //  АТОМАРНЫЕ ТРАНЗАКЦИИ
   // ============================================================
   function runTx(build) {
     if (!online || !db || !uid) return Promise.resolve({ ok: false, error: 'offline' });
@@ -272,10 +272,10 @@ window.Market = (function () {
     lastErr = '';
     let txErr = '';
     return prepareEpoch().then(function (myRev) {
-      // РїСЂРѕРіСЂРµРІР°РµРј Р»РѕРєР°Р»СЊРЅС‹Р№ РєСЌС€, С‡С‚РѕР±С‹ С‚СЂР°РЅР·Р°РєС†РёСЏ РЅРµ РїРѕР»СѓС‡РёР»Р° null РЅР° РїРµСЂРІРѕРј С€Р°РіРµ
+      // прогреваем локальный кэш, чтобы транзакция не получила null на первом шаге
       return db.ref('market').once('value').then(function () {
-        // applyLocally=false: клиент не применяет транзакцию до подтверждения
-        // сервером — при запрете правил иначе остаётся ложная локальная запись
+        // applyLocally=false: ������ �� ��������� ���������� �� �������������
+        // �������� � ��� ������� ������ ����� ������� ������ ��������� ������
         return db.ref('market').transaction(function (mkt) {
           txErr = '';
           if (mkt === null || mkt === undefined) {
@@ -291,8 +291,8 @@ window.Market = (function () {
           const root = { market: mkt };
           const out = build(root, mkt, myRev);
           if (!out || !out.ok) {
-            txErr = (out && out.error) || 'Ошибка сделки';
-            return; // abort: без локального применения
+            txErr = (out && out.error) || '������ ������';
+            return; // abort: ��� ���������� ����������
           }
           return mkt;
         }, undefined, false);
@@ -306,10 +306,10 @@ window.Market = (function () {
       lastAccSig = '';
       applyOwnFromMarket(true);
       if (!res.committed) {
-        const err = txErr || 'РќРµ СѓРґР°Р»РѕСЃСЊ РІС‹РїРѕР»РЅРёС‚СЊ СЃРґРµР»РєСѓ';
+        const err = txErr || 'Не удалось выполнить сделку';
         lastErr = err;
         if (isOpen()) render();
-        return { ok: false, error: err === STALE ? 'РЎРїРёСЃРѕРє РѕР±РЅРѕРІРёР»СЃСЏ, РїРѕРїСЂРѕР±СѓР№С‚Рµ РµС‰С‘ СЂР°Р·' : err };
+        return { ok: false, error: err === STALE ? 'Список обновился, попробуйте ещё раз' : err };
       }
       if (isOpen()) render();
       return { ok: true, value: res };
@@ -317,21 +317,21 @@ window.Market = (function () {
       busy = false;
       lastErr = 'network';
       if (isOpen()) render();
-      return { ok: false, error: 'РќРµС‚ СЃРІСЏР·Рё СЃ РѕР±С‰РёРј СЂС‹РЅРєРѕРј' };
+      return { ok: false, error: 'Нет связи с общим рынком' };
     });
   }
 
   function listItem(iid, price) {
     if (!online) {
-      denied(); toast('РќРµС‚ СЃРІСЏР·Рё СЃ РѕР±С‰РёРј СЂС‹РЅРєРѕРј', true);
+      denied(); toast('Нет связи с общим рынком', true);
       return Promise.resolve({ ok: false, error: 'offline' });
     }
     const item = Profile.findSkin(iid);
-    if (!item) { denied(); toast('РЎРєРёРЅ СѓР¶Рµ РЅРµ РІ РёРЅРІРµРЅС‚Р°СЂРµ', true); return Promise.resolve({ ok: false, error: 'no item' }); }
-    if (item.locked) { denied(); toast('Р­С‚РѕС‚ СЃРєРёРЅ РЅРµР»СЊР·СЏ РїСЂРѕРґР°С‚СЊ', true); return Promise.resolve({ ok: false, error: 'locked' }); }
+    if (!item) { denied(); toast('Скин уже не в инвентаре', true); return Promise.resolve({ ok: false, error: 'no item' }); }
+    if (item.locked) { denied(); toast('Этот скин нельзя продать', true); return Promise.resolve({ ok: false, error: 'locked' }); }
     price = parseInt(price, 10);
     if (!isFinite(price) || price < 1 || price > MAX_PRICE) {
-      denied(); toast('Р¦РµРЅР° РґРѕР»Р¶РЅР° Р±С‹С‚СЊ РѕС‚ 1 РґРѕ ' + MAX_PRICE + ' СЂС‹Р±РѕРє', true);
+      denied(); toast('Цена должна быть от 1 до ' + MAX_PRICE + ' рыбок', true);
       return Promise.resolve({ ok: false, error: 'price' });
     }
     const def = Skins.defById(item.def);
@@ -340,15 +340,15 @@ window.Market = (function () {
     const snap = cleanItem(item);
     const res = runTx(function (root, m, myRev) {
       const user = m.users[uid];
-      if (!user) return { ok: false, error: 'РђРєРєР°СѓРЅС‚ РЅРµ РЅР°Р№РґРµРЅ' };
+      if (!user) return { ok: false, error: 'Аккаунт не найден' };
       if ((user.rev || 0) !== myRev) return { ok: false, error: STALE };
-      if (!user.inv || !user.inv[iid]) return { ok: false, error: 'РЎРєРёРЅ СѓР¶Рµ РЅРµ РІ РёРЅРІРµРЅС‚Р°СЂРµ' };
+      if (!user.inv || !user.inv[iid]) return { ok: false, error: 'Скин уже не в инвентаре' };
       const it = cleanItem(user.inv[iid]);
-      if (!it) return { ok: false, error: 'РЎРєРёРЅ СѓР¶Рµ РЅРµ РІ РёРЅРІРµРЅС‚Р°СЂРµ' };
-      if (it.locked) return { ok: false, error: 'Р­С‚РѕС‚ СЃРєРёРЅ РЅРµР»СЊР·СЏ РїСЂРѕРґР°С‚СЊ' };
+      if (!it) return { ok: false, error: 'Скин уже не в инвентаре' };
+      if (it.locked) return { ok: false, error: 'Этот скин нельзя продать' };
       for (const k in m.listings) {
         const l = m.listings[k];
-        if (l && l.seller === uid && l.item && l.item.iid === iid) return { ok: false, error: 'Р›РѕС‚ СѓР¶Рµ РІС‹СЃС‚Р°РІР»РµРЅ' };
+        if (l && l.seller === uid && l.item && l.item.iid === iid) return { ok: false, error: 'Лот уже выставлен' };
       }
       delete user.inv[iid];
       user.name = name;
@@ -368,10 +368,10 @@ window.Market = (function () {
     return res.then(function (r) {
       if (r.ok) {
         ui();
-        toast('Р›РѕС‚ РІС‹СЃС‚Р°РІР»РµРЅ: ' + (def ? def.name : snap.def) + ' В· ' + price + ' СЂС‹Р±.');
+        toast('Лот выставлен: ' + (def ? def.name : snap.def) + ' · ' + price + ' рыб.');
       } else {
         denied();
-        toast(r.error === 'offline' ? 'РќРµС‚ СЃРІСЏР·Рё СЃ РѕР±С‰РёРј СЂС‹РЅРєРѕРј' : r.error, true);
+        toast(r.error === 'offline' ? 'Нет связи с общим рынком' : r.error, true);
       }
       return r;
     });
@@ -379,21 +379,21 @@ window.Market = (function () {
 
   function cancelItem(lid) {
     if (!online) {
-      denied(); toast('РќРµС‚ СЃРІСЏР·Рё СЃ РѕР±С‰РёРј СЂС‹РЅРєРѕРј', true);
+      denied(); toast('Нет связи с общим рынком', true);
       return Promise.resolve({ ok: false, error: 'offline' });
     }
-    let title = 'РЎРєРёРЅ';
+    let title = 'Скин';
     const res = runTx(function (root, m, myRev) {
       const listing = m.listings[lid];
-      if (!listing) return { ok: false, error: 'Р›РѕС‚ СѓР¶Рµ РїСЂРѕРґР°РЅ РёР»Рё СЃРЅСЏС‚' };
-      if (listing.seller !== uid) return { ok: false, error: 'Р­С‚Рѕ РЅРµ РІР°С€ Р»РѕС‚' };
+      if (!listing) return { ok: false, error: 'Лот уже продан или снят' };
+      if (listing.seller !== uid) return { ok: false, error: 'Это не ваш лот' };
       const user = m.users[uid];
-      if (!user) return { ok: false, error: 'РђРєРєР°СѓРЅС‚ РЅРµ РЅР°Р№РґРµРЅ' };
+      if (!user) return { ok: false, error: 'Аккаунт не найден' };
       if ((user.rev || 0) !== myRev) return { ok: false, error: STALE };
       const it = cleanItem(listing.item);
-      if (!it) return { ok: false, error: 'РџРѕРІСЂРµР¶РґС‘РЅРЅС‹Р№ Р»РѕС‚' };
+      if (!it) return { ok: false, error: 'Повреждённый лот' };
       const def = Skins.defById(it.def);
-      title = def ? def.name + (it.st ? ' в…' : '') : it.def;
+      title = def ? def.name + (it.st ? ' ★' : '') : it.def;
       it.locked = false;
       if (!user.inv) user.inv = {};
       let iid = it.iid;
@@ -413,10 +413,10 @@ window.Market = (function () {
       if (r.ok) {
         cleanupReceipt(lid);
         ui();
-        toast('Р›РѕС‚ СЃРЅСЏС‚: ' + title + ' В· СЃРєРёРЅ РІРѕР·РІСЂР°С‰С‘РЅ РІ РёРЅРІРµРЅС‚Р°СЂСЊ');
+        toast('Лот снят: ' + title + ' · скин возвращён в инвентарь');
       } else {
         denied();
-        toast(r.error === 'offline' ? 'РќРµС‚ СЃРІСЏР·Рё СЃ РѕР±С‰РёРј СЂС‹РЅРєРѕРј' : r.error, true);
+        toast(r.error === 'offline' ? 'Нет связи с общим рынком' : r.error, true);
       }
       return r;
     });
@@ -424,38 +424,38 @@ window.Market = (function () {
 
   function buyItem(lid) {
     if (!online) {
-      denied(); toast('РќРµС‚ СЃРІСЏР·Рё СЃ РѕР±С‰РёРј СЂС‹РЅРєРѕРј', true);
+      denied(); toast('Нет связи с общим рынком', true);
       return Promise.resolve({ ok: false, error: 'offline' });
     }
     const known = marketData.listings[lid];
     if (!known) {
-      denied(); toast('Р›РѕС‚ СѓР¶Рµ РїСЂРѕРґР°РЅ РёР»Рё СЃРЅСЏС‚', true);
-      return Promise.resolve({ ok: false, error: 'Р›РѕС‚ СѓР¶Рµ РїСЂРѕРґР°РЅ РёР»Рё СЃРЅСЏС‚' });
+      denied(); toast('Лот уже продан или снят', true);
+      return Promise.resolve({ ok: false, error: 'Лот уже продан или снят' });
     }
     if (known.seller === uid) {
-      denied(); toast('РќРµР»СЊР·СЏ РєСѓРїРёС‚СЊ СЃРІРѕР№ Р»РѕС‚', true);
-      return Promise.resolve({ ok: false, error: 'РќРµР»СЊР·СЏ РєСѓРїРёС‚СЊ СЃРІРѕР№ Р»РѕС‚' });
+      denied(); toast('Нельзя купить свой лот', true);
+      return Promise.resolve({ ok: false, error: 'Нельзя купить свой лот' });
     }
     const price = Math.floor(known.price || 0);
     if (Profile.fish() < price) {
-      denied(); toast('РќРµ С…РІР°С‚Р°РµС‚ СЂС‹Р±РѕРє: РЅСѓР¶РЅРѕ ' + price + ' СЂС‹Р±.', true);
-      return Promise.resolve({ ok: false, error: 'РќРµ С…РІР°С‚Р°РµС‚ СЂС‹Р±РѕРє' });
+      denied(); toast('Не хватает рыбок: нужно ' + price + ' рыб.', true);
+      return Promise.resolve({ ok: false, error: 'Не хватает рыбок' });
     }
     let bought = null;
     const res = runTx(function (root, m, myRev) {
       const listing = m.listings[lid];
-      if (!listing) return { ok: false, error: 'Р›РѕС‚ СѓР¶Рµ РїСЂРѕРґР°РЅ РёР»Рё СЃРЅСЏС‚' };
-      if (listing.seller === uid) return { ok: false, error: 'РќРµР»СЊР·СЏ РєСѓРїРёС‚СЊ СЃРІРѕР№ Р»РѕС‚' };
+      if (!listing) return { ok: false, error: 'Лот уже продан или снят' };
+      if (listing.seller === uid) return { ok: false, error: 'Нельзя купить свой лот' };
       const buyer = m.users[uid];
       const seller = m.users[listing.seller];
-      if (!buyer) return { ok: false, error: 'РђРєРєР°СѓРЅС‚ РїРѕРєСѓРїР°С‚РµР»СЏ РЅРµ РЅР°Р№РґРµРЅ' };
-      if (!seller) return { ok: false, error: 'РђРєРєР°СѓРЅС‚ РїСЂРѕРґР°РІС†Р° РЅРµ РЅР°Р№РґРµРЅ' };
+      if (!buyer) return { ok: false, error: 'Аккаунт покупателя не найден' };
+      if (!seller) return { ok: false, error: 'Аккаунт продавца не найден' };
       if ((buyer.rev || 0) !== myRev) return { ok: false, error: STALE };
       const p = Math.floor(listing.price || 0);
-      if (p < 1) return { ok: false, error: 'РќРµРєРѕСЂСЂРµРєС‚РЅР°СЏ С†РµРЅР°' };
-      if ((buyer.fish || 0) < p) return { ok: false, error: 'РќРµ С…РІР°С‚Р°РµС‚ СЂС‹Р±РѕРє' };
+      if (p < 1) return { ok: false, error: 'Некорректная цена' };
+      if ((buyer.fish || 0) < p) return { ok: false, error: 'Не хватает рыбок' };
       const it = cleanItem(listing.item);
-      if (!it) return { ok: false, error: 'РџРѕРІСЂРµР¶РґС‘РЅРЅС‹Р№ Р»РѕС‚' };
+      if (!it) return { ok: false, error: 'Повреждённый лот' };
       if (!buyer.inv) buyer.inv = {};
       const newIid = newBuyerIid(buyer.inv);
       const boughtItem = { iid: newIid, def: it.def, st: it.st, kills: it.kills, locked: false };
@@ -470,19 +470,19 @@ window.Market = (function () {
       };
       delete m.listings[lid];
       const def = Skins.defById(it.def);
-      bought = { def: def ? def.name : it.def, st: it.st, price: p, sellerName: listing.sellerName || 'РР“Р РћРљ' };
+      bought = { def: def ? def.name : it.def, st: it.st, price: p, sellerName: listing.sellerName || 'ИГРОК' };
       return { ok: true };
     });
     return res.then(function (r) {
       if (r.ok) {
         cleanupReceipt(lid);
         if (window.Snd) Snd.buy();
-        const b = bought || { def: 'РЎРєРёРЅ', price: price };
-        toast('РљСѓРїР»РµРЅРѕ: ' + b.def + (b.st ? ' в…' : '') + ' В· в€’' + b.price + ' СЂС‹Р±. Сѓ ' + (b.sellerName || 'РёРіСЂРѕРєР°'));
+        const b = bought || { def: 'Скин', price: price };
+        toast('Куплено: ' + b.def + (b.st ? ' ★' : '') + ' · −' + b.price + ' рыб. у ' + (b.sellerName || 'игрока'));
         if (window.Game && Game._renderProfileBar) Game._renderProfileBar();
       } else {
         denied();
-        toast(r.error === 'offline' ? 'РќРµС‚ СЃРІСЏР·Рё СЃ РѕР±С‰РёРј СЂС‹РЅРєРѕРј' : r.error, true);
+        toast(r.error === 'offline' ? 'Нет связи с общим рынком' : r.error, true);
       }
       return r;
     });
@@ -494,10 +494,10 @@ window.Market = (function () {
   }
 
   // ============================================================
-  //  РћРўР РРЎРћР’РљРђ
+  //  ОТРИСОВКА
   // ============================================================
   function itemTitle(def, st) {
-    return esc(def.name) + (st ? ' <span class="mk-star">в… ST</span>' : '');
+    return esc(def.name) + (st ? ' <span class="mk-star">★ ST</span>' : '');
   }
 
   function itemCardHead(def, st, extra) {
@@ -508,7 +508,7 @@ window.Market = (function () {
       '<span class="mk-preview-kind">' + esc(Skins.weaponName(def.weapon)) + '</span>' +
       '<span class="mk-preview-style">' + esc(def.suffix) + '</span></div>' +
       '<div class="mk-name">' + itemTitle(def, st) + '</div>' +
-      '<div class="mk-sub"><span style="color:' + rar.color + '">' + rar.name + '</span> В· ' + esc(def.collection) + '</div>' +
+      '<div class="mk-sub"><span style="color:' + rar.color + '">' + rar.name + '</span> · ' + esc(def.collection) + '</div>' +
       (extra || '');
   }
 
@@ -528,12 +528,12 @@ window.Market = (function () {
 
   function renderShopTab() {
     if (!online) {
-      return '<p class="mk-hint">' + (connecting ? 'РџРѕРґРєР»СЋС‡РµРЅРёРµ Рє РѕР±С‰РµРјСѓ СЂС‹РЅРєСѓвЂ¦' : 'РќРµС‚ СЃРІСЏР·Рё СЃ РѕР±С‰РёРј СЂС‹РЅРєРѕРј. РџСЂРѕРІРµСЂСЊС‚Рµ РёРЅС‚РµСЂРЅРµС‚ вЂ” Р»РѕС‚С‹ РїРѕСЏРІСЏС‚СЃСЏ Р°РІС‚РѕРјР°С‚РёС‡РµСЃРєРё.') + '</p>';
+      return '<p class="mk-hint">' + (connecting ? 'Подключение к общему рынку…' : 'Нет связи с общим рынком. Проверьте интернет — лоты появятся автоматически.') + '</p>';
     }
     const list = sortedListings(marketData.listings);
-    let html = '<p class="mk-hint">РћР±С‰РёР№ СЂС‹РЅРѕРє: Р»РѕС‚С‹ РІРёРґСЏС‚ РІСЃРµ РёРіСЂРѕРєРё. РљРѕРјРёСЃСЃРёРё РЅРµС‚ вЂ” РїСЂРѕРґР°РІРµС† РїРѕР»СѓС‡Р°РµС‚ РІСЃСЋ С†РµРЅСѓ. РЎРІРѕРё РѕР±СЉСЏРІР»РµРЅРёСЏ СЃРµСЂС‹Рµ, РёС… РјРѕР¶РЅРѕ СЃРЅСЏС‚СЊ.</p>';
+    let html = '<p class="mk-hint">Общий рынок: лоты видят все игроки. Комиссии нет — продавец получает всю цену. Свои объявления серые, их можно снять.</p>';
     if (!list.length) {
-      html += '<div class="mk-empty">РџРѕРєР° РЅРёРєС‚Рѕ РЅРµ РІС‹СЃС‚Р°РІРёР» СЃРєРёРЅС‹. РћС‚РєСЂРѕР№С‚Рµ В«РРЅРІРµРЅС‚Р°СЂСЊВ» в†’ В«РџСЂРѕРґР°С‚СЊВ».</div>';
+      html += '<div class="mk-empty">Пока никто не выставил скины. Откройте «Инвентарь» → «Продать».</div>';
     }
     html += '<div class="mk-grid">';
     list.forEach(function (l) {
@@ -542,17 +542,17 @@ window.Market = (function () {
       const own = l.seller === uid;
       const poor = !own && Profile.fish() < (l.price || 0);
       const sellerNum = String(l.seller || '').replace(/^u/, '');
-      let extra = '<div class="mk-sub">РџСЂРѕРґР°РІРµС†: <b>' + esc(l.sellerName || 'РР“Р РћРљ') + '</b>' +
-        (sellerNum ? ' В· ID ' + esc(sellerNum) : '') + '</div>';
-      if (l.item.kills) extra += '<div class="mk-sub">РЎС‡С‘С‚С‡РёРє СѓР±РёР№СЃС‚РІ: <b>' + (l.item.kills | 0) + '</b></div>';
+      let extra = '<div class="mk-sub">Продавец: <b>' + esc(l.sellerName || 'ИГРОК') + '</b>' +
+        (sellerNum ? ' · ID ' + esc(sellerNum) : '') + '</div>';
+      if (l.item.kills) extra += '<div class="mk-sub">Счётчик убийств: <b>' + (l.item.kills | 0) + '</b></div>';
       html += '<div class="mk-item' + (own ? ' own' : '') + (poor ? ' poor' : '') + '" style="border-color:' + Skins.rarityInfo(def.rarity).color + '">' +
         itemCardHead(def, l.item.st, extra) +
-        '<div class="mk-row"><span class="mk-price">' + (l.price | 0) + ' СЂС‹Р±.</span>' +
+        '<div class="mk-row"><span class="mk-price">' + (l.price | 0) + ' рыб.</span>' +
         (own
-          ? '<button class="btn small" data-act="cancel" data-id="' + esc(l._id) + '">РЎРќРЇРўР¬</button>'
-          : '<button class="btn small primary" data-act="buy" data-id="' + esc(l._id) + '">РљРЈРџРРўР¬</button>') +
+          ? '<button class="btn small" data-act="cancel" data-id="' + esc(l._id) + '">СНЯТЬ</button>'
+          : '<button class="btn small primary" data-act="buy" data-id="' + esc(l._id) + '">КУПИТЬ</button>') +
         '</div>' +
-        (own ? '<div class="mk-ownmark">Р’РђРЁ Р›РћРў</div>' : '') +
+        (own ? '<div class="mk-ownmark">ВАШ ЛОТ</div>' : '') +
         '</div>';
     });
     html += '</div>';
@@ -561,12 +561,12 @@ window.Market = (function () {
 
   function renderMyLotsTab() {
     if (!online) {
-      return '<p class="mk-hint">' + (connecting ? 'РџРѕРґРєР»СЋС‡РµРЅРёРµ Рє РѕР±С‰РµРјСѓ СЂС‹РЅРєСѓвЂ¦' : 'РќРµС‚ СЃРІСЏР·Рё СЃ РѕР±С‰РёРј СЂС‹РЅРєРѕРј вЂ” СЃРїРёСЃРѕРє РІР°С€РёС… Р»РѕС‚РѕРІ РїРѕСЏРІРёС‚СЃСЏ РїРѕСЃР»Рµ РїРѕРґРєР»СЋС‡РµРЅРёСЏ.') + '</p>';
+      return '<p class="mk-hint">' + (connecting ? 'Подключение к общему рынку…' : 'Нет связи с общим рынком — список ваших лотов появится после подключения.') + '</p>';
     }
     const list = sortedListings(marketData.listings).filter(function (l) { return l.seller === uid; });
-    let html = '<p class="mk-hint">РўРѕР»СЊРєРѕ РІР°С€Рё Р°РєС‚РёРІРЅС‹Рµ РѕР±СЉСЏРІР»РµРЅРёСЏ. РЎРЅСЏС‚РёРµ РІРѕР·РІСЂР°С‰Р°РµС‚ СЃРєРёРЅ РІ РёРЅРІРµРЅС‚Р°СЂСЊ.</p>';
+    let html = '<p class="mk-hint">Только ваши активные объявления. Снятие возвращает скин в инвентарь.</p>';
     if (!list.length) {
-      html += '<div class="mk-empty">РЈ РІР°СЃ РЅРµС‚ Р°РєС‚РёРІРЅС‹С… Р»РѕС‚РѕРІ. Р’С‹СЃС‚Р°РІРёС‚СЊ СЃРєРёРЅ РјРѕР¶РЅРѕ РІРѕ РІРєР»Р°РґРєРµ В«РРЅРІРµРЅС‚Р°СЂСЊВ».</div>';
+      html += '<div class="mk-empty">У вас нет активных лотов. Выставить скин можно во вкладке «Инвентарь».</div>';
     }
     html += '<div class="mk-grid">';
     list.forEach(function (l) {
@@ -574,10 +574,10 @@ window.Market = (function () {
       if (!def) return;
       const date = l.ts ? new Date(l.ts).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
       html += '<div class="mk-item" style="border-color:' + Skins.rarityInfo(def.rarity).color + '">' +
-        itemCardHead(def, l.item.st, '<div class="mk-sub">Р’С‹СЃС‚Р°РІР»РµРЅ: <b>' + esc(date) + '</b></div>' +
-          (l.item.kills ? '<div class="mk-sub">РЎС‡С‘С‚С‡РёРє СѓР±РёР№СЃС‚РІ: <b>' + (l.item.kills | 0) + '</b></div>' : '')) +
-        '<div class="mk-row"><span class="mk-price">' + (l.price | 0) + ' СЂС‹Р±.</span>' +
-        '<button class="btn small" data-act="cancel" data-id="' + esc(l._id) + '">РЎРќРЇРўР¬</button></div>' +
+        itemCardHead(def, l.item.st, '<div class="mk-sub">Выставлен: <b>' + esc(date) + '</b></div>' +
+          (l.item.kills ? '<div class="mk-sub">Счётчик убийств: <b>' + (l.item.kills | 0) + '</b></div>' : '')) +
+        '<div class="mk-row"><span class="mk-price">' + (l.price | 0) + ' рыб.</span>' +
+        '<button class="btn small" data-act="cancel" data-id="' + esc(l._id) + '">СНЯТЬ</button></div>' +
         '</div>';
     });
     html += '</div>';
@@ -590,26 +590,26 @@ window.Market = (function () {
     const equipped = Profile.data.equipped[def.weapon] === item.iid;
     const eqRow = '<div class="mk-row">' +
       (equipped
-        ? '<button class="btn small" data-act="unequip" data-iid="' + esc(item.iid) + '">РЎРќРЇРўР¬ РЎРљРРќ</button>'
-        : '<button class="btn small' + (item.locked ? '' : ' primary') + '" data-act="equip" data-iid="' + esc(item.iid) + '">Р­РљРРџРР РћР’РђРўР¬</button>') +
+        ? '<button class="btn small" data-act="unequip" data-iid="' + esc(item.iid) + '">СНЯТЬ СКИН</button>'
+        : '<button class="btn small' + (item.locked ? '' : ' primary') + '" data-act="equip" data-iid="' + esc(item.iid) + '">ЭКИПИРОВАТЬ</button>') +
       '</div>';
     let sell;
     if (item.locked) {
-      sell = '<div class="mk-locked">РќР• Р”Р›РЇ РџР РћР”РђР–Р</div>';
+      sell = '<div class="mk-locked">НЕ ДЛЯ ПРОДАЖИ</div>';
     } else {
-      sell = '<div class="mk-row"><button class="btn small" data-act="sell" data-iid="' + esc(item.iid) + '"' + (online ? '' : ' disabled') + '>РџР РћР”РђРўР¬</button></div>';
+      sell = '<div class="mk-row"><button class="btn small" data-act="sell" data-iid="' + esc(item.iid) + '"' + (online ? '' : ' disabled') + '>ПРОДАТЬ</button></div>';
     }
-    const extra = (item.st ? '<div class="mk-sub">РЎС‡С‘С‚С‡РёРє СѓР±РёР№СЃС‚РІ: <b>' + (item.kills || 0) + '</b></div>' : '') +
-      '<div class="mk-sub">РћСЂРёРµРЅС‚РёСЂ С†РµРЅС‹: <b>' + Profile.itemPrice(item) + '</b> СЂС‹Р±.' + (item.st ? ' (StatTrak Г—1.6)' : '') + '</div>';
+    const extra = (item.st ? '<div class="mk-sub">Счётчик убийств: <b>' + (item.kills || 0) + '</b></div>' : '') +
+      '<div class="mk-sub">Ориентир цены: <b>' + Profile.itemPrice(item) + '</b> рыб.' + (item.st ? ' (StatTrak ×1.6)' : '') + '</div>';
     return '<div class="mk-item" style="border-color:' + Skins.rarityInfo(def.rarity).color + '">' +
       itemCardHead(def, item.st, extra) + eqRow + sell + '</div>';
   }
 
   function renderInvTab() {
     const inv = Profile.invList();
-    let html = '<p class="mk-hint">Р’Р°С€Рё СЃРєРёРЅС‹. В«РџР РћР”РђРўР¬В» СЃРїСЂРѕСЃРёС‚ С†РµРЅСѓ Рё РІС‹СЃС‚Р°РІРёС‚ Р»РѕС‚ РЅР° РѕР±С‰РёР№ СЂС‹РЅРѕРє; РїРѕРєР° Р»РѕС‚ Р°РєС‚РёРІРµРЅ, СЃРєРёРЅ Р»РµР¶РёС‚ РІ В«РњРѕРёС… Р»РѕС‚Р°С…В».</p>';
+    let html = '<p class="mk-hint">Ваши скины. «ПРОДАТЬ» спросит цену и выставит лот на общий рынок; пока лот активен, скин лежит в «Моих лотах».</p>';
     if (!inv.length) {
-      html += '<div class="mk-empty">РРЅРІРµРЅС‚Р°СЂСЊ РїСѓСЃС‚. РљСѓРїРёС‚Рµ СЃРєРёРЅ РІ В«РњР°РіР°Р·РёРЅРµВ».</div>';
+      html += '<div class="mk-empty">Инвентарь пуст. Купите скин в «Магазине».</div>';
       return html;
     }
     const items = inv.slice().sort(function (a, b) {
@@ -626,14 +626,14 @@ window.Market = (function () {
   }
 
   function statusText() {
-    if (online) return { text: 'Р Р«РќРћРљ РћРќР›РђР™Рќ В· ID ' + uidNum() + ' В· Р›РћРўРћР’: ' + Object.keys(marketData.listings || {}).length, cls: 'ok' };
-    if (connecting) return { text: 'РџРћР”РљР›Р®Р§Р•РќРР• Рљ Р Р«РќРљРЈвЂ¦ В· ID ' + uidNum(), cls: 'wait' };
-    return { text: 'РќР•Рў РЎР’РЇР—Р РЎ Р Р«РќРљРћРњ В· ID ' + uidNum(), cls: 'bad' };
+    if (online) return { text: 'РЫНОК ОНЛАЙН · ID ' + uidNum() + ' · ЛОТОВ: ' + Object.keys(marketData.listings || {}).length, cls: 'ok' };
+    if (connecting) return { text: 'ПОДКЛЮЧЕНИЕ К РЫНКУ… · ID ' + uidNum(), cls: 'wait' };
+    return { text: 'НЕТ СВЯЗИ С РЫНКОМ · ID ' + uidNum(), cls: 'bad' };
   }
 
   function render() {
     const fish = $('mkFish'); if (fish) fish.textContent = Profile.fish();
-    const uidEl = $('mkUid'); if (uidEl) uidEl.textContent = ' В· ID ' + uidNum();
+    const uidEl = $('mkUid'); if (uidEl) uidEl.textContent = ' · ID ' + uidNum();
     const st = statusText();
     const stEl = $('mkStatus');
     if (stEl) { stEl.textContent = st.text; stEl.className = 'mk-status ' + st.cls; }
@@ -650,19 +650,19 @@ window.Market = (function () {
   }
 
   // ============================================================
-  //  Р”РРђР›РћР“ Р¦Р•РќР«
+  //  ДИАЛОГ ЦЕНЫ
   // ============================================================
   function openPriceDialog(iid) {
     const item = Profile.findSkin(iid);
     if (!item) return;
-    if (item.locked) { denied(); toast('Р­С‚РѕС‚ СЃРєРёРЅ РЅРµР»СЊР·СЏ РїСЂРѕРґР°С‚СЊ', true); return; }
-    if (!online) { denied(); toast('РќРµС‚ СЃРІСЏР·Рё СЃ РѕР±С‰РёРј СЂС‹РЅРєРѕРј', true); return; }
+    if (item.locked) { denied(); toast('Этот скин нельзя продать', true); return; }
+    if (!online) { denied(); toast('Нет связи с общим рынком', true); return; }
     const def = Skins.defById(item.def);
     priceIid = iid;
     const modal = $('mkPriceModal');
     const itemEl = $('mkPriceItem');
     const inp = $('mkPriceInput');
-    if (itemEl) itemEl.textContent = (def ? def.name + (item.st ? ' в…' : '') : item.def);
+    if (itemEl) itemEl.textContent = (def ? def.name + (item.st ? ' ★' : '') : item.def);
     if (inp) {
       inp.value = String(Profile.itemPrice(item));
       inp.max = String(MAX_PRICE);
@@ -687,7 +687,7 @@ window.Market = (function () {
     const raw = inp ? parseInt(String(inp.value).replace(/\s+/g, ''), 10) : NaN;
     if (!isFinite(raw) || raw < 1 || raw > MAX_PRICE) {
       denied();
-      toast('Р¦РµРЅР° РґРѕР»Р¶РЅР° Р±С‹С‚СЊ РѕС‚ 1 РґРѕ ' + MAX_PRICE + ' СЂС‹Р±РѕРє', true);
+      toast('Цена должна быть от 1 до ' + MAX_PRICE + ' рыбок', true);
       return;
     }
     const iid = priceIid;
@@ -696,7 +696,7 @@ window.Market = (function () {
   }
 
   // ============================================================
-  //  РћРўРљР Р«РўРР• / Р—РђРљР Р«РўРР• / РЎРћР‘Р«РўРРЇ
+  //  ОТКРЫТИЕ / ЗАКРЫТИЕ / СОБЫТИЯ
   // ============================================================
   function open(t, from) {
     if (t === 'shop' || t === 'my' || t === 'inv') tab = t;
@@ -754,7 +754,7 @@ window.Market = (function () {
       if (Profile.equipSkin(item.iid)) {
         if (window.Game && Game._buildViewmodel && window.Game.me && Game.state === 'play') Game._buildViewmodel();
         ui();
-        toast('РќР°РґРµС‚Рѕ: ' + def.name);
+        toast('Надето: ' + def.name);
         render();
       }
       return;
