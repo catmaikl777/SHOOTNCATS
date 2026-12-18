@@ -1266,6 +1266,7 @@
     if (p.reloading > 0) return;
     if (st.ammo >= w.mag) return;
     if (st.reserve <= 0) return;
+    G.vmInspectT = 0;
     p.reloading = w.reload;
     Snd.reload(p.weapon);
     if (G.mode === 'online') Net.send({ t: 'act', a: 'reload', d: +w.reload.toFixed(2) });
@@ -1997,6 +1998,15 @@
   // ============================================================
   //  VIEWMODEL
   // ============================================================
+  const VM_INSPECT_DUR = 1.45;
+
+  function startInspect() {
+    const p = G.me;
+    if (!p || p.dead) return;
+    G.vmInspectDur = VM_INSPECT_DUR;
+    G.vmInspectT = VM_INSPECT_DUR;
+  }
+
   function buildViewmodel() {
     if (G.weaponMesh) {
       G.viewCamera.remove(G.weaponMesh);
@@ -2023,6 +2033,8 @@
     G.vmKick = 0;
     G.vmBob = 0;
     G.vmReloadT = 0;
+    G.vmInspectT = 0;
+    G.vmInspectDur = VM_INSPECT_DUR;
 
     // вспышка
     const flash = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -2114,6 +2126,40 @@
     G.weaponMesh.rotation.y += lx * 0.045;
     G.weaponMesh.rotation.x += ly * 0.036;
     G.weaponMesh.rotation.z += lx * 0.03;
+
+    // осмотр оружия по тапу: подъём, поворот стороной и возврат.
+    // Не трогает p.reloading и input.fire — стрелять можно во время осмотра.
+    if (G.vmInspectT > 0) {
+      const dur = G.vmInspectDur || VM_INSPECT_DUR;
+      G.vmInspectT = Math.max(0, G.vmInspectT - dt);
+      const t = 1 - G.vmInspectT / dur;
+      let ik;
+      if (t < 0.22) {
+        const u = t / 0.22;
+        ik = u * u * (3 - 2 * u);
+      } else if (t < 0.72) {
+        ik = 1;
+      } else {
+        const u = Math.min(1, (t - 0.72) / 0.28);
+        ik = 1 - u * u * (3 - 2 * u);
+      }
+      const sway = (t > 0.22 && t < 0.72) ? Math.sin((t - 0.22) / 0.5 * Math.PI) : 0;
+      if (G.vmMelee) {
+        G.weaponMesh.position.x += 0.03 * ik + sway * 0.012;
+        G.weaponMesh.position.y += 0.065 * ik;
+        G.weaponMesh.position.z += 0.035 * ik;
+        G.weaponMesh.rotation.x += 0.34 * ik + sway * 0.12;
+        G.weaponMesh.rotation.y += -0.8 * ik + sway * 0.35;
+        G.weaponMesh.rotation.z += -0.5 * ik - sway * 0.25;
+      } else {
+        G.weaponMesh.position.x += -0.08 * ik + sway * 0.012;
+        G.weaponMesh.position.y += 0.06 * ik;
+        G.weaponMesh.position.z += 0.045 * ik;
+        G.weaponMesh.rotation.x += -0.32 * ik + sway * 0.06;
+        G.weaponMesh.rotation.y += -0.82 * ik + sway * 0.28;
+        G.weaponMesh.rotation.z += 0.38 * ik - sway * 0.2;
+      }
+    }
 
     // анимация ножа: замах → быстрый удар → возврат
     if (G.vmMelee && G.vmSwingT > 0) {
@@ -5443,6 +5489,22 @@
       btn.classList.remove('held', 'swiping');
     };
 
+    function tapAction() {
+      const p = G.me;
+      if (!p || p.dead) return;
+      const w = currentWeapon();
+      const st = p.weapons[p.weapon];
+      if (w && !w.melee && st && st.ammo < w.mag && st.reserve > 0) {
+        input.reload = true;
+      } else {
+        startInspect();
+      }
+      btn.classList.remove('hit');
+      void btn.offsetWidth;
+      btn.classList.add('hit');
+      setTimeout(function () { btn.classList.remove('hit'); }, 160);
+    }
+
     btn.addEventListener('pointerdown', function (e) {
       if (ctlEditing || G.state !== 'play') return;
       e.preventDefault();
@@ -5470,11 +5532,18 @@
 
     const endSwipe = function (e) {
       if (!swipe || e.pointerId !== swipe.id) return;
+      const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+      const tap = !swipe.used && Math.max(Math.abs(dx), Math.abs(dy)) < 16;
+      clearSwipe();
+      if (tap) tapAction();
+    };
+    const cancelSwipe = function (e) {
+      if (!swipe || e.pointerId !== swipe.id) return;
       clearSwipe();
     };
     btn.addEventListener('pointerup', endSwipe);
-    btn.addEventListener('pointercancel', endSwipe);
-    btn.addEventListener('lostpointercapture', endSwipe);
+    btn.addEventListener('pointercancel', cancelSwipe);
+    btn.addEventListener('lostpointercapture', cancelSwipe);
   }
 
   function setupInput() {
