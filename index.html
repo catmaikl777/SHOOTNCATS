@@ -150,7 +150,13 @@
   <div id="btnReload" class="tbtn small"><span>ПАТРОН</span></div>
   <div id="btnJump" class="tbtn small"><span>ПРЫЖОК</span></div>
   <div id="btnCrouch" class="tbtn small"><span>НИЗ</span></div>
-  <div id="btnSwitch" class="tbtn small"><span>СМЕНА</span></div>
+  <div id="btnSwitch" class="tbtn weapon-swipe" data-slot="pistol">
+    <span class="ws-arrow ws-left" aria-hidden="true">‹</span>
+    <span class="ws-arrow ws-right" aria-hidden="true">›</span>
+    <span class="ws-arrow ws-down" aria-hidden="true">▾</span>
+    <span class="ws-label">ОРУЖИЕ</span>
+    <span id="switchWeaponName" class="ws-name">ПМ-9</span>
+  </div>
     <div id="btnDrop" class="tbtn small"><span>СБРОС</span></div>
   <div id="btnShop" class="tbtn small shop hidden"><span>МАГАЗИН</span></div>
   <div id="btnBomb" class="tbtn small bomb hidden"><span>РЫБА</span></div>
@@ -306,7 +312,7 @@
     <div class="menu-card tut">
       <div class="tut-row"><b>1</b><span>Левый стик — движение. Свайп по правой половине экрана — обзор.</span></div>
       <div class="tut-row"><b>2</b><span>Большая кнопка — огонь, тап по экрану справа — одиночный выстрел.</span></div>
-      <div class="tut-row"><b>3</b><span>«ПРИЦЕЛ» сужает разброс, «ПАТРОН» перезаряжает, «СМЕНА» достаёт пистолет.</span></div>
+      <div class="tut-row"><b>3</b><span>«ПРИЦЕЛ» сужает разброс, «ПАТРОН» перезаряжает. Прямоугольник оружия: свайп влево — нож, вправо — пистолет, вниз — основное оружие.</span></div>
       <div class="tut-row"><b>4</b><span>Матч — 5 раундов по 4 минуты. В начале раунда открывается магазин: купи ствол. Убийство даёт $300, хедшот +$100, победа в раунде +$1400.</span></div>
       <div class="tut-row"><b>5</b><span>Кнопки можно перетащить и увеличить: НАСТРОЙКИ → НАСТРОИТЬ КНОПКИ. Пауза — справа сверху.</span></div>
       <button id="btnTutorialOk" class="btn primary">ПОНЯТНО</button>

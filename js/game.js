@@ -3347,6 +3347,10 @@
       el.ammoVal.classList.toggle('low', st.ammo <= Math.ceil(w.mag * 0.25));
     }
     el.weaponName.textContent = w.name;
+    const sw = $('btnSwitch');
+    if (sw) sw.dataset.slot = w.slot || 'secondary';
+    const swn = $('switchWeaponName');
+    if (swn) swn.textContent = w.name;
   }
 
   // ============================================================
@@ -5267,7 +5271,7 @@
     reload: { x: 68, y: 84, s: 54 },
     jump:   { x: 87, y: 64, s: 52 },
     crouch: { x: 68, y: 55, s: 50 },
-    switch: { x: 46, y: 87, s: 64 },
+    switch: { x: 52, y: 86, s: 64 },
     drop:   { x: 46, y: 74, s: 52 }
   };
   let ctlLayout = null;
@@ -5315,14 +5319,16 @@
     for (let i = 0; i < CTL_IDS.length; i++) {
       const id = CTL_IDS[i], b = layout[id], el = ctlEl(id);
       if (!b || !el) continue;
+      const w = id === 'switch' ? Math.round(b.s * 1.3) : b.s;
+      const h = id === 'switch' ? Math.round(b.s * 0.8) : b.s;
       el.style.left = b.x + '%';
       el.style.top = b.y + '%';
       el.style.right = 'auto';
       el.style.bottom = 'auto';
-      el.style.width = b.s + 'px';
-      el.style.height = b.s + 'px';
-      el.style.marginLeft = (-b.s / 2) + 'px';
-      el.style.marginTop = (-b.s / 2) + 'px';
+      el.style.width = w + 'px';
+      el.style.height = h + 'px';
+      el.style.marginLeft = (-w / 2) + 'px';
+      el.style.marginTop = (-h / 2) + 'px';
     }
   }
 
@@ -5400,6 +5406,75 @@
         });
       })(CTL_IDS[i]);
     }
+  }
+
+  function setupSwitchSwipe() {
+    const btn = $('btnSwitch');
+    if (!btn) return;
+    let swipe = null;
+
+    function selectSlot(slot) {
+      const p = G.me;
+      if (!p || p.dead) return;
+      let target = null;
+      if (slot === 3) target = 'knife';
+      else if (slot === 2) target = (p.secondary && ownsWeapon(p, p.secondary)) ? p.secondary : DEFAULT_PISTOL;
+      else if (slot === 1 && p.primary && ownsWeapon(p, p.primary)) target = p.primary;
+      if (!target) {
+        btn.classList.remove('deny');
+        void btn.offsetWidth;
+        btn.classList.add('deny');
+        setTimeout(function () { btn.classList.remove('deny'); }, 220);
+        return;
+      }
+      const changed = p.weapon !== target;
+      equipWeapon(target);
+      if (changed) {
+        if (target === 'knife') Snd.knifeOut(); else Snd.switchWeapon();
+      }
+      btn.classList.remove('hit');
+      void btn.offsetWidth;
+      btn.classList.add('hit');
+      setTimeout(function () { btn.classList.remove('hit'); }, 160);
+    }
+
+    const clearSwipe = function () {
+      swipe = null;
+      btn.classList.remove('held', 'swiping');
+    };
+
+    btn.addEventListener('pointerdown', function (e) {
+      if (ctlEditing || G.state !== 'play') return;
+      e.preventDefault();
+      e.stopPropagation();
+      swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, used: false };
+      btn.classList.add('held', 'swiping');
+      try { btn.setPointerCapture(e.pointerId); } catch (err) { }
+    });
+
+    btn.addEventListener('pointermove', function (e) {
+      if (!swipe || e.pointerId !== swipe.id || swipe.used) return;
+      const dx = e.clientX - swipe.x;
+      const dy = e.clientY - swipe.y;
+      const ax = Math.abs(dx), ay = Math.abs(dy);
+      if (Math.max(ax, ay) < 18) return;
+      if (ax >= ay) {
+        swipe.used = true;
+        selectSlot(dx < 0 ? 3 : 2);
+      } else if (dy > 0) {
+        swipe.used = true;
+        selectSlot(1);
+      }
+      if (swipe.used) btn.classList.remove('held', 'swiping');
+    });
+
+    const endSwipe = function (e) {
+      if (!swipe || e.pointerId !== swipe.id) return;
+      clearSwipe();
+    };
+    btn.addEventListener('pointerup', endSwipe);
+    btn.addEventListener('pointercancel', endSwipe);
+    btn.addEventListener('lostpointercapture', endSwipe);
   }
 
   function setupInput() {
@@ -5573,7 +5648,7 @@
     const specPrevBtn = document.getElementById('specPrev');
     if (specPrevBtn) specPrevBtn.addEventListener('click', function () { Snd.ui(); cycleSpectate(-1); });
     bindHold('btnCrouch', function () { input.crouch = !input.crouch; });
-    bindHold('btnSwitch', function () { input.switchW = true; });
+    setupSwitchSwipe();
     bindHold('btnDrop', function () { dropCurrentWeapon(); });
 
     // обновление клавиш в update

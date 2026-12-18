@@ -259,7 +259,33 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;background:
 #btnReload{right:calc(16px + var(--safe-r));bottom:calc(132px + var(--safe-b))}
 #btnJump{right:calc(84px + var(--safe-r));bottom:calc(28px + var(--safe-b));width:50px;height:50px}
 #btnCrouch{right:calc(126px + var(--safe-r));bottom:calc(40px + var(--safe-b));width:50px;height:50px}
-#btnSwitch{left:calc(160px + var(--safe-l));bottom:calc(40px + var(--safe-b));width:50px;height:50px;opacity:.8}
+#btnSwitch{left:calc(160px + var(--safe-l));bottom:calc(40px + var(--safe-b));width:83px;height:51px;opacity:.92}
+.tbtn.weapon-swipe{
+  border-radius:10px;flex-direction:column;gap:1px;padding:5px 15px 6px;overflow:hidden;
+  background:linear-gradient(180deg,rgba(18,23,28,.64),rgba(7,9,12,.56));
+  border-color:rgba(255,255,255,.24);
+  touch-action:none;user-select:none;-webkit-user-select:none;
+}
+.tbtn.weapon-swipe .ws-label{font-size:6px;line-height:1;letter-spacing:.16em;color:#a9a396;pointer-events:none}
+.tbtn.weapon-swipe .ws-name{
+  max-width:100%;font-size:9px;font-weight:800;line-height:1.15;letter-spacing:.05em;
+  color:#f1ece0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;
+}
+.tbtn.weapon-swipe .ws-arrow{
+  position:absolute;font-size:12px;line-height:1;color:rgba(255,255,255,.32);
+  pointer-events:none;transition:color .12s,opacity .12s;
+}
+.tbtn.weapon-swipe .ws-left{left:5px;top:50%;transform:translateY(-50%)}
+.tbtn.weapon-swipe .ws-right{right:5px;top:50%;transform:translateY(-50%)}
+.tbtn.weapon-swipe .ws-down{left:50%;bottom:1px;transform:translateX(-50%);font-size:9px}
+.tbtn.weapon-swipe[data-slot="knife"]{border-color:rgba(255,157,46,.58)}
+.tbtn.weapon-swipe[data-slot="knife"] .ws-name{color:#ffd089}
+.tbtn.weapon-swipe[data-slot="primary"]{border-color:rgba(84,209,140,.5)}
+.tbtn.weapon-swipe[data-slot="primary"] .ws-name{color:#a9efca}
+.tbtn.weapon-swipe[data-slot="secondary"]{border-color:rgba(120,180,230,.5)}
+.tbtn.weapon-swipe[data-slot="secondary"] .ws-name{color:#d8ebff}
+.tbtn.weapon-swipe.hit{background:rgba(255,157,46,.25);border-color:rgba(255,157,46,.8)}
+.tbtn.weapon-swipe.deny{background:rgba(255,75,62,.28);border-color:rgba(255,75,62,.8)}
 
 /* ================= SCREENS ================= */
 .screen{
