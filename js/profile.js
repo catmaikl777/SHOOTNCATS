@@ -33,6 +33,7 @@ window.Profile = (function () {
     inv: [],
     equipped: {},
     cases: {},
+    syncedIids: [],
     skinSeq: 0,
     starterGranted: false
   };
@@ -55,11 +56,15 @@ window.Profile = (function () {
   }
 
   function load() {
+    let savedSynced = false;
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const s = JSON.parse(raw);
-        if (s && typeof s === 'object') data = Object.assign({}, defaults, s);
+        if (s && typeof s === 'object') {
+          savedSynced = Array.isArray(s.syncedIids);
+          data = Object.assign({}, defaults, s);
+        }
       }
     } catch (e) { }
     if (typeof data.fish !== 'number' || !isFinite(data.fish)) data.fish = FISH_START;
@@ -72,6 +77,7 @@ window.Profile = (function () {
       if (n > 0) cleanCases[id] = n;
     });
     data.cases = cleanCases;
+    if (!Array.isArray(data.syncedIids)) data.syncedIids = [];
     if (typeof data.skinSeq !== 'number' || !isFinite(data.skinSeq)) data.skinSeq = 0;
     // удаляем устаревшие поля старой валюты/рынка
     delete data.coins;
@@ -89,6 +95,11 @@ window.Profile = (function () {
       if (c) fixed.push(c);
     });
     data.inv = fixed;
+    // в старых профилях список синхронизированных предметов не хранился:
+    // на первом подключении к рынку недостающие в аккаунте скины будут
+    // аккуратно подняты в аккаунт, а не потеряны при перезаписи
+    if (!savedSynced) data.syncedIids = [];
+    else data.syncedIids = data.syncedIids.filter(function (id) { return typeof id === 'string' && id; });
     // стартовый скин: нельзя продать (статус «не для продажи»), но можно надеть
     if (!data.starterGranted) {
       data.starterGranted = true;
@@ -204,14 +215,48 @@ window.Profile = (function () {
       locked: !!(opts && opts.locked)
     };
     data.inv.push(item);
+    // предмет с явным iid пришёл из аккаунта рынка (например, покупка);
+    // новый скин из кейса остаётся «локальным», пока не улетит в Firebase
+    if (opts && opts.iid) {
+      if (!Array.isArray(data.syncedIids)) data.syncedIids = [];
+      if (data.syncedIids.indexOf(iid) < 0) data.syncedIids.push(iid);
+    }
     save();
     return item;
+  }
+
+  // ---- синхронизация инвентаря с общим аккаунтом рынка ----
+  function syncedSet() {
+    const s = {};
+    (data.syncedIids || []).forEach(function (id) { s[id] = 1; });
+    return s;
+  }
+  // отметить, что предмет уже записан в аккаунт рынка
+  function markSynced(iid) {
+    if (!iid) return;
+    if (!Array.isArray(data.syncedIids)) data.syncedIids = [];
+    if (data.syncedIids.indexOf(iid) < 0) data.syncedIids.push(iid);
+    save();
+  }
+  function markAllSynced() {
+    data.syncedIids = data.inv.map(function (it) { return it.iid; });
+    save();
+  }
+  // локальные предметы, которых ещё нет в аккаунте рынка (например, выбитые
+  // из кейса или полученные без связи): локальная часть fish уже синхронизирована,
+  // поэтому при слиянии они не должны затираться серверным списком
+  function localOnlyItems() {
+    const synced = syncedSet();
+    return data.inv.filter(function (it) { return !synced[it.iid]; });
   }
 
   function removeSkin(iid) {
     const item = findSkin(iid);
     if (!item) return null;
     data.inv.splice(data.inv.indexOf(item), 1);
+    if (Array.isArray(data.syncedIids)) {
+      data.syncedIids = data.syncedIids.filter(function (id) { return id !== iid; });
+    }
     for (const w in data.equipped) {
       if (data.equipped[w] === iid) delete data.equipped[w];
     }
@@ -307,17 +352,29 @@ window.Profile = (function () {
     return item;
   }
 
-  // применить аккаунт общего рынка: рыбки, инвентарь и отметка синхронизации
-  function applyAccount(fishVal, list, syncedVal) {
+  // применить аккаунт общего рынка: рыбки, серверный инвентарь и локальные
+  // предметы, которых ещё нет в аккаунте (extraItems). Серверные предметы
+  // считаются синхронизированными, локальные — нет, пока их не отправит Market.
+  function applyAccount(fishVal, list, syncedVal, extraItems) {
     data.fish = Math.max(0, Math.floor(fishVal || 0));
     data.inv = [];
     const seen = {};
+    const nextSynced = [];
     (list || []).forEach(function (it) {
       const c = cleanItem(it);
       if (!c || !c.iid || seen[c.iid]) return;
       seen[c.iid] = 1;
       data.inv.push(c);
+      nextSynced.push(c.iid);
     });
+    (extraItems || []).forEach(function (it) {
+      if (!it || !it.iid || seen[it.iid]) return;
+      const c = cleanItem(it);
+      if (!c) return;
+      seen[c.iid] = 1;
+      data.inv.push(c);
+    });
+    data.syncedIids = nextSynced;
     // equipped: оставляем только то, что всё ещё есть в инвентаре
     for (const w in data.equipped) {
       const it = findSkin(data.equipped[w]);
@@ -437,6 +494,10 @@ window.Profile = (function () {
     paletteFor: paletteFor,
     itemPrice: itemPrice,
     addStatKill: addStatKill,
-    applyAccount: applyAccount
+    applyAccount: applyAccount,
+    localOnlyItems: localOnlyItems,
+    markSynced: markSynced,
+    markAllSynced: markAllSynced,
+    syncedSet: syncedSet
   };
 })();

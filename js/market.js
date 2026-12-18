@@ -151,19 +151,98 @@ window.Market = (function () {
     return pick();
   }
 
+  function ownListedSet() {
+    const ids = {};
+    const ls = marketData && marketData.listings || {};
+    Object.keys(ls).forEach(function (k) {
+      const l = ls[k];
+      if (l && l.seller === uid && l.item && l.item.iid) ids[l.item.iid] = 1;
+    });
+    return ids;
+  }
+
   function applyOwnFromMarket(force) {
     if (!uid || !marketData || !marketData.users) return;
     const acc = marketData.users[uid];
     if (!acc) return;
-    const list = accountInvToList(acc.inv);
+    const serverList = accountInvToList(acc.inv);
+    const serverIds = {};
+    serverList.forEach(function (x) { serverIds[x.iid] = 1; });
+    const ownListed = ownListedSet();
+    // сохраняем локальные предметы, которых ещё нет в аккаунте (скины из кейсов,
+    // офлайн-награды): иначе любой снимок рынка затирал бы их из инвентаря.
+    // Предметы, уже выставленные нами на продажу, не сохраняем.
+    const extras = [];
+    const localOnly = Profile.localOnlyItems ? Profile.localOnlyItems() : [];
+    localOnly.forEach(function (it) {
+      const c = cleanItem(it);
+      if (!c || !c.iid || serverIds[c.iid] || ownListed[c.iid]) return;
+      serverIds[c.iid] = 1;
+      extras.push(c);
+    });
+    const list = serverList.concat(extras);
     const sig = (acc.fish | 0) + '|' + list.map(function (x) {
       return x.iid + ':' + x.def + ':' + x.st + ':' + x.kills + ':' + (x.locked ? 1 : 0);
     }).join(';');
     if (!force && sig === lastAccSig) return;
     lastAccSig = sig;
-    Profile.applyAccount(acc.fish, list, acc.fish);
+    Profile.applyAccount(acc.fish, serverList, acc.fish, extras);
     if (typeof acc.rev === 'number') revCache[uid] = acc.rev;
     if (window.Game && Game._renderProfileBar) Game._renderProfileBar();
+  }
+
+  // ---- фоновая досинхронизация локальных скинов в аккаунт рынка ----
+  let invSyncT = null;
+  function scheduleInventorySync(delay) {
+    if (!online || !db || !uid) return;
+    if (invSyncT) clearTimeout(invSyncT);
+    invSyncT = setTimeout(function () { invSyncT = null; runInventorySync(); }, delay === undefined ? 350 : delay);
+  }
+
+  function runInventorySync() {
+    if (!online || !db || !uid) return;
+    if (busy) { scheduleInventorySync(500); return; }
+    const locals = Profile.localOnlyItems ? Profile.localOnlyItems() : [];
+    if (!locals.length) return;
+    const ownListed = ownListedSet();
+    const pending = [];
+    const seen = {};
+    locals.forEach(function (it) {
+      const c = cleanItem(it);
+      if (!c || !c.iid || seen[c.iid] || ownListed[c.iid]) return;
+      seen[c.iid] = 1;
+      pending.push(c);
+    });
+    if (!pending.length) return;
+    busy = true;
+    lastErr = '';
+    db.ref('market/users/' + uid).once('value').then(function (snap) {
+      const user = snap.val();
+      if (!user) return { ok: false, mark: false };
+      if (!user.inv) user.inv = {};
+      let changed = false;
+      pending.forEach(function (c) {
+        if (!user.inv[c.iid]) { user.inv[c.iid] = c; changed = true; }
+      });
+      if (!changed) return { ok: true, mark: true };
+      user.rev = (user.rev || 0) + 1;
+      return db.ref('market/users/' + uid).set(user).then(function () {
+        if (!marketData.users) marketData.users = {};
+        marketData.users[uid] = user;
+        if (typeof user.rev === 'number') revCache[uid] = user.rev;
+        lastAccSig = '';
+        return { ok: true, mark: true };
+      });
+    }).then(function (res) {
+      busy = false;
+      if (res && res.mark) {
+        pending.forEach(function (c) { Profile.markSynced(c.iid); });
+        if (isOpen()) render();
+        if (window.Game && Game._renderProfileBar) Game._renderProfileBar();
+      }
+    }).catch(function () {
+      busy = false;
+    });
   }
 
   function onMarketSnap(snap) {
@@ -241,6 +320,7 @@ window.Market = (function () {
       online = true;
       connecting = false;
       connectPromise = null;
+      scheduleInventorySync(150);
       if (isOpen()) {
         attachListener();
         render();
@@ -346,15 +426,20 @@ window.Market = (function () {
       const user = m.users[uid];
       if (!user) return { ok: false, error: 'Аккаунт не найден' };
       if ((user.rev || 0) !== myRev) return { ok: false, error: STALE };
-      if (!user.inv || !user.inv[iid]) return { ok: false, error: 'Скин уже не в инвентаре' };
-      const it = cleanItem(user.inv[iid]);
+      // скин мог быть только что выбит из кейса и ещё не успеть записаться
+      // в аккаунт — берём его из локального инвентаря
+      let it = (user.inv && user.inv[iid]) ? cleanItem(user.inv[iid]) : null;
+      if (!it) {
+        const local = Profile.findSkin(iid);
+        if (local) it = cleanItem(local);
+      }
       if (!it) return { ok: false, error: 'Скин уже не в инвентаре' };
       if (it.locked) return { ok: false, error: 'Этот скин нельзя продать' };
       for (const k in m.listings) {
         const l = m.listings[k];
         if (l && l.seller === uid && l.item && l.item.iid === iid) return { ok: false, error: 'Лот уже выставлен' };
       }
-      delete user.inv[iid];
+      if (user.inv) delete user.inv[iid];
       user.name = name;
       user.rev = (user.rev || 0) + 1;
       const itemSnap = { iid: it.iid, def: it.def, st: it.st, kills: it.kills, locked: false };
@@ -795,6 +880,7 @@ window.Market = (function () {
     const strip = C.buildStrip(caseId, roll.def, roll.st);
     const item = Profile.addSkin(roll.def, roll.st);
     Profile.removeCase(caseId);
+    if (item) scheduleInventorySync(250);
     crOpenCase = c;
     caseBusy = true;
     const modal = $('caseModal');
