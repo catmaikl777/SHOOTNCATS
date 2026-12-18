@@ -113,8 +113,37 @@
       dmg: 150, headMul: 1, range: 1.9, spreadHip: 0, spreadAim: 0,
       moveSpread: 0, recoil: 0, reload: 99, kick: 0.3, sound: 'melee',
       pellets: 0, melee: true
+    },
+    claws: {
+      id: 'claws', name: 'КОГТИ', cat: 'knife', price: 0, slot: 'knife',
+      mag: 1, reserve: 0, rpm: 185, auto: false,
+      dmg: 150, headMul: 1, range: 1.8, spreadHip: 0, spreadAim: 0,
+      moveSpread: 0, recoil: 0, reload: 99, kick: 0.4, sound: 'melee',
+      pellets: 0, melee: true
+    },
+    karambit: {
+      id: 'karambit', name: 'КЕРАМБИТ', cat: 'knife', price: 0, slot: 'knife',
+      mag: 1, reserve: 0, rpm: 160, auto: false,
+      dmg: 150, headMul: 1, range: 1.95, spreadHip: 0, spreadAim: 0,
+      moveSpread: 0, recoil: 0, reload: 99, kick: 0.45, sound: 'melee',
+      pellets: 0, melee: true
     }
   };
+
+  const KNIFE_SLOT_IDS = ['knife', 'claws', 'karambit'];
+  function isKnifeId(id) {
+    const w = WEAPONS[id];
+    return !!(w && w.slot === 'knife');
+  }
+  function knifeState() {
+    const out = {};
+    KNIFE_SLOT_IDS.forEach(function (k) { out[k] = { ammo: 1, reserve: 0 }; });
+    return out;
+  }
+  function activeKnifeId(p) {
+    if (p && p.isMe && window.Profile && Profile.knifeWeapon) return Profile.knifeWeapon();
+    return (p && p.knife && isKnifeId(p.knife)) ? p.knife : 'knife';
+  }
 
   const WEAPON_CATS = [
     { id: 'pistol', name: 'ПИСТОЛЕТЫ' },
@@ -554,11 +583,11 @@
       primary: DEFAULT_PRIMARY,
       secondary: DEFAULT_PISTOL,
       weapon: DEFAULT_PISTOL,
-      owned: [DEFAULT_PISTOL, 'knife'],
-      weapons: {
-        pistol: { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve },
-        knife: { ammo: 1, reserve: 0 }
-      },
+      knife: isMe ? activeKnifeId(null) : 'knife',
+      owned: [DEFAULT_PISTOL].concat(KNIFE_SLOT_IDS),
+      weapons: Object.assign({
+        pistol: { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve }
+      }, knifeState()),
       reloading: 0, nextShot: 0, recoilIdx: 0,
       recPitch: 0, recYaw: 0,
       model: null, palette: 0,
@@ -652,7 +681,7 @@
     if (p.primary && ownsWeapon(p, p.primary)) p.weapon = p.primary;
     else if (p.secondary && ownsWeapon(p, p.secondary)) p.weapon = p.secondary;
     else if (ownsWeapon(p, DEFAULT_PISTOL)) p.weapon = DEFAULT_PISTOL;
-    else p.weapon = 'knife';
+    else p.weapon = p.knife || 'knife';
     if (p.model) {
       p.model.visible = true;
       p.model.userData.parts.body.rotation.x = 0;
@@ -985,13 +1014,13 @@
   function ownsWeapon(p, id) { return !!(p && p.owned && p.owned.indexOf(id) >= 0); }
 
   function resetLoadout(p) {
-    p.owned = [DEFAULT_PISTOL, 'knife'];
+    p.owned = [DEFAULT_PISTOL].concat(KNIFE_SLOT_IDS);
+    p.knife = activeKnifeId(p);
     p.secondary = DEFAULT_PISTOL;
     p.primary = DEFAULT_PRIMARY;
-    p.weapons = {
-      pistol: { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve },
-      knife: { ammo: 1, reserve: 0 }
-    };
+    p.weapons = Object.assign({
+      pistol: { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve }
+    }, knifeState());
     p.weapon = DEFAULT_PISTOL;
     p.reloading = 0;
     p.nextShot = 0;
@@ -1001,8 +1030,13 @@
   // пополнить патроны и сохранить купленное между раундами
   function refillLoadout(p) {
     if (!p) return;
-    if (!p.owned) p.owned = [DEFAULT_PISTOL, 'knife'];
-    if (p.owned.indexOf('knife') < 0) p.owned.push('knife');
+    if (!p.owned) p.owned = [DEFAULT_PISTOL].concat(KNIFE_SLOT_IDS);
+    if (!p.weapons) p.weapons = knifeState();
+    KNIFE_SLOT_IDS.forEach(function (k) {
+      if (p.owned.indexOf(k) < 0) p.owned.push(k);
+      if (!p.weapons[k]) p.weapons[k] = { ammo: 1, reserve: 0 };
+    });
+    if (!p.knife || !isKnifeId(p.knife)) p.knife = activeKnifeId(p);
     for (const k in p.weapons) {
       const w = WEAPONS[k];
       if (!w) continue;
@@ -1072,7 +1106,7 @@
 
   // убрать оружие из набора без выпадения на землю (замена в слоте в «Бойне»)
   function removeWeaponFromPlayer(p, id) {
-    if (!p || !id) return;
+    if (!p || !id || isKnifeId(id)) return;
     const w = WEAPONS[id];
     if (p.owned) p.owned = p.owned.filter(function (x) { return x !== id; });
     if (p.weapons) delete p.weapons[id];
@@ -1097,7 +1131,7 @@
     const list = [];
     const ids = [p.primary, p.secondary];
     ids.forEach(function (id) {
-      if (!id || id === 'knife') return;
+      if (!id || isKnifeId(id)) return;
       if (p.owned.indexOf(id) < 0) return;
       const w = WEAPONS[id];
       const st = p.weapons[id] || { ammo: 0, reserve: 0 };
@@ -1115,7 +1149,7 @@
       p.owned.push(DEFAULT_PISTOL);
       p.weapons[DEFAULT_PISTOL] = { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve };
     }
-    p.weapon = p.primary || p.secondary || 'knife';
+    p.weapon = p.primary || p.secondary || p.knife || 'knife';
     if (p.isMe) {
       buildViewmodel();
       updateAmmoHud();
@@ -1163,7 +1197,7 @@
     delete p.weapons[id];
     if (w.slot === 'primary' && p.primary === id) p.primary = null;
     if (w.slot === 'secondary' && p.secondary === id) p.secondary = null;
-    p.weapon = p.primary || p.secondary || 'knife';
+    p.weapon = p.primary || p.secondary || p.knife || 'knife';
     p.reloading = 0;
     p.nextShot = 0;
     // не подбираем брошенное тем же удержанием клавиши
@@ -1184,7 +1218,7 @@
     const slot = w.slot;
     // выбросить текущее из этого слота, кроме ножа
     const old = slot === 'primary' ? p.primary : p.secondary;
-    if (old && old !== 'knife' && p.owned.indexOf(old) >= 0) {
+    if (old && !isKnifeId(old) && p.owned.indexOf(old) >= 0) {
       const st = p.weapons[old] || { ammo: 0, reserve: 0 };
       spawnDrop(old, st.ammo, st.reserve, p.pos.x, p.pos.z, slot);
       p.owned = p.owned.filter(function (x) { return x !== old; });
@@ -1238,6 +1272,7 @@
     p.weapons[id] = { ammo: w.mag, reserve: w.reserve };
     if (w.slot === 'primary') p.primary = id;
     if (w.slot === 'secondary') p.secondary = id;
+    if (w.slot === 'knife' && p.isMe) p.knife = activeKnifeId(p);
     return true;
   }
 
@@ -1279,14 +1314,14 @@
     const order = [];
     if (p.primary && ownsWeapon(p, p.primary)) order.push(p.primary);
     if (p.secondary && ownsWeapon(p, p.secondary)) order.push(p.secondary);
-    order.push('knife');
+    order.push(p.knife || 'knife');
     const i = order.indexOf(p.weapon);
     p.weapon = order[(i + 1) % order.length] || DEFAULT_PISTOL;
     p.nextShot = 0;
     p.reloading = 0;
     p.fireLatch = false;
     buildViewmodel();
-    if (p.weapon === 'knife') Snd.knifeOut(); else Snd.switchWeapon();
+    if (isKnifeId(p.weapon)) Snd.knifeOut(); else Snd.switchWeapon();
     updateAmmoHud();
     $('weaponName').textContent = WEAPONS[p.weapon].name;
     netWeaponChanged(p.weapon);
@@ -1301,7 +1336,8 @@
     } else if (slot === 2) {
       equipWeapon(p.secondary || DEFAULT_PISTOL);
     } else if (slot === 3) {
-      if (p.weapon !== 'knife') equipWeapon('knife');
+      const kid = p.knife || 'knife';
+      if (p.weapon !== kid) equipWeapon(kid);
       else return;
       Snd.knifeOut();
     }
@@ -1309,6 +1345,19 @@
   function updateWeapon(dt) {
     const p = G.me;
     if (!p || p.dead) return;
+    // активный тип ножа мог смениться после экипировки скина когтей/керамбита
+    const kk = activeKnifeId(p);
+    if (p.knife !== kk) {
+      const hadKnifeOut = p.weapon === p.knife || isKnifeId(p.weapon);
+      p.knife = kk;
+      if (hadKnifeOut) {
+        p.weapon = kk;
+        p.nextShot = 0; p.reloading = 0; p.fireLatch = false;
+        buildViewmodel();
+        updateAmmoHud();
+        netWeaponChanged(kk);
+      }
+    }
 
     // смена оружия и перезарядка работают и в закупке
     if (input.switchW) { input.switchW = false; switchWeapon(); }
@@ -1407,7 +1456,7 @@
       if (d < bestD) { bestD = d; best = o; }
     });
     if (best) {
-      applyDamage(best, { dmg: w.dmg, headMul: 1 }, bestD, false, p.id, p.name, 'knife');
+      applyDamage(best, { dmg: w.dmg, headMul: 1 }, bestD, false, p.id, p.name, w.id || 'knife');
       Snd.meleeHit();
       hitFeedback(false);
     }
@@ -2012,15 +2061,22 @@
       G.viewCamera.remove(G.weaponMesh);
       G.weaponMesh.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
     }
-    const skin = Profile.paletteFor(G.me.weapon);
-    const w = Models.buildWeapon(G.me.weapon, skin, Profile.data.cat);
-    const vmt = WEAPONS[G.me.weapon] && WEAPONS[G.me.weapon].vm;
+    const kind = G.me.weapon;
+    const skin = Profile.paletteFor(kind);
+    const w = Models.buildWeapon(kind, skin, Profile.data.cat);
+    const vmt = WEAPONS[kind] && WEAPONS[kind].vm;
     G.vmScale = vmt ? vmt.s : 1;
     if (vmt) w.position.set(vmt.x, vmt.y, vmt.z);
     else w.position.set(0.21, -0.18, -0.78);
-    if (G.me.weapon === 'knife') {
+    if (kind === 'knife') {
       w.position.set(0.19, -0.2, -0.7);
       w.rotation.set(-0.32, 0.28, 0.16);
+    } else if (kind === 'claws') {
+      w.position.set(0.17, -0.21, -0.66);
+      w.rotation.set(-0.28, 0.34, 0.1);
+    } else if (kind === 'karambit') {
+      w.position.set(0.18, -0.2, -0.68);
+      w.rotation.set(-0.34, 0.3, 0.2);
     } else {
       w.rotation.set(0.035, 0.13, 0);
     }
@@ -2297,9 +2353,18 @@
     if (!parts || !parts.gunMount) return;
     const kind = p.weapon || DEFAULT_PISTOL;
     const sdef = (p.skinId && Skins.defById(p.skinId)) ? Skins.defById(p.skinId) : null;
-    const key = sdef ? sdef.id : '';
+    // у меня модель берёт палитру из надетого скина (для ножей — активного типа)
+    let sPal = sdef ? sdef.palette : null;
+    let key = sdef ? sdef.id : '';
+    if (p.isMe && window.Profile && Profile.equippedItem) {
+      const eq = Profile.equippedItem(kind);
+      if (eq) {
+        const ed = Skins.defById(eq.def);
+        if (ed) { sPal = ed.palette; key = ed.id; }
+      }
+    }
     if (p.model.userData.weaponKind !== kind || p.model.userData.weaponSkin !== key) {
-      Models.setCharacterWeapon(p.model, kind, sdef ? sdef.palette : null, key);
+      Models.setCharacterWeapon(p.model, kind, sPal, key);
     }
   }
 
@@ -5463,7 +5528,7 @@
       const p = G.me;
       if (!p || p.dead) return;
       let target = null;
-      if (slot === 3) target = 'knife';
+      if (slot === 3) target = p.knife || 'knife';
       else if (slot === 2) target = (p.secondary && ownsWeapon(p, p.secondary)) ? p.secondary : DEFAULT_PISTOL;
       else if (slot === 1 && p.primary && ownsWeapon(p, p.primary)) target = p.primary;
       if (!target) {
@@ -5476,7 +5541,7 @@
       const changed = p.weapon !== target;
       equipWeapon(target);
       if (changed) {
-        if (target === 'knife') Snd.knifeOut(); else Snd.switchWeapon();
+        if (isKnifeId(target)) Snd.knifeOut(); else Snd.switchWeapon();
       }
       btn.classList.remove('hit');
       void btn.offsetWidth;
@@ -5492,11 +5557,13 @@
     function tapAction() {
       const p = G.me;
       if (!p || p.dead) return;
-      const w = currentWeapon();
-      const st = p.weapons[p.weapon];
-      if (w && !w.melee && st && st.ammo < w.mag && st.reserve > 0) {
-        input.reload = true;
-      } else {
+    const w = currentWeapon();
+    const st = p.weapons[p.weapon] || { ammo: 0, reserve: 0 };
+    if (w.melee) {
+      el.ammoVal.textContent = '∞';
+      el.ammoRes.textContent = '';
+      el.ammoVal.classList.remove('low');
+    } else {
         startInspect();
       }
       btn.classList.remove('hit');

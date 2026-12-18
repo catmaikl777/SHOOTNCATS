@@ -20,13 +20,15 @@ window.Skins = (function () {
     pistol: 'ПМ-9', groza: 'ГРОЗА', whirlwind: 'ВИХРЬ', hornet: 'ШЕРШЕНЬ',
     smg: 'ПП-9 «ОСА»', ak: 'АК-74', lynx: '«РЫСЬ» М4', harpoon: '«ГАРПУН»',
     scythe: '«КОСА»', moloch: '«МОЛОХ»', needle: '«ИГЛА»', shotgun: 'ТОЗ-97',
-    knife: 'НОЖ'
+    knife: 'НОЖ', claws: 'КОГТИ', karambit: 'КЕРАМБИТ'
   };
   const WEAPON_TIER = {
     pistol: 1, groza: 1.1, whirlwind: 1.25, hornet: 1.15, smg: 1.35,
     ak: 1.65, lynx: 1.7, harpoon: 1.8, shotgun: 1.55,
-    scythe: 1.95, moloch: 2.15, needle: 2.25, knife: 1.8
+    scythe: 1.95, moloch: 2.15, needle: 2.25,
+    knife: 1.8, claws: 2.35, karambit: 2.6
   };
+  const KNIFE_TYPES = { knife: 1, claws: 1, karambit: 1 };
   const RARITY_PRICE = {
     common: 15, uncommon: 45, rare: 140, epic: 420,
     legendary: 1200, arcane: 3600, nameless: 11000
@@ -86,6 +88,7 @@ window.Skins = (function () {
   const WEAPON_IDS = Object.keys(WEAPON_NAMES);
   WEAPON_IDS.forEach(function (weapon, wi) {
     BY_WEAPON[weapon] = [];
+    const isKnife = !!KNIFE_TYPES[weapon];
     STYLES.forEach(function (st, si) {
       const id = weapon + '_' + st.rarity;
       const palette = {
@@ -107,7 +110,7 @@ window.Skins = (function () {
         base: Math.max(5, Math.round(RARITY_PRICE[st.rarity] * (WEAPON_TIER[weapon] || 1))),
         palette: palette,
         collection: 'КОЛЛЕКЦИЯ «' + st.collection + '»',
-        canStatTrak: weapon !== 'knife'
+        canStatTrak: !isKnife
       };
       DEFS.push(def);
       BY_ID[id] = def;
@@ -622,6 +625,29 @@ window.Skins = (function () {
       ctx.lineTo(w * 0.88, h * 0.54); ctx.lineTo(w * 0.64, h * 0.58); ctx.closePath();
       return;
     }
+    if (weapon === 'claws') {
+      // три изогнутых лезвия когтей
+      ctx.moveTo(w * 0.14, h * 0.60); ctx.lineTo(w * 0.40, h * 0.48);
+      ctx.lineTo(w * 0.72, h * 0.26); ctx.lineTo(w * 0.52, h * 0.52);
+      ctx.lineTo(w * 0.26, h * 0.66); ctx.closePath();
+      ctx.moveTo(w * 0.30, h * 0.66); ctx.lineTo(w * 0.54, h * 0.52);
+      ctx.lineTo(w * 0.86, h * 0.36); ctx.lineTo(w * 0.62, h * 0.58);
+      ctx.lineTo(w * 0.42, h * 0.72); ctx.closePath();
+      ctx.moveTo(w * 0.44, h * 0.70); ctx.lineTo(w * 0.64, h * 0.60);
+      ctx.lineTo(w * 0.90, h * 0.50); ctx.lineTo(w * 0.68, h * 0.66);
+      ctx.lineTo(w * 0.52, h * 0.74); ctx.closePath();
+      return;
+    }
+    if (weapon === 'karambit') {
+      // керамбит: рукоять с кольцом и изогнутый клинок
+      ctx.moveTo(w * 0.12, h * 0.62); ctx.lineTo(w * 0.30, h * 0.52);
+      ctx.lineTo(w * 0.50, h * 0.46); ctx.lineTo(w * 0.70, h * 0.24);
+      ctx.lineTo(w * 0.82, h * 0.30); ctx.lineTo(w * 0.64, h * 0.58);
+      ctx.lineTo(w * 0.44, h * 0.68); ctx.lineTo(w * 0.24, h * 0.70);
+      ctx.closePath();
+      ctx.moveTo(w * 0.12, h * 0.63); ctx.arc(w * 0.14, h * 0.63, h * 0.13, 0, Math.PI * 2);
+      return;
+    }
     if (weapon === 'pistol' || weapon === 'groza' || weapon === 'whirlwind' || weapon === 'hornet') {
       ctx.moveTo(w * 0.25, h * 0.33); ctx.lineTo(w * 0.61, h * 0.31); ctx.lineTo(w * 0.67, h * 0.42);
       ctx.lineTo(w * 0.60, h * 0.50); ctx.lineTo(w * 0.42, h * 0.50); ctx.lineTo(w * 0.46, h * 0.84);
@@ -716,6 +742,7 @@ window.Skins = (function () {
     DEFS: DEFS,
     BY_RARITY: BY_RARITY,
     BY_WEAPON: BY_WEAPON,
+    KNIFE_TYPES: KNIFE_TYPES,
     DEFAULT_PALETTE: DEFAULT_PALETTE,
     STATTRAK_MULT: STATTRAK_MULT,
     defById: defById,

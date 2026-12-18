@@ -32,9 +32,12 @@ window.Profile = (function () {
     fish: FISH_START,
     inv: [],
     equipped: {},
+    cases: {},
     skinSeq: 0,
     starterGranted: false
   };
+
+  const KNIFE_IDS = ['knife', 'claws', 'karambit'];
 
   let data = Object.assign({}, defaults);
 
@@ -62,6 +65,13 @@ window.Profile = (function () {
     if (typeof data.fish !== 'number' || !isFinite(data.fish)) data.fish = FISH_START;
     if (!Array.isArray(data.inv)) data.inv = [];
     if (!data.equipped || typeof data.equipped !== 'object') data.equipped = {};
+    if (!data.cases || typeof data.cases !== 'object' || Array.isArray(data.cases)) data.cases = {};
+    const cleanCases = {};
+    Object.keys(data.cases).forEach(function (id) {
+      const n = Math.floor(Number(data.cases[id]) || 0);
+      if (n > 0) cleanCases[id] = n;
+    });
+    data.cases = cleanCases;
     if (typeof data.skinSeq !== 'number' || !isFinite(data.skinSeq)) data.skinSeq = 0;
     // удаляем устаревшие поля старой валюты/рынка
     delete data.coins;
@@ -214,6 +224,12 @@ window.Profile = (function () {
     if (!item) return false;
     const d = Skins.defById(item.def);
     if (!d) return false;
+    // в слоте ножа активен только один тип: НОЖ, КОГТИ или КЕРАМБИТ
+    if (KNIFE_IDS.indexOf(d.weapon) >= 0) {
+      for (let i = 0; i < KNIFE_IDS.length; i++) {
+        if (KNIFE_IDS[i] !== d.weapon) delete data.equipped[KNIFE_IDS[i]];
+      }
+    }
     data.equipped[d.weapon] = iid;
     save();
     return true;
@@ -224,6 +240,39 @@ window.Profile = (function () {
       delete data.equipped[weapon];
       save();
     }
+  }
+
+  // какой тип ножа надет сейчас (по умолчанию классический НОЖ)
+  function knifeWeapon() {
+    for (let i = 0; i < KNIFE_IDS.length; i++) {
+      const w = KNIFE_IDS[i];
+      const iid = data.equipped && data.equipped[w];
+      const item = iid ? findSkin(iid) : null;
+      const d = item && window.Skins ? Skins.defById(item.def) : null;
+      if (d && d.weapon === w) return w;
+    }
+    return 'knife';
+  }
+
+  // ---- кейсы в инвентаре ----
+  function caseCount(id) {
+    return Math.max(0, Math.floor((data.cases && data.cases[id]) || 0));
+  }
+  function addCase(id, n) {
+    if (!id) return 0;
+    if (!data.cases || typeof data.cases !== 'object') data.cases = {};
+    const add = Math.max(0, Math.floor(n === undefined ? 1 : n));
+    data.cases[id] = caseCount(id) + add;
+    if (data.cases[id] <= 0) delete data.cases[id];
+    save();
+    return caseCount(id);
+  }
+  function removeCase(id) {
+    if (caseCount(id) <= 0) return false;
+    data.cases[id] = caseCount(id) - 1;
+    if (data.cases[id] <= 0) delete data.cases[id];
+    save();
+    return true;
   }
 
   function equippedItem(weapon) {
@@ -295,11 +344,12 @@ window.Profile = (function () {
     data.deaths = (data.deaths || 0) + 1;
     save();
   }
-  // матч приносит рыбки; победа — бонус
-  function addMatch(won) {
+  // матч приносит рыбки; победа и убийства — бонус
+  function addMatch(won, kills) {
     data.matches = (data.matches || 0) + 1;
     if (won) data.wins = (data.wins || 0) + 1;
-    const gain = FISH_MATCH + (won ? FISH_WIN : 0);
+    const killBonus = Math.min(80, Math.max(0, Math.floor(kills || 0)) * 6);
+    const gain = FISH_MATCH + (won ? FISH_WIN : 0) + killBonus;
     data.fish = fish() + gain;
     save();
     return { fish: gain };
@@ -378,6 +428,11 @@ window.Profile = (function () {
     removeSkin: removeSkin,
     equipSkin: equipSkin,
     unequipSkin: unequipSkin,
+    knifeWeapon: knifeWeapon,
+    KNIFE_IDS: KNIFE_IDS,
+    caseCount: caseCount,
+    addCase: addCase,
+    removeCase: removeCase,
     equippedItem: equippedItem,
     paletteFor: paletteFor,
     itemPrice: itemPrice,

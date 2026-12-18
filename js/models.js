@@ -189,6 +189,33 @@ window.Models = (function () {
   // ============================================================
   function buildWeaponProp(kind) {
     const g = new THREE.Group();
+    if (kind === 'claws' || kind === 'karambit') {
+      const metal = new THREE.MeshStandardMaterial({ color: 0x8d949c, roughness: 0.35, metalness: 0.75 });
+      const dark = new THREE.MeshStandardMaterial({ color: 0x25282c, roughness: 0.72, metalness: 0.15 });
+      const blade = new THREE.MeshStandardMaterial({ color: 0xd3dde8, roughness: 0.25, metalness: 0.85 });
+      if (kind === 'claws') {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.055), dark);
+        g.add(bar);
+        for (let i = 0; i < 3; i++) {
+          const off = (i - 1) * 0.042;
+          const b = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.022, 0.28), blade);
+          b.position.set(off * 1.2, -0.01, -0.13);
+          b.rotation.x = 0.28;
+          g.add(b);
+        }
+      } else {
+        const h = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.05, 0.13), dark);
+        h.position.z = 0.08; g.add(h);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.009, 8, 16), metal);
+        ring.position.set(0, 0, 0.15); ring.rotation.y = Math.PI / 2; g.add(ring);
+        const b = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.045, 0.28), blade);
+        b.position.set(0, 0.055, -0.1); b.rotation.x = 0.38; g.add(b);
+      }
+      g.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      g.rotation.z = Math.PI / 2;
+      g.position.y = 0.1;
+      return g;
+    }
     const metal = new THREE.MeshStandardMaterial({ color: 0x4b5056, roughness: 0.55, metalness: 0.55 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x25282c, roughness: 0.72, metalness: 0.15 });
     const wood = new THREE.MeshStandardMaterial({ color: 0x7d4a22, roughness: 0.8, metalness: 0 });
@@ -405,7 +432,7 @@ window.Models = (function () {
       return g;
     }
 
-    if (kind === 'knife') {
+    if (kind === 'knife' || kind === 'claws' || kind === 'karambit') {
       const bladeM = new THREE.MeshStandardMaterial({
         color: maps && maps.steel ? 0xffffff : 0xdde6f0,
         map: maps && maps.steel ? maps.steel : null,
@@ -413,22 +440,77 @@ window.Models = (function () {
         metalness: maps ? Math.max(0.72, sc.steelMetal !== undefined ? sc.steelMetal : 0.85) : 0.5,
         emissive: rimCol, emissiveIntensity: rimI * 0.7
       });
-      // рукоять и гарда
-      bx(0.036, 0.05, 0.13, 0, -0.012, 0.10, dark, g);
-      bx(0.078, 0.018, 0.032, 0, 0.014, 0.028, steel, g);
-      // клинок и остриё
-      bx(0.014, 0.055, 0.30, 0, 0.034, -0.15, bladeM, g);
-      bx(0.004, 0.012, 0.27, 0, 0.062, -0.15, steel, g);
-      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.031, 0.085, 4), bladeM);
-      tip.rotation.x = -Math.PI / 2;
+      const gripM = new THREE.MeshStandardMaterial({
+        color: maps && maps.dark ? 0xffffff : (sc.dark !== undefined ? sc.dark : 0x272a2e),
+        map: maps && maps.dark ? maps.dark : null,
+        roughness: sc.darkRough !== undefined ? sc.darkRough : 0.68,
+        metalness: sc.darkMetal !== undefined ? sc.darkMetal : 0.12,
+        emissive: rimCol, emissiveIntensity: rimI * 0.35
+      });
+      if (kind === 'knife') {
+        // рукоять и гарда
+        bx(0.036, 0.05, 0.13, 0, -0.012, 0.10, dark, g);
+        bx(0.078, 0.018, 0.032, 0, 0.014, 0.028, steel, g);
+        // клинок и остриё
+        bx(0.014, 0.055, 0.30, 0, 0.034, -0.15, bladeM, g);
+        bx(0.004, 0.012, 0.27, 0, 0.062, -0.15, steel, g);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.031, 0.085, 4), bladeM);
+        tip.rotation.x = -Math.PI / 2;
+        tip.rotation.z = Math.PI / 4;
+        tip.position.set(0, 0.034, -0.34);
+        g.add(tip);
+        // лапа на рукояти
+        paw(0.002, -0.04, 0.10, -0.2, 0.1, 0.12, true);
+        forearm(0.03, -0.13, 0.2, 0.5, 0.14);
+        g.userData.muzzle = new THREE.Vector3(0, 0.034, -0.38);
+        g.userData.kick = 0.45;
+        return g;
+      }
+      if (kind === 'claws') {
+        // «КОГТИ»: три длинных изогнутых лезвия на перекладине-рукояти
+        bx(0.12, 0.032, 0.055, 0, -0.01, 0.06, gripM, g);
+        bx(0.13, 0.02, 0.03, 0, 0.008, 0.02, steel, g);
+        for (let i = 0; i < 3; i++) {
+          const off = (i - 1) * 0.042;
+          const base = bx(0.014, 0.022, 0.15, off, 0.02, -0.06, bladeM, g);
+          base.rotation.y = off * 3.2;
+          const hook = bx(0.012, 0.03, 0.17, off * 1.35, -0.015, -0.19, bladeM, g);
+          hook.rotation.x = 0.42;
+          hook.rotation.y = off * 2.0;
+          const tip = new THREE.Mesh(new THREE.ConeGeometry(0.017, 0.075, 4), bladeM);
+          tip.rotation.x = -Math.PI / 2 + 0.8;
+          tip.rotation.z = Math.PI / 4;
+          tip.position.set(off * 1.6, -0.08, -0.275);
+          g.add(tip);
+        }
+        paw(0.002, -0.045, 0.075, -0.15, 0.05, 0.08, true);
+        forearm(0.03, -0.13, 0.19, 0.5, 0.14);
+        g.userData.muzzle = new THREE.Vector3(0, 0.0, -0.3);
+        g.userData.kick = 0.55;
+        return g;
+      }
+      // «КЕРАМБИТ»: рукоять с кольцом для пальца и сильно изогнутый клинок
+      const grip = bx(0.034, 0.05, 0.12, 0.01, -0.01, 0.09, gripM, g);
+      grip.rotation.x = -0.1;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.009, 8, 16), steel);
+      ring.position.set(0.02, -0.02, 0.165);
+      ring.rotation.y = Math.PI / 2;
+      g.add(ring);
+      const fuse = bx(0.02, 0.055, 0.03, 0.0, 0.02, 0.025, steel, g);
+      fuse.rotation.x = 0.2;
+      const b1 = bx(0.014, 0.05, 0.15, -0.004, 0.045, -0.075, bladeM, g);
+      b1.rotation.x = 0.22;
+      const b2 = bx(0.012, 0.06, 0.17, -0.008, 0.08, -0.205, bladeM, g);
+      b2.rotation.x = 0.62;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.095, 4), bladeM);
+      tip.rotation.x = -Math.PI / 2 + 1.05;
       tip.rotation.z = Math.PI / 4;
-      tip.position.set(0, 0.034, -0.34);
+      tip.position.set(-0.012, 0.12, -0.3);
       g.add(tip);
-      // лапа на рукояти
-      paw(0.002, -0.04, 0.10, -0.2, 0.1, 0.12, true);
-      forearm(0.03, -0.13, 0.2, 0.5, 0.14);
-      g.userData.muzzle = new THREE.Vector3(0, 0.034, -0.38);
-      g.userData.kick = 0.45;
+      paw(0.004, -0.04, 0.09, -0.15, 0.08, 0.1, true);
+      forearm(0.035, -0.13, 0.2, 0.5, 0.14);
+      g.userData.muzzle = new THREE.Vector3(0, 0.07, -0.34);
+      g.userData.kick = 0.5;
       return g;
     }
     if (kind === 'pistol') {
@@ -907,9 +989,9 @@ window.Models = (function () {
     }
     let w = null;
     try { w = buildWeapon(k, palette || null, model.userData.catIndex || 0, true); } catch (e) { w = null; }
+    const isKnife = k === 'knife' || k === 'claws' || k === 'karambit';
     if (w) {
-      const isKnife = k === 'knife';
-      w.scale.setScalar(isKnife ? 1.08 : 0.95);
+      w.scale.setScalar(k === 'claws' ? 1.16 : k === 'karambit' ? 1.1 : isKnife ? 1.08 : 0.95);
       w.position.set(0, isKnife ? 0.05 : 0, isKnife ? 0.07 : -0.06);
       w.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
       mount.add(w);
@@ -922,7 +1004,7 @@ window.Models = (function () {
     model.userData.anim = {
       kick: 0, reload: 0, reloadDur: 1.6,
       switchT: 0.3, switchDur: 0.3,
-      swingT: 0, swingDur: 0.36, melee: k === 'knife',
+      swingT: 0, swingDur: 0.36, melee: isKnife,
       bobT: 0
     };
   }
