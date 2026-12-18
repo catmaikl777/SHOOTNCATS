@@ -136,6 +136,24 @@ window.NetFB = (function () {
 
   function firePeers() { if (st.onPeers) st.onPeers(peersList()); }
 
+  // Любое сообщение от пира продлевает его присутствие в комнате.
+  // Раньше ping/pong возвращались до обновления last, и через 15 с
+  // хост забывал игрока, а вместе с этим закрывался P2P-канал.
+  function touchPeer(msg, now) {
+    if (!msg || !msg.f || msg.f === st.id) return null;
+    let p = st.peers.get(msg.f);
+    if (!p) {
+      if (!msg.n) return null;
+      p = { id: msg.f, name: msg.n, last: now, rtt: 0 };
+      st.peers.set(msg.f, p);
+      firePeers();
+    } else {
+      if (msg.n) p.name = msg.n;
+      p.last = now;
+    }
+    return p;
+  }
+
   function isHost() { return st.hostId === st.id || st.hostId === null; }
 
   function electHost() {
@@ -226,7 +244,7 @@ window.NetFB = (function () {
     st.suback = false;
     st.dbg.length = 0;
     if (!st.connected) openBackend(true);
-    else { subscribeAll(); startTimers(); }
+    else { subscribeAll(); startTimers(); sendHello(); ping(); }
   }
 
   function connectRooms(rooms, name) {
@@ -326,14 +344,15 @@ window.NetFB = (function () {
     const now = Date.now();
 
     if (msg.t === 'ping') {
+      touchPeer(msg, now);
       publish({ t: 'pong', f: st.id, n: st.name, ts: msg.ts, to: msg.f });
       return;
     }
     if (msg.t === 'pong') {
-      if (msg.to === st.id && msg.ts) {
+      const pp = touchPeer(msg, now);
+      if (pp && msg.to === st.id && msg.ts) {
         st.rtt = Math.max(0, now - msg.ts);
-        const p = st.peers.get(msg.f);
-        if (p) p.rtt = st.rtt;
+        pp.rtt = st.rtt;
       }
       return;
     }
@@ -372,12 +391,7 @@ window.NetFB = (function () {
       return;
     }
 
-    const p = st.peers.get(msg.f);
-    if (p) { p.last = now; p.name = msg.n || p.name; }
-    else if (msg.n) {
-      st.peers.set(msg.f, { id: msg.f, name: msg.n, last: now, rtt: 0 });
-      firePeers();
-    }
+    touchPeer(msg, now);
     if (st.onMessage) st.onMessage(msg);
   }
 
@@ -462,7 +476,7 @@ window.NetFB = (function () {
       const now = Date.now();
       let changed = false;
       st.peers.forEach(function (p, id) {
-        if (now - (p.last || 0) > 15000) { st.peers.delete(id); changed = true; }
+        if (now - (p.last || 0) > 30000) { st.peers.delete(id); changed = true; }
       });
       if (changed) firePeers();
       const hostAlive = st.hostId === st.id || st.peers.has(st.hostId);

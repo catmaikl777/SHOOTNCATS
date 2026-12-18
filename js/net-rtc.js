@@ -16,13 +16,17 @@ window.RTC = (function () {
   const FAST_TYPES = { state: 1, shot: 1 };
   const PENDING_TTL = 3000;
   const PENDING_MAX = 120;
+  const SIG_RETRY_MS = 2200;
+  const STUCK_MS = 20000;
+  const EARLY_ICE_TTL = 15000;
+  const EARLY_ICE_MAX = 24;
 
   const ICE = {
     iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun.cloudflare.com:3478' }
-    ]
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:stun.sipnet.ru:3478' }
+    ],
+    iceCandidatePoolSize: 1
   };
 
   let enabled = true;
@@ -37,6 +41,7 @@ window.RTC = (function () {
 
   const seen = new Map();      // peerId -> Set(id сообщений)
   const pending = new Map();   // peerId -> [{ text, ts }] надёжные сообщения в ожидании канала
+  const earlyIce = new Map();  // peerId -> ICE-кандидаты, пришедшие раньше оффера
   const rttList = [];
   const stats = { sent: 0, recv: 0, dropped: 0, queued: 0, rtt: 0, raw: 0, jitter: 0, ok: false };
 
@@ -176,6 +181,8 @@ window.RTC = (function () {
     if (kind === 'fast') e.dcFast = dc; else e.dcRel = dc;
     dc.onopen = function () {
       stats.ok = true;
+      if (e._sigT) { clearTimeout(e._sigT); e._sigT = null; }
+      earlyIce.delete(peerId);
       if (kind === 'rel') flushPending(peerId);
     };
     dc.onclose = function () {
@@ -204,6 +211,7 @@ window.RTC = (function () {
     const e = peers.get(id);
     if (!e) return;
     if (e._revT) { clearTimeout(e._revT); e._revT = null; }
+    if (e._sigT) { clearTimeout(e._sigT); e._sigT = null; }
     try { if (e.dcRel) e.dcRel.close(); } catch (x) { }
     try { if (e.dcFast) e.dcFast.close(); } catch (x) { }
     try { if (e.pc) e.pc.close(); } catch (x) { }
@@ -215,22 +223,30 @@ window.RTC = (function () {
   function closeAll() {
     Array.from(peers.keys()).forEach(closePeer);
     pending.clear();
+    earlyIce.clear();
     stats.ok = false;
   }
 
   function createPeer(peerId, initiator) {
-    const e = { pc: null, dcRel: null, dcFast: null, state: 'new', ice: [], createdAt: Date.now(), _revT: null };
+    const e = {
+      pc: null, dcRel: null, dcFast: null, state: 'new', ice: [], createdAt: Date.now(),
+      _revT: null, _sigT: null, _answerPending: false,
+      localIce: [], offerSdp: null, answerSdp: null, lastRemoteSdp: null
+    };
     const pc = new RTCPeerConnection(ICE);
     e.pc = pc;
     peers.set(peerId, e);
 
     pc.onicecandidate = function (ev) {
       if (!ev.candidate) return;
-      signal(peerId, 'ice', {
+      const cand = {
         cand: ev.candidate.candidate,
         mid: ev.candidate.sdpMid,
         idx: ev.candidate.sdpMLineIndex
-      });
+      };
+      e.localIce.push(cand);
+      if (e.localIce.length > 40) e.localIce.shift();
+      signal(peerId, 'ice', cand);
     };
 
     pc.onconnectionstatechange = function () {
@@ -262,6 +278,49 @@ window.RTC = (function () {
     return e;
   }
 
+  function earlyIceFor(id) {
+    const q = earlyIce.get(id);
+    earlyIce.delete(id);
+    if (!q || !q.length) return [];
+    const now = Date.now();
+    const out = [];
+    for (let i = 0; i < q.length; i++) {
+      const c = q[i];
+      if (now - c.ts > EARLY_ICE_TTL) continue;
+      out.push({ candidate: c.cand, sdpMid: c.mid, sdpMLineIndex: c.idx });
+    }
+    return out;
+  }
+
+  function resendIce(peerId, e) {
+    if (!e || !e.localIce) return;
+    for (let i = 0; i < e.localIce.length; i++) signal(peerId, 'ice', e.localIce[i]);
+  }
+
+  function resendAnswer(peerId, e) {
+    if (!e || !e.answerSdp) return;
+    signal(peerId, 'answer', { sdp: e.answerSdp });
+    resendIce(peerId, e);
+  }
+
+  function resendOffer(peerId, e) {
+    if (!e || !e.offerSdp) return;
+    if (e.dcRel && e.dcRel.readyState === 'open') return;
+    signal(peerId, 'offer', { sdp: e.offerSdp });
+    resendIce(peerId, e);
+  }
+
+  function armOfferRetry(peerId, e) {
+    if (e._sigT) clearTimeout(e._sigT);
+    e._sigT = setTimeout(function () {
+      e._sigT = null;
+      if (!enabled || peers.get(peerId) !== e) return;
+      if (e.dcRel && e.dcRel.readyState === 'open') return;
+      resendOffer(peerId, e);
+      armOfferRetry(peerId, e);
+    }, SIG_RETRY_MS);
+  }
+
   function connectTo(peerId) {
     if (!enabled || !supported()) return;
     if (peers.has(peerId)) return;
@@ -273,8 +332,17 @@ window.RTC = (function () {
     if (initiator) {
       pc.createOffer()
         .then(function (o) { return pc.setLocalDescription(o); })
-        .then(function () { if (pc.localDescription) signal(peerId, 'offer', { sdp: pc.localDescription.sdp }); })
-        .catch(function () { });
+        .then(function () {
+          if (peers.get(peerId) !== e || !pc.localDescription) return;
+          e.offerSdp = pc.localDescription.sdp;
+          signal(peerId, 'offer', { sdp: e.offerSdp });
+          armOfferRetry(peerId, e);
+        })
+        .catch(function () {
+          if (peers.get(peerId) !== e) return;
+          closePeer(peerId);
+          scheduleRetry();
+        });
     }
   }
 
@@ -298,16 +366,37 @@ window.RTC = (function () {
 
   function onOffer(msg) {
     const from = msg.f;
-    if (!from) return;
+    if (!from || !msg.sdp) return;
     if (String(myId()) < String(from)) return;
     let e = peers.get(from);
+    if (e && e.dcRel && e.dcRel.readyState === 'open') return;
+    // повтор того же оффера: возвращаем сохранённый ответ и свои кандидаты
+    if (e && e.lastRemoteSdp === msg.sdp && e.answerSdp) {
+      resendAnswer(from, e);
+      return;
+    }
+    // новый оффер после пересоздания соединения у инициатора — начинаем с чистого листа
+    if (e && e.lastRemoteSdp && e.lastRemoteSdp !== msg.sdp) {
+      closePeer(from);
+      e = null;
+    }
     if (!e) e = createPeer(from, false);
-    else if (e.dcRel && e.dcRel.readyState === 'open') return;
+    e.lastRemoteSdp = msg.sdp;
+    e.answerSdp = null;
     const pc = e.pc;
     pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp })
-      .then(function () { flushIce(e); return pc.createAnswer(); })
+      .then(function () {
+        const early = earlyIceFor(from);
+        if (early.length) e.ice = early.concat(e.ice);
+        flushIce(e);
+        return pc.createAnswer();
+      })
       .then(function (a) { return pc.setLocalDescription(a); })
-      .then(function () { if (pc.localDescription) signal(from, 'answer', { sdp: pc.localDescription.sdp }); })
+      .then(function () {
+        if (peers.get(from) !== e || !pc.localDescription) return;
+        e.answerSdp = pc.localDescription.sdp;
+        signal(from, 'answer', { sdp: e.answerSdp });
+      })
       .catch(function () {
         if (peers.get(from) !== e) return;
         if (e.dcRel && e.dcRel.readyState === 'open') return;
@@ -317,16 +406,42 @@ window.RTC = (function () {
   }
 
   function onAnswer(msg) {
-    const e = peers.get(msg.f);
-    if (!e || !e.pc) return;
+    const from = msg.f;
+    const e = peers.get(from);
+    if (!from || !e || !e.pc || !msg.sdp) return;
+    if (e.dcRel && e.dcRel.readyState === 'open') return;
+    if (e.pc.remoteDescription) { flushIce(e); return; }
+    if (e._answerPending) return;
+    e._answerPending = true;
     e.pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp })
-      .then(function () { flushIce(e); })
-      .catch(function () { });
+      .then(function () {
+        e._answerPending = false;
+        if (peers.get(from) !== e) return;
+        flushIce(e);
+      })
+      .catch(function () {
+        e._answerPending = false;
+        if (peers.get(from) !== e) return;
+        if (e.dcRel && e.dcRel.readyState === 'open') return;
+        closePeer(from);
+        scheduleRetry();
+      });
   }
 
   function onIceMsg(msg) {
-    const e = peers.get(msg.f);
-    if (!e || !e.pc || !msg.cand) return;
+    const from = msg.f;
+    if (!from || !msg.cand) return;
+    const e = peers.get(from);
+    if (!e || !e.pc) {
+      // кандидат мог прийти раньше оффера/создания пира — придержим до соединения
+      let q = earlyIce.get(from);
+      if (!q) { q = []; earlyIce.set(from, q); }
+      const now = Date.now();
+      while (q.length && now - q[0].ts > EARLY_ICE_TTL) q.shift();
+      q.push({ cand: msg.cand, mid: msg.mid || null, idx: msg.idx || 0, ts: now });
+      while (q.length > EARLY_ICE_MAX) q.shift();
+      return;
+    }
     const cand = { candidate: msg.cand, sdpMid: msg.mid || null, sdpMLineIndex: msg.idx || 0 };
     if (e.pc.remoteDescription) {
       try { e.pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (x) { }
@@ -387,13 +502,13 @@ window.RTC = (function () {
       const e = peers.get(id);
       if (!e) { connectTo(id); return; }
       const relOpen = e.dcRel && e.dcRel.readyState === 'open';
-      if (!relOpen && now - e.createdAt > 10000) {
+      if (!relOpen && now - e.createdAt > STUCK_MS) {
         closePeer(id);
         connectTo(id);
       }
     });
     Array.from(peers.keys()).forEach(function (id) {
-      if (ids.indexOf(id) < 0) { pending.delete(id); closePeer(id); }
+      if (ids.indexOf(id) < 0) { pending.delete(id); earlyIce.delete(id); closePeer(id); }
     });
   }
 
