@@ -1,0 +1,22 @@
+{
+  "url": "http://127.0.0.1:4173",
+  "mode": "deep",
+  "auth": {
+    "strategy": "skip"
+  },
+  "never_interact": [
+    "delete account",
+    "cancel subscription"
+  ],
+  "scope": {
+    "include": [
+      "/**"
+    ],
+    "exclude": [],
+    "max_routes": 30
+  },
+  "browser": {
+    "headed": true,
+    "slowMo": 40
+  }
+}

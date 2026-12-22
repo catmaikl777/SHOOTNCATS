@@ -9,6 +9,7 @@ window.Tex = (function () {
   const cache = {};
   const bumpCache = {};
   const normalCache = {};
+  const roughCache = {};
   let anisotropy = 4;
 
   function setAnisotropy(n) {
@@ -21,6 +22,7 @@ window.Tex = (function () {
     for (const k in cache) apply(cache[k]);
     for (const k in bumpCache) apply(bumpCache[k]);
     for (const k in normalCache) apply(normalCache[k]);
+    for (const k in roughCache) apply(roughCache[k]);
     for (const k in sprites) apply(sprites[k]);
   }
 
@@ -47,14 +49,28 @@ window.Tex = (function () {
     }
   }
 
+  // мягкие пятна: радиальный градиент вместо жёсткого круга, иначе
+  // карта нормалей превращает края пятен в заметные «кольца»
   function blotches(ctx, w, h, count, colors, rmin, rmax, alpha) {
     for (let i = 0; i < count; i++) {
       const x = rnd() * w, y = rnd() * h, r = rr(rmin, rmax);
+      const col = colors[Math.floor(rnd() * colors.length)];
       ctx.globalAlpha = alpha * rr(0.35, 1);
-      ctx.fillStyle = colors[Math.floor(rnd() * colors.length)];
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rnd() * Math.PI);
+      ctx.scale(1, rr(0.6, 1.4));
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      g.addColorStop(0, col);
+      g.addColorStop(0.55, col);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      // canvas интерполирует градиент в премультиплицированном виде,
+      // поэтому переход к rgba(0,0,0,0) не темнит края пятна
       ctx.beginPath();
-      ctx.ellipse(x, y, r, r * rr(0.6, 1.4), rnd() * Math.PI, 0, Math.PI * 2);
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   }
@@ -80,19 +96,25 @@ window.Tex = (function () {
 
   // ---------------- земля / песок ----------------
   function drawSand() {
-    const S = 512, c = cv(S, S), x = c.getContext('2d');
+    const S = 1024, c = cv(S, S), x = c.getContext('2d');
     x.fillStyle = '#c2a879'; x.fillRect(0, 0, S, S);
-    blotches(x, S, S, 90, ['#b39a6c', '#cdb488', '#a98f64', '#d6bf94'], 18, 80, 0.5);
+    blotches(x, S, S, 220, ['#b39a6c', '#cdb488', '#a98f64', '#d6bf94', '#bfa678'], 30, 160, 0.5);
     // гравий
-    for (let i = 0; i < 2600; i++) {
+    for (let i = 0; i < 9500; i++) {
       const g = Math.floor(rr(120, 210));
       x.fillStyle = 'rgba(' + g + ',' + Math.floor(g * .93) + ',' + Math.floor(g * .78) + ',' + rr(.15, .6) + ')';
-      const s = rr(.8, 2.6);
+      const s = rr(1.2, 4.2);
       x.fillRect(rnd() * S, rnd() * S, s, s);
     }
+    // мелкие камешки с тенью
+    for (let i = 0; i < 420; i++) {
+      const px = rnd() * S, py = rnd() * S, pr = rr(1.5, 4.5);
+      x.fillStyle = 'rgba(70,56,38,.22)'; x.beginPath(); x.ellipse(px + 1.2, py + 1.6, pr, pr * .7, 0, 0, 6.283); x.fill();
+      x.fillStyle = 'rgba(226,206,166,.5)'; x.beginPath(); x.ellipse(px, py, pr, pr * .7, rnd() * 3, 0, 6.283); x.fill();
+    }
     // следы шин / борозды
-    x.globalAlpha = .07; x.strokeStyle = '#5a4a32';
-    for (let i = 0; i < 8; i++) {
+    x.globalAlpha = .08; x.strokeStyle = '#5a4a32';
+    for (let i = 0; i < 14; i++) {
       x.lineWidth = rr(2, 7);
       x.beginPath();
       const y0 = rnd() * S;
@@ -101,92 +123,137 @@ window.Tex = (function () {
       x.stroke();
     }
     x.globalAlpha = 1;
-    grain(x, S, S, 5000, .1);
+    grain(x, S, S, 14000, .1);
     return c;
   }
 
   // ---------------- песчаник (стены) ----------------
   function drawBrick() {
-    const S = 512, c = cv(S, S), x = c.getContext('2d');
-    x.fillStyle = '#8a7a5e'; x.fillRect(0, 0, S, S); // раствор
-    const bw = 128, bh = 42, gap = 4;
+    const S = 1024, c = cv(S, S), x = c.getContext('2d');
+    x.fillStyle = '#6f624d'; x.fillRect(0, 0, S, S); // раствор
+    // неоднородность раствора
+    blotches(x, S, S, 160, ['#5c5140', '#85765e'], 8, 34, 0.28);
+    const bw = 256, bh = 84, gap = 9;
     for (let row = 0, y = 0; y < S; row++, y += bh + gap) {
       const off = (row % 2) * (bw / 2);
       for (let bx = -bw; bx < S + bw; bx += bw + gap) {
-        const base = rr(-14, 14);
-        const r = 186 + base, g = 158 + base * .9, b = 118 + base * .7;
+        const base = rr(-22, 22);
+        const r = 178 + base, g = 148 + base * .9, b = 108 + base * .7;
         x.fillStyle = 'rgb(' + Math.floor(r) + ',' + Math.floor(g) + ',' + Math.floor(b) + ')';
         x.fillRect(bx + off, y, bw, bh);
         // верхняя подсветка и нижняя тень
-        x.fillStyle = 'rgba(255,245,220,.13)';
-        x.fillRect(bx + off, y, bw, 2.5);
-        x.fillStyle = 'rgba(40,28,16,.22)';
-        x.fillRect(bx + off, y + bh - 3, bw, 3);
+        x.fillStyle = 'rgba(255,245,220,.16)';
+        x.fillRect(bx + off, y, bw, 5);
+        x.fillStyle = 'rgba(40,28,16,.26)';
+        x.fillRect(bx + off, y + bh - 6, bw, 6);
+        // потёртости по краям кирпича
+        x.fillStyle = 'rgba(60,44,28,.16)'; x.fillRect(bx + off, y, 3, bh); x.fillRect(bx + off + bw - 3, y, 3, bh);
         // сколы
-        for (let k = 0; k < 5; k++) {
-          x.fillStyle = 'rgba(90,72,48,' + rr(.05, .22) + ')';
+        for (let k = 0; k < 12; k++) {
+          x.fillStyle = 'rgba(90,72,48,' + rr(.05, .24) + ')';
           x.beginPath();
-          x.arc(bx + off + rnd() * bw, y + rnd() * bh, rr(1, 6), 0, 6.283);
+          x.arc(bx + off + rnd() * bw, y + rnd() * bh, rr(1.5, 11), 0, 6.283);
           x.fill();
+        }
+        // вертикальные потёки
+        if (rnd() < 0.35) {
+          const sx = bx + off + rnd() * bw, sw = rr(6, 20), sh = rr(24, bh);
+          const sg = x.createLinearGradient(0, y, 0, y + sh);
+          sg.addColorStop(0, 'rgba(52,40,26,.22)'); sg.addColorStop(1, 'rgba(52,40,26,0)');
+          x.fillStyle = sg; x.fillRect(sx, y, sw, sh);
         }
       }
     }
-    blotches(x, S, S, 40, ['#6b5a3e', '#a89071'], 20, 90, .12);
-    grain(x, S, S, 4000, .12);
+    blotches(x, S, S, 110, ['#6b5a3e', '#a89071', '#d4c09a'], 30, 160, .14);
+    grain(x, S, S, 12000, .12);
     return c;
   }
 
   // ---------------- штукатурка ----------------
   function drawPlaster() {
-    const S = 512, c = cv(S, S), x = c.getContext('2d');
+    const S = 1024, c = cv(S, S), x = c.getContext('2d');
     x.fillStyle = '#cfb991'; x.fillRect(0, 0, S, S);
-    blotches(x, S, S, 70, ['#c2aa80', '#dcc9a4', '#b9a179', '#e3d3b1'], 30, 110, .45);
-    cracks(x, S, S, 16, '#6a5637');
+    blotches(x, S, S, 190, ['#c2aa80', '#dcc9a4', '#b9a179', '#e3d3b1', '#cbb38a'], 50, 210, .45);
+    cracks(x, S, S, 36, '#6a5637');
+    // отслоения штукатурки
+    for (let i = 0; i < 22; i++) {
+      const px = rnd() * S, py = rnd() * S, rw = rr(18, 70), rh = rr(12, 46);
+      x.save(); x.translate(px, py); x.rotate(rnd() * 6.28);
+      x.fillStyle = 'rgba(112,94,68,.30)'; x.beginPath(); x.ellipse(0, 0, rw, rh, 0, 0, 6.283); x.fill();
+      x.fillStyle = 'rgba(214,196,162,.28)'; x.beginPath(); x.ellipse(-rw * .14, -rh * .16, rw * .72, rh * .66, 0, 0, 6.283); x.fill();
+      x.restore();
+    }
     // потёки
-    for (let i = 0; i < 14; i++) {
-      const gx = rnd() * S, gw = rr(3, 14), gh = rr(40, 180);
+    for (let i = 0; i < 28; i++) {
+      const gx = rnd() * S, gw = rr(5, 24), gh = rr(70, 360);
       const grd = x.createLinearGradient(0, 0, 0, gh);
       grd.addColorStop(0, 'rgba(90,74,50,.22)');
       grd.addColorStop(1, 'rgba(90,74,50,0)');
       x.fillStyle = grd;
       x.fillRect(gx, rnd() * S * .5, gw, gh);
     }
-    grain(x, S, S, 4200, .1);
+    grain(x, S, S, 12000, .1);
     return c;
   }
 
   // ---------------- бетон ----------------
   function drawConcrete() {
-    const S = 512, c = cv(S, S), x = c.getContext('2d');
+    const S = 1024, c = cv(S, S), x = c.getContext('2d');
     x.fillStyle = '#9a9891'; x.fillRect(0, 0, S, S);
-    blotches(x, S, S, 90, ['#8b8982', '#a8a69f', '#7e7c76', '#b3b1a9'], 16, 90, .5);
-    cracks(x, S, S, 22, '#4e4d48');
+    blotches(x, S, S, 220, ['#8b8982', '#a8a69f', '#7e7c76', '#b3b1a9'], 28, 170, .5);
+    // стыки опалубочных плит
+    x.strokeStyle = 'rgba(55,54,50,.28)'; x.lineWidth = 3;
+    for (let i = 0; i <= S; i += S / 2) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, S); x.stroke(); x.beginPath(); x.moveTo(0, i); x.lineTo(S, i); x.stroke(); }
+    cracks(x, S, S, 44, '#4e4d48');
     // поры
-    for (let i = 0; i < 900; i++) {
+    for (let i = 0; i < 3200; i++) {
       x.fillStyle = 'rgba(60,60,56,' + rr(.05, .22) + ')';
-      x.beginPath(); x.arc(rnd() * S, rnd() * S, rr(.6, 2.1), 0, 6.283); x.fill();
+      x.beginPath(); x.arc(rnd() * S, rnd() * S, rr(1, 3.4), 0, 6.283); x.fill();
     }
-    grain(x, S, S, 3000, .1);
+    // подтёки ржавчины
+    for (let i = 0; i < 16; i++) {
+      const sx = rnd() * S, sy = rnd() * S, sw = rr(6, 22), sh = rr(60, 220);
+      const sg = x.createLinearGradient(0, sy, 0, sy + sh);
+      sg.addColorStop(0, 'rgba(122,72,34,.22)'); sg.addColorStop(1, 'rgba(122,72,34,0)');
+      x.fillStyle = sg; x.fillRect(sx, sy, sw, sh);
+    }
+    grain(x, S, S, 9000, .1);
     return c;
   }
 
   // ---------------- крашеный металл контейнера ----------------
   function drawMetal(base) {
-    const S = 512, c = cv(S, S), x = c.getContext('2d');
+    const S = 1024, c = cv(S, S), x = c.getContext('2d');
     x.fillStyle = base; x.fillRect(0, 0, S, S);
     // вертикальные рёбра
-    for (let i = 0; i < S; i += 32) {
-      const g = x.createLinearGradient(i, 0, i + 32, 0);
+    for (let i = 0; i < S; i += 64) {
+      const g = x.createLinearGradient(i, 0, i + 64, 0);
       g.addColorStop(0, 'rgba(0,0,0,.24)');
       g.addColorStop(.28, 'rgba(255,255,255,.10)');
       g.addColorStop(.6, 'rgba(255,255,255,.03)');
       g.addColorStop(1, 'rgba(0,0,0,.22)');
       x.fillStyle = g;
-      x.fillRect(i, 0, 32, S);
+      x.fillRect(i, 0, 64, S);
+    }
+    // облупившаяся краска и потёртости
+    for (let i = 0; i < 46; i++) {
+      const px = rnd() * S, py = rnd() * S, rw = rr(6, 34), rh = rr(2, 9);
+      x.save(); x.translate(px, py); x.rotate(rr(-.25, .25));
+      x.fillStyle = 'rgba(60,52,44,.2)'; x.beginPath(); x.ellipse(0, 0, rw, rh, 0, 0, 6.283); x.fill();
+      x.fillStyle = 'rgba(210,190,160,.1)'; x.beginPath(); x.ellipse(-rw * .1, -rh * .18, rw * .7, rh * .55, 0, 0, 6.283); x.fill();
+      x.restore();
+    }
+    // заклёпки по рёбрам
+    for (let i = 32; i < S; i += 64) {
+      for (let j = 48; j < S; j += 128) {
+        x.fillStyle = 'rgba(255,255,255,.16)'; x.beginPath(); x.arc(i, j, 5, 0, 6.283); x.fill();
+        x.fillStyle = 'rgba(0,0,0,.28)'; x.beginPath(); x.arc(i + 1.5, j + 2, 5, 0, 6.283); x.fill();
+        x.fillStyle = 'rgba(190,170,140,.35)'; x.beginPath(); x.arc(i, j, 3.2, 0, 6.283); x.fill();
+      }
     }
     // ржавчина
-    for (let i = 0; i < 40; i++) {
-      const px = rnd() * S, py = rnd() * S, r = rr(4, 26);
+    for (let i = 0; i < 90; i++) {
+      const px = rnd() * S, py = rnd() * S, r = rr(7, 52);
       const g = x.createRadialGradient(px, py, 0, px, py, r);
       g.addColorStop(0, 'rgba(120,64,28,.55)');
       g.addColorStop(.6, 'rgba(96,52,24,.28)');
@@ -195,63 +262,73 @@ window.Tex = (function () {
       x.beginPath(); x.arc(px, py, r, 0, 6.283); x.fill();
     }
     // царапины
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 140; i++) {
       x.strokeStyle = 'rgba(255,255,255,' + rr(.03, .13) + ')';
       x.lineWidth = rr(.5, 1.6);
       x.beginPath();
       const sx = rnd() * S, sy = rnd() * S;
       x.moveTo(sx, sy);
-      x.lineTo(sx + rr(-40, 40), sy + rr(-9, 9));
+      x.lineTo(sx + rr(-80, 80), sy + rr(-18, 18));
       x.stroke();
     }
-    grain(x, S, S, 2600, .09);
+    grain(x, S, S, 8000, .09);
     return c;
   }
 
   // ---------------- дерево (ящики) ----------------
   function drawWood() {
-    const S = 512, c = cv(S, S), x = c.getContext('2d');
+    const S = 1024, c = cv(S, S), x = c.getContext('2d');
     x.fillStyle = '#8a643c'; x.fillRect(0, 0, S, S);
-    const ph = 64;
+    const ph = 128;
     for (let i = 0; i < S / ph; i++) {
-      const y = i * ph, base = rr(-16, 16);
-      x.fillStyle = 'rgb(' + Math.floor(150 + base) + ',' + Math.floor(108 + base * .8) + ',' + Math.floor(64 + base * .6) + ')';
-      x.fillRect(0, y, S, ph - 2);
+      const y = i * ph, base = rr(-20, 20);
+      x.fillStyle = 'rgb(' + Math.floor(148 + base) + ',' + Math.floor(106 + base * .8) + ',' + Math.floor(62 + base * .6) + ')';
+      x.fillRect(0, y, S, ph - 4);
       // волокна
-      for (let k = 0; k < 26; k++) {
-        x.strokeStyle = 'rgba(70,44,20,' + rr(.05, .2) + ')';
-        x.lineWidth = rr(.6, 2.2);
+      for (let k = 0; k < 52; k++) {
+        x.strokeStyle = 'rgba(70,44,20,' + rr(.05, .22) + ')';
+        x.lineWidth = rr(1, 4);
         x.beginPath();
         const gy = y + rnd() * ph;
         x.moveTo(0, gy);
         for (let sx = 0; sx <= S; sx += 64) x.lineTo(sx, gy + Math.sin(sx * .04 + k) * rr(1, 4));
         x.stroke();
       }
-      x.fillStyle = 'rgba(30,18,8,.35)';
-      x.fillRect(0, y + ph - 2, S, 2);
+      // сучки
+      if (rnd() < 0.55) {
+        const kx = rnd() * S, ky = y + rr(20, ph - 20), kr = rr(8, 20);
+        for (let ring = 4; ring >= 1; ring--) {
+          x.strokeStyle = 'rgba(62,38,16,' + (0.12 + ring * 0.05) + ')'; x.lineWidth = 2;
+          x.beginPath(); x.ellipse(kx, ky, kr * ring / 4, kr * ring / 8, 0, 0, 6.283); x.stroke();
+        }
+        x.fillStyle = 'rgba(48,28,12,.55)'; x.beginPath(); x.ellipse(kx, ky, kr * .25, kr * .12, 0, 0, 6.283); x.fill();
+      }
+      x.fillStyle = 'rgba(30,18,8,.38)';
+      x.fillRect(0, y + ph - 4, S, 4);
     }
     // гвозди
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 36; i++) {
       const nx = rnd() * S, ny = rnd() * S;
       x.fillStyle = 'rgba(40,36,32,.85)';
-      x.beginPath(); x.arc(nx, ny, 2.2, 0, 6.283); x.fill();
+      x.beginPath(); x.arc(nx, ny, 4, 0, 6.283); x.fill();
+      x.fillStyle = 'rgba(255,230,190,.18)'; x.beginPath(); x.arc(nx - 1, ny - 1, 1.6, 0, 6.283); x.fill();
     }
-    blotches(x, S, S, 22, ['#5a3f22'], 16, 60, .2);
-    grain(x, S, S, 2200, .08);
+    blotches(x, S, S, 60, ['#5a3f22', '#a87848'], 30, 120, .22);
+    grain(x, S, S, 7000, .08);
     return c;
   }
 
   // ---------------- мешковина (мешки с песком) ----------------
   function drawBurlap() {
-    const S = 256, c = cv(S, S), x = c.getContext('2d');
+    const S = 512, c = cv(S, S), x = c.getContext('2d');
     x.fillStyle = '#b6a077'; x.fillRect(0, 0, S, S);
-    const step = 5;
+    const step = 9;
     for (let i = 0; i < S; i += step) {
-      x.fillStyle = 'rgba(90,74,50,.14)'; x.fillRect(i, 0, 2, S);
-      x.fillStyle = 'rgba(255,240,210,.10)'; x.fillRect(0, i, S, 2);
+      x.fillStyle = 'rgba(90,74,50,.17)'; x.fillRect(i, 0, 4, S);
+      x.fillStyle = 'rgba(255,240,210,.12)'; x.fillRect(0, i, S, 4);
     }
-    blotches(x, S, S, 26, ['#9d8760', '#c8b389'], 10, 50, .35);
-    grain(x, S, S, 3000, .12);
+    blotches(x, S, S, 70, ['#9d8760', '#c8b389', '#7d6a4a'], 20, 100, .35);
+    grain(x, S, S, 9000, .12);
     return c;
   }
 
@@ -274,24 +351,33 @@ window.Tex = (function () {
 
   // ---------------- пол (внутри здания) ----------------
   function drawFloor() {
-    const S = 512, c = cv(S, S), x = c.getContext('2d');
+    const S = 1024, c = cv(S, S), x = c.getContext('2d');
     x.fillStyle = '#8f8779'; x.fillRect(0, 0, S, S);
-    const T = 128;
+    const T = 256;
     for (let i = 0; i < S / T; i++) {
       for (let j = 0; j < S / T; j++) {
         const v = rr(-10, 10);
         x.fillStyle = 'rgb(' + Math.floor(143 + v) + ',' + Math.floor(135 + v) + ',' + Math.floor(121 + v) + ')';
-        x.fillRect(i * T + 2, j * T + 2, T - 4, T - 4);
+        x.fillRect(i * T + 4, j * T + 4, T - 8, T - 8);
+        // лёгкие блики на плитке
+        const lg = x.createLinearGradient(i * T, j * T, i * T + T, j * T + T);
+        lg.addColorStop(0, 'rgba(255,255,255,.05)'); lg.addColorStop(.5, 'rgba(255,255,255,0)'); lg.addColorStop(1, 'rgba(0,0,0,.07)');
+        x.fillStyle = lg; x.fillRect(i * T + 4, j * T + 4, T - 8, T - 8);
       }
     }
-    x.strokeStyle = 'rgba(40,36,30,.35)'; x.lineWidth = 3;
+    x.strokeStyle = 'rgba(40,36,30,.42)'; x.lineWidth = 6;
     for (let i = 0; i <= S; i += T) {
       x.beginPath(); x.moveTo(i, 0); x.lineTo(i, S); x.stroke();
       x.beginPath(); x.moveTo(0, i); x.lineTo(S, i); x.stroke();
     }
-    blotches(x, S, S, 50, ['#6d6558', '#a49a89'], 14, 70, .3);
-    cracks(x, S, S, 12, '#4a443a');
-    grain(x, S, S, 3200, .1);
+    blotches(x, S, S, 140, ['#6d6558', '#a49a89', '#59534a'], 28, 150, .32);
+    cracks(x, S, S, 28, '#4a443a');
+    // потёртости и следы колёс
+    for (let i = 0; i < 18; i++) {
+      x.strokeStyle = 'rgba(30,28,25,' + rr(.04, .12) + ')'; x.lineWidth = rr(4, 16);
+      x.beginPath(); x.moveTo(rnd() * S, rnd() * S); x.lineTo(rnd() * S, rnd() * S); x.stroke();
+    }
+    grain(x, S, S, 9000, .1);
     return c;
   }
 
@@ -323,6 +409,42 @@ window.Tex = (function () {
       x.fill();
     }
     x.globalAlpha = 1;
+    return c;
+  }
+
+  // ---------------- вода (доки) ----------------
+  function drawWater() {
+    const S = 512, c = cv(S, S), x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, S);
+    g.addColorStop(0, '#0c1a2c'); g.addColorStop(.5, '#0a1424'); g.addColorStop(1, '#060d18');
+    x.fillStyle = g; x.fillRect(0, 0, S, S);
+    for (let i = 0; i < 120; i++) {
+      const y = rnd() * S, len = rr(30, 160), px = rnd() * S;
+      x.strokeStyle = 'rgba(120,170,220,' + rr(.03, .13) + ')';
+      x.lineWidth = rr(1, 3);
+      x.beginPath();
+      x.moveTo(px, y);
+      x.bezierCurveTo(px + len * .3, y + rr(-8, 8), px + len * .7, y + rr(-8, 8), px + len, y);
+      x.stroke();
+    }
+    blotches(x, S, S, 40, ['#0e2238', '#07101c'], 20, 90, .35);
+    grain(x, S, S, 5000, .06);
+    return c;
+  }
+
+  // ---------------- луч света (конусы ламп) ----------------
+  function drawBeam() {
+    const W = 64, H = 256, c = cv(W, H), x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, 'rgba(255,255,255,.95)');
+    g.addColorStop(.18, 'rgba(255,255,255,.62)');
+    g.addColorStop(.55, 'rgba(255,255,255,.22)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 120; i++) {
+      x.fillStyle = 'rgba(255,255,255,' + rr(.05, .25) + ')';
+      x.fillRect(rnd() * W, rnd() * H, 1.2, 1.2);
+    }
     return c;
   }
 
@@ -435,13 +557,32 @@ window.Tex = (function () {
     burlap: drawBurlap,
     steel: drawSteel,
     floor: drawFloor,
-    fur: drawFur
+    fur: drawFur,
+    water: drawWater
   };
+
+  // На телефонах держим поверхности в 512px: в 4 раза меньше видеопамяти
+  // (диффуз + нормали + шероховатость), а на маленьком экране разницы не видно.
+  const MOBILE = (function () {
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    return /Android|iPhone|iPad|iPod|Mobile|Silk/i.test(ua) ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  })();
+  const MAX_SURF = MOBILE ? 512 : 1024;
+  function fitCanvas(c) {
+    if (!c || c.width <= MAX_SURF) return c;
+    const k = MAX_SURF / c.width;
+    const o = cv(MAX_SURF, Math.max(1, Math.round(c.height * k)));
+    const ox = o.getContext('2d');
+    ox.imageSmoothingQuality = 'high';
+    ox.drawImage(c, 0, 0, o.width, o.height);
+    return o;
+  }
 
   function get(name) {
     if (!cache[name]) {
       const fn = drawers[name] || drawConcrete;
-      cache[name] = makeTexture(fn(), 1, true);
+      cache[name] = makeTexture(fitCanvas(fn()), 1, true);
     }
     return cache[name];
   }
@@ -602,6 +743,7 @@ window.Tex = (function () {
     else if (name === 'glow') c = drawGlow();
     else if (name === 'shadow') c = drawShadow();
     else if (name === 'lightpool') c = drawLightPool();
+    else if (name === 'beam') c = drawBeam();
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = anisotropy;
@@ -609,5 +751,34 @@ window.Tex = (function () {
     return t;
   }
 
-  return { get, bump, normal, sprite, rnd, rr, setAnisotropy };
+  // карта шероховатости: грязные/тёмные участки матовее, чистые — глаже.
+  function roughCanvas(src, base) {
+    const S = Math.max(1, src.width | 0), H = Math.max(1, src.height | 0);
+    const c = cv(S, H), x = c.getContext('2d');
+    x.drawImage(src, 0, 0, S, H);
+    const img = x.getImageData(0, 0, S, H);
+    const d = img.data;
+    const b = base === undefined ? 0.86 : base;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+      let r = b + (0.52 - lum) * 0.30;
+      r = r < 0.2 ? 0.2 : r > 1 ? 1 : r;
+      const v = Math.round(r * 255);
+      d[i] = d[i + 1] = d[i + 2] = v;
+    }
+    x.putImageData(img, 0, 0);
+    return c;
+  }
+
+  function rough(name, base) {
+    const key = name + ':' + (base === undefined ? '' : base);
+    if (!roughCache[key]) {
+      const t = makeTexture(roughCanvas(get(name).image, base), 1, false);
+      t.colorSpace = THREE.NoColorSpace;
+      roughCache[key] = t;
+    }
+    return roughCache[key];
+  }
+
+  return { get, bump, normal, rough, sprite, rnd, rr, setAnisotropy };
 })();

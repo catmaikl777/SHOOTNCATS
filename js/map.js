@@ -39,10 +39,10 @@ window.World = (function () {
     neonRed: { basic: true, color: 0xff5040, bright: 1.5 },
     neonBlue: { basic: true, color: 0x67d4ff, bright: 1.6 },
     neonWhite: { basic: true, color: 0xeaf2ff, bright: 1.5 },
-    coneWarm: { basic: true, color: 0xffd9a0, transparent: true, opacity: 0.05, blending: 'additive', depthWrite: false, side: 'double', fog: false },
-    coneRed: { basic: true, color: 0xff6a4a, transparent: true, opacity: 0.03, blending: 'additive', depthWrite: false, side: 'double', fog: false },
-    poolWarm: { basic: true, color: 0xffd9a0, map: 'lightpool', transparent: true, opacity: 0.24, blending: 'additive', depthWrite: false, fog: false },
-    poolRed: { basic: true, color: 0xff5040, map: 'lightpool', transparent: true, opacity: 0.2, blending: 'additive', depthWrite: false, fog: false },
+    coneWarm: { basic: true, color: 0xffd9a0, map: 'beam', transparent: true, opacity: 0.24, blending: 'additive', depthWrite: false, side: 'double', fog: false },
+    coneRed: { basic: true, color: 0xff6a4a, map: 'beam', transparent: true, opacity: 0.18, blending: 'additive', depthWrite: false, side: 'double', fog: false },
+    poolWarm: { basic: true, color: 0xffd9a0, map: 'lightpool', transparent: true, opacity: 0.34, blending: 'additive', depthWrite: false, fog: false },
+    poolRed: { basic: true, color: 0xff5040, map: 'lightpool', transparent: true, opacity: 0.28, blending: 'additive', depthWrite: false, fog: false },
     patchLight: { tex: 'concrete', tile: 2.4, rough: 0.9, metal: 0, normal: 0, env: 0.2, color: 0xb6a888, transparent: true, opacity: 0.5, depthWrite: false },
     patchDark: { tex: 'concrete', tile: 2.4, rough: 0.9, metal: 0, normal: 0, env: 0.2, color: 0x2b3038, transparent: true, opacity: 0.55, depthWrite: false }
   };
@@ -102,11 +102,18 @@ window.World = (function () {
         materials[key] = m;
         continue;
       }
+      const physical = d.metal > 0.45 && !!THREE.MeshPhysicalMaterial;
       const def = {
         roughness: d.rough === undefined ? 0.9 : d.rough,
         metalness: d.metal || 0,
         color: d.color || 0xffffff
       };
+      // Металл получает физический clearcoat-слой: блик от лампы читается
+      // отдельно от диффузного цвета, как на настоящей окрашенной стали.
+      if (physical) {
+        def.clearcoat = d.metal > 0.7 ? 0.42 : 0.24;
+        def.clearcoatRoughness = d.metal > 0.7 ? 0.16 : 0.26;
+      }
       if (d.transparent) {
         def.transparent = true;
         def.opacity = d.opacity === undefined ? 1 : d.opacity;
@@ -122,8 +129,16 @@ window.World = (function () {
           def.bumpMap = Tex.bump(d.tex);
           def.bumpScale = d.bump || 0.03;
         }
+        // Карта шероховатости из того же рисунка: швы, ржавчина и грязь
+        // становятся матовыми, а чистые участки ловят блики.
+        if (Tex.rough && !d.transparent && d.roughMap !== false) {
+          const rb = d.rough === undefined ? 0.86 : Math.min(1, d.rough + 0.06);
+          def.roughnessMap = Tex.rough(d.tex, rb);
+          def.roughness = 1.0;
+        }
       }
-      const m = new THREE.MeshStandardMaterial(def);
+      const Ctor = physical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+      const m = new Ctor(def);
       m.envMapIntensity = d.env === undefined ? 0.45 : d.env;
       materials[key] = m;
     }
@@ -227,7 +242,8 @@ window.World = (function () {
   // дополнительные материалы и атмосфера: дальние силуэты, провода,
   // неон, световые конусы, лужи и мелкий реквизит — всё дешёвое по draw call
   let cablePts = [];
-  let puddleMat = null;
+  let puddleMat = null, puddleNormal = null;
+  let waterMat = null, waterNormal = null;
 
   function cableSpan(x1, y1, z1, x2, y2, z2, sag, seg) {
     sag = sag === undefined ? 1.2 : sag;
@@ -283,6 +299,8 @@ window.World = (function () {
     lightPool(x, z, color, Math.min(7.2, Math.max(4.2, (dist || 20) * 0.26)), 0.24);
     const l = new THREE.PointLight(color, intensity, dist, 2);
     l.position.set(x, y - 0.3, z);
+    l.userData.baseInt = intensity;
+    l.userData.ph = mapLights.length * 1.37 + 0.6;
     root.add(l);
     mapLights.push(l);
     return l;
@@ -373,17 +391,51 @@ window.World = (function () {
 
   function puddle(x, z, w, d, ryDeg) {
     if (!puddleMat) {
-      puddleMat = new THREE.MeshStandardMaterial({
-        color: 0x0b1420, roughness: 0.06, metalness: 0.8,
-        transparent: true, opacity: 0.7, depthWrite: false, envMapIntensity: 1.6
+      if (Tex.normal) {
+        puddleNormal = Tex.normal('water').clone();
+        puddleNormal.needsUpdate = true;
+        puddleNormal.wrapS = puddleNormal.wrapT = THREE.RepeatWrapping;
+        puddleNormal.repeat.set(1.3, 1.3);
+      }
+      puddleMat = new THREE.MeshPhysicalMaterial({
+        color: 0x0a1420, roughness: 0.045, metalness: 0.82,
+        clearcoat: 1.0, clearcoatRoughness: 0.035,
+        transparent: true, opacity: 0.86, depthWrite: false, envMapIntensity: 2.4
       });
+      if (puddleNormal) {
+        puddleMat.normalMap = puddleNormal;
+        puddleMat.normalScale = new THREE.Vector2(0.34, 0.34);
+      }
     }
-    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 20), puddleMat);
+    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24), puddleMat);
     m.rotation.x = -Math.PI / 2;
     m.rotation.z = (ryDeg || 0) * Math.PI / 180;
     m.scale.set(w, d, 1);
     m.position.set(x, 0.023, z);
     root.add(m);
+  }
+
+  function waterMaterial() {
+    if (waterMat) return waterMat;
+    const map = Tex.get('water').clone();
+    map.needsUpdate = true;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(10, 4);
+    if (Tex.normal) {
+      waterNormal = Tex.normal('water').clone();
+      waterNormal.needsUpdate = true;
+      waterNormal.wrapS = waterNormal.wrapT = THREE.RepeatWrapping;
+      waterNormal.repeat.set(10, 4);
+    }
+    waterMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, map: map, roughness: 0.1, metalness: 0.45,
+      clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 1.9
+    });
+    if (waterNormal) {
+      waterMat.normalMap = waterNormal;
+      waterMat.normalScale = new THREE.Vector2(0.75, 0.75);
+    }
+    return waterMat;
   }
 
   function pallet(x, z, ryDeg, y0, withBox) {
@@ -465,7 +517,15 @@ window.World = (function () {
       groundMat.bumpScale = th.bump;
       groundMat.bumpMap.repeat.set(th.repeat, th.repeat);
     }
-    groundMat.envMapIntensity = 0.45;
+    if (Tex.rough) {
+      const gRM = Tex.rough(th.tex, 0.95).clone();
+      gRM.needsUpdate = true;
+      gRM.wrapS = gRM.wrapT = THREE.RepeatWrapping;
+      gRM.repeat.set(th.repeat, th.repeat);
+      groundMat.roughnessMap = gRM;
+      groundMat.roughness = 1.0;
+    }
+    groundMat.envMapIntensity = 0.6;
     groundMat.map.repeat.set(th.repeat, th.repeat);
     groundMesh = new THREE.Mesh(g, groundMat);
     groundMesh.rotation.x = -Math.PI / 2;
@@ -1006,10 +1066,7 @@ window.World = (function () {
     crateStack(-8.5, -8.0, 2);
 
     // «вода» за оградой — тёмная плоскость
-    const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(90, 40),
-      new THREE.MeshStandardMaterial({ color: 0x0a1422, roughness: 0.18, metalness: 0.75 })
-    );
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(90, 40), waterMaterial());
     water.rotation.x = -Math.PI / 2;
     water.position.set(0, -0.4, 34);
     root.add(water);
@@ -1057,6 +1114,12 @@ window.World = (function () {
     trafficCone(13.0, -5.6); trafficCone(14.4, -5.2); trafficCone(-23.4, -1.0);
     barrier(-16.2, 12.6, 0); barrier(23.4, -6.3, 90);
     laneArrow(-6, -14, 90, '#e8dcc0'); laneArrow(6, 20, -90, '#e8dcc0');
+    // лужи после недавнего дождя: ловят небо и неон
+    puddle(-6, 3.2, 2.6, 1.2, 18);
+    puddle(15.5, -11.5, 3.0, 1.4, 70);
+    puddle(-17, 10.6, 2.2, 1.0, 35);
+    puddle(8, 21, 2.6, 1.2, 110);
+    puddle(20.5, -22, 2.0, 0.9, 0);
   }
 
   function warehouseDecor() {
@@ -1084,6 +1147,10 @@ window.World = (function () {
     trafficCone(1.2, 8.4); trafficCone(5.8, 8.2); trafficCone(-6.4, -5.2);
     barrier(0.6, 10.2, 0); barrier(-9.5, 12.8, 0);
     laneArrow(-2.2, -5.2, 0, '#ffd166'); laneArrow(2.2, 6.2, 180, '#ffd166');
+    puddle(-5, 3, 2.8, 1.2, 20);
+    puddle(9, 9, 2.2, 1.0, 60);
+    puddle(-10, -9, 2.2, 1.0, 0);
+    puddle(2, -10, 1.8, 0.9, 40);
   }
 
   function docksDecor() {
@@ -1239,6 +1306,7 @@ window.World = (function () {
     if (groundMesh && groundMesh.geometry) groundMesh.geometry.dispose();
     if (groundMat) groundMat.dispose();
     if (puddleMat) { puddleMat.dispose(); puddleMat = null; }
+    if (puddleNormal) { puddleNormal.dispose(); puddleNormal = null; }
     cablePts = [];
     groundMesh = null;
     groundMat = null;
@@ -1411,9 +1479,24 @@ window.World = (function () {
     return null;
   }
 
+  // анимация воды, луж и лёгкое мерцание ламп
+  function update(time, dt) {
+    if (puddleNormal) puddleNormal.offset.set(time * 0.014, Math.sin(time * 0.35) * 0.025);
+    if (waterNormal) waterNormal.offset.set(time * 0.016, time * 0.006);
+    if (waterMat && waterMat.map) waterMat.map.offset.set(time * 0.007, time * 0.003);
+    for (let i = 0; i < mapLights.length; i++) {
+      const l = mapLights[i];
+      if (l.userData.baseInt === undefined) l.userData.baseInt = l.intensity;
+      const ph = l.userData.ph || 0;
+      const f = 1 + Math.sin(time * 5.7 + ph) * 0.035 + Math.sin(time * 17.3 + ph * 2.1) * 0.018;
+      l.intensity = l.userData.baseInt * f;
+    }
+  }
+
   return {
     build: build,
     dispose: dispose,
+    update: update,
     colliders: colliders,
     list: MAP_ORDER,
     get spawns() { return spawnsList; },

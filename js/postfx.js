@@ -3,6 +3,7 @@
 //  Работает на голом three.js: сцена рисуется в буфер, затем
 //  полноэкранный проход добавляет bloom, виньетку и зерно.
 //  На WebGL2 буфер сцены с MSAA, поэтому края остаются ровными.
+//  Цветокоррекция настраивается под каждую карту через setStyle().
 // ============================================================
 window.PostFX = (function () {
   let renderer = null, scene = null, camera = null;
@@ -13,6 +14,16 @@ window.PostFX = (function () {
   let msaa = 0, bloomPasses = 2;
   let w = 1, h = 1, dpr = 1;
 
+  // Цветовые схемы карт: тёплый закатный двор, холодный цех, неоновый порт
+  const STYLES = {
+    default: { shadow: [0.97, 0.99, 1.035], high: [1.04, 1.005, 0.95], sat: 1.09, contrast: 1.05, bloom: 0.5, streak: 0.18, vig: 1.0, grain: 0.024, threshold: 0.82 },
+    yard: { shadow: [0.95, 0.99, 1.07], high: [1.075, 1.01, 0.92], sat: 1.12, contrast: 1.06, bloom: 0.52, streak: 0.16, vig: 1.0, grain: 0.022, threshold: 0.8 },
+    warehouse: { shadow: [0.92, 1.0, 1.1], high: [1.0, 1.03, 1.07], sat: 1.05, contrast: 1.08, bloom: 0.58, streak: 0.3, vig: 1.02, grain: 0.026, threshold: 0.78 },
+    docks: { shadow: [0.88, 0.98, 1.15], high: [1.09, 1.0, 1.0], sat: 1.17, contrast: 1.09, bloom: 0.74, streak: 0.55, vig: 1.06, grain: 0.03, threshold: 0.74 }
+  };
+  let style = STYLES.default;
+  let styleName = 'default';
+
   const VERT = [
     'varying vec2 vUv;',
     'void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
@@ -20,18 +31,23 @@ window.PostFX = (function () {
 
   // общий кусок: перевод в sRGB и грейд (контраст, насыщенность, тонировка)
   const COMMON = [
+    'uniform vec3 uShadowTint;',
+    'uniform vec3 uHighTint;',
+    'uniform float uSat;',
+    'uniform float uContrast;',
     'vec3 toSRGB(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0/2.4)) - 0.055, step(vec3(0.0031308), c)); }',
     'vec3 gradeColor(vec3 c){',
     '  float l = dot(c, vec3(0.299, 0.587, 0.114));',
-    // сплит-тонировка: тени чуть холоднее, света — теплее
-    '  vec3 gain = mix(vec3(0.97, 0.99, 1.035), vec3(1.04, 1.005, 0.95), smoothstep(0.12, 0.85, l));',
+    // сплит-тонировка: тени и света красятся независимо под настроение карты
+    '  vec3 gain = mix(uShadowTint, uHighTint, smoothstep(0.12, 0.85, l));',
     '  c *= gain;',
     '  l = dot(c, vec3(0.299, 0.587, 0.114));',
-    '  c = mix(vec3(l), c, 1.09);',
+    '  c = mix(vec3(l), c, uSat);',
     // мягкая S-кривая вместо жёсткого контраста
-    '  vec3 s = c * c * (3.0 - 2.0 * clamp(c, 0.0, 1.0));',
+    '  vec3 s = clamp(c, 0.0, 1.0);',
+    '  s = s * s * (3.0 - 2.0 * s);',
     '  c = mix(c, s, 0.28);',
-    '  c = (c - 0.5) * 1.05 + 0.5;',
+    '  c = (c - 0.5) * uContrast + 0.5;',
     '  return c;',
     '}'
   ].join('\n');
@@ -65,10 +81,10 @@ window.PostFX = (function () {
     // виньетка
     '  float vig = smoothstep(0.95, 0.25, r2 * uVig);',
     '  c *= mix(0.74, 1.0, vig);',
-    // зерно: в светах слабее, в тенях заметнее
+    // зерно: в светах слабее, в тенях заметнее; оно же служит дизерингом
     '  float l = dot(c, vec3(0.299, 0.587, 0.114));',
     '  float g = hash(uv * uRes + uTime) - 0.5;',
-    '  c += g * uGrain * (1.0 - 0.55 * l);',
+    '  c += g * max(uGrain, 1.0 / 255.0) * (1.0 - 0.55 * l);',
     '  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);',
     '}'
   ].join('\n');
@@ -112,6 +128,7 @@ window.PostFX = (function () {
     'uniform vec2 uRes;',
     'uniform float uTime;',
     'uniform float uBloom;',
+    'uniform float uStreak;',
     'uniform float uVig;',
     'uniform float uGrain;',
     'varying vec2 vUv;',
@@ -131,7 +148,17 @@ window.PostFX = (function () {
     '         + texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb;',
     '  c += (c - n * 0.25) * 0.18;',
     '  vec3 bl = texture2D(tBloom, uv).rgb;',
-    '  c = max(c, vec3(0.0)) + bl * uBloom;',
+    // горизонтальная анаморфная «растяжка» блика — киношный неоновый ореол
+    '  vec3 st = vec3(0.0);',
+    '  for (int i = 1; i <= 5; i++) {',
+    '    float o = float(i) * 0.012;',
+    '    float w = 1.0 - float(i) * 0.16;',
+    '    st += texture2D(tBloom, uv + vec2(o, 0.0)).rgb * w;',
+    '    st += texture2D(tBloom, uv - vec2(o, 0.0)).rgb * w;',
+    '  }',
+    '  st /= 4.8;',
+    '  vec3 bloom = bl * uBloom + vec3(0.85, 0.92, 1.0) * st * uStreak;',
+    '  c = max(c, vec3(0.0)) + bloom;',
     // мягкое плечо, чтобы яркие блики не выжигались в белый
     '  c = c * 1.28 / (1.0 + 0.28 * c);',
     '  c = toSRGB(c);',
@@ -140,7 +167,7 @@ window.PostFX = (function () {
     '  c *= mix(0.76, 1.0, vig);',
     '  float l = dot(c, vec3(0.299, 0.587, 0.114));',
     '  float g = hash(uv * uRes + uTime) - 0.5;',
-    '  c += g * uGrain * (1.0 - 0.55 * l);',
+    '  c += g * max(uGrain, 1.0 / 255.0) * (1.0 - 0.55 * l);',
     '  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);',
     '}'
   ].join('\n');
@@ -176,9 +203,14 @@ window.PostFX = (function () {
           uVig: { value: 1.0 },
           uGrain: { value: 0.028 },
           uBloom: { value: 1.0 },
+          uStreak: { value: 0.18 },
           uThreshold: { value: 0.82 },
           uSpread: { value: 1.0 },
-          uDir: { value: new THREE.Vector2(1, 0) }
+          uDir: { value: new THREE.Vector2(1, 0) },
+          uShadowTint: { value: new THREE.Vector3(0.97, 0.99, 1.035) },
+          uHighTint: { value: new THREE.Vector3(1.04, 1.005, 0.95) },
+          uSat: { value: 1.09 },
+          uContrast: { value: 1.05 }
         }
       })
     );
@@ -234,6 +266,19 @@ window.PostFX = (function () {
     bloomPasses = msaa >= 4 ? 2 : 1;
   }
 
+  // выбор цветового стиля под карту ("yard" | "warehouse" | "docks" | "default")
+  function setStyle(name) {
+    styleName = STYLES[name] ? name : 'default';
+    style = STYLES[styleName];
+    [matGrade, matComp].forEach(function (m) {
+      if (!m) return;
+      m.uniforms.uShadowTint.value.fromArray(style.shadow);
+      m.uniforms.uHighTint.value.fromArray(style.high);
+      m.uniforms.uSat.value = style.sat;
+      m.uniforms.uContrast.value = style.contrast;
+    });
+  }
+
   function pass(material, target) {
     quad.material = material;
     renderer.setRenderTarget(target || null);
@@ -251,7 +296,7 @@ window.PostFX = (function () {
 
     if (mode === 'bloom') {
       matBright.uniforms.tDiffuse.value = rtScene.texture;
-      matBright.uniforms.uThreshold.value = 0.82;
+      matBright.uniforms.uThreshold.value = style.threshold;
       pass(matBright, rtA);
 
       // размытие: на слабых устройствах один проход, на десктопе два
@@ -270,16 +315,17 @@ window.PostFX = (function () {
 
       matComp.uniforms.tDiffuse.value = rtScene.texture;
       matComp.uniforms.tBloom.value = rtA.texture;
-      matComp.uniforms.uBloom.value = 0.5;
+      matComp.uniforms.uBloom.value = style.bloom;
+      matComp.uniforms.uStreak.value = style.streak;
       matComp.uniforms.uTime.value = t;
-      matComp.uniforms.uVig.value = 1.0;
-      matComp.uniforms.uGrain.value = 0.024;
+      matComp.uniforms.uVig.value = style.vig;
+      matComp.uniforms.uGrain.value = style.grain;
       pass(matComp, null);
     } else {
       matGrade.uniforms.tDiffuse.value = rtScene.texture;
       matGrade.uniforms.uTime.value = t;
-      matGrade.uniforms.uVig.value = 1.0;
-      matGrade.uniforms.uGrain.value = 0.028;
+      matGrade.uniforms.uVig.value = style.vig;
+      matGrade.uniforms.uGrain.value = style.grain + 0.004;
       pass(matGrade, null);
     }
     r.setRenderTarget(null);
@@ -290,9 +336,11 @@ window.PostFX = (function () {
     init: init,
     setSize: setSize,
     setEnabled: setEnabled,
+    setStyle: setStyle,
     render: render,
     get enabled() { return enabled; },
     get mode() { return mode; },
-    get samples() { return msaa; }
+    get samples() { return msaa; },
+    get style() { return styleName; }
   };
 })();

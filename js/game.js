@@ -233,7 +233,13 @@
     lastNetSend: 0,
     lastHud: 0,
     lastRadar: 0,
-    kills: 0
+    kills: 0,
+    // новые настройки и состояние фич
+    showDmg: true,
+    vmAdsK: 0, adsK: 0, camRoll: 0,
+    streak: 0, multiN: 0, lastKillAt: -99,
+    bannerQueue: [], bannerBusy: false,
+    scoreboardOpen: false, sbPinned: false
   };
 
   const input = {
@@ -297,13 +303,17 @@
       canvas: canvas,
       antialias: window.devicePixelRatio < 2,
       powerPreference: 'high-performance',
-      stencil: false
+      stencil: false,
+      logarithmicDepthBuffer: false,
+      precision: 'highp'
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.08;
+    // Физически правдоподобные блики на металле — через environment-map (PMREM),
+    // без устаревших флагов освещения, которые three.js уже удалил.
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.autoClear = false;
@@ -455,34 +465,67 @@
 
   function hex6(n) { return ('000000' + ((n || 0) >>> 0).toString(16)).slice(-6); }
 
-  // окружение для PBR-бликов: панорама из цветов темы → PMREM
+  // окружение для PBR-бликов: панорама из цветов темы + силуэты построек
+  // и уличные огни → PMREM. Чем богаче панорама, тем «живее» металл.
+  let envSeed = 1337;
+  function erand() { envSeed = (envSeed * 16807) % 2147483647; return envSeed / 2147483647; }
   function buildEnvTexture(t) {
     if (!G.renderer || !THREE.PMREMGenerator) return null;
+    const W = 1024, H = 512;
     const c = document.createElement('canvas');
-    c.width = 512; c.height = 256;
+    c.width = W; c.height = H;
     const g = c.getContext('2d');
-    const grad = g.createLinearGradient(0, 0, 0, 256);
+    const grad = g.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0, '#' + hex6(t.skyTop));
-    grad.addColorStop(0.42, '#' + hex6(t.skyMid));
+    grad.addColorStop(0.38, '#' + hex6(t.skyMid));
     grad.addColorStop(0.5, '#' + hex6(t.skyBot));
-    grad.addColorStop(0.58, '#1b1a18');
+    grad.addColorStop(0.53, '#' + hex6(t.fog || t.skyBot));
+    grad.addColorStop(0.64, '#' + hex6(t.hemiGround));
     grad.addColorStop(1, '#080807');
-    g.fillStyle = grad; g.fillRect(0, 0, 512, 256);
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    // мягкие облачные полосы в верхней полусфере
+    for (let i = 0; i < 26; i++) {
+      const cx2 = erand() * W, cy2 = erand() * H * 0.36, rw = 60 + erand() * 170, rh = 10 + erand() * 26;
+      const cg = g.createRadialGradient(cx2, cy2, 1, cx2, cy2, rw);
+      cg.addColorStop(0, 'rgba(255,250,240,' + (0.05 + erand() * 0.1) + ')');
+      cg.addColorStop(1, 'rgba(255,250,240,0)');
+      g.fillStyle = cg; g.save(); g.translate(cx2, cy2); g.scale(1, rh / rw); g.translate(-cx2, -cy2);
+      g.beginPath(); g.arc(cx2, cy2, rw, 0, 6.283); g.fill(); g.restore();
+    }
     // светило: яркое пятно для бликов на металле
     const sx = 0.5 + Math.atan2(t.sunPos[0], t.sunPos[2]) / (Math.PI * 2);
     const sy = Math.max(0.16, Math.min(0.42, 0.42 - t.sunPos[1] / 240));
-    const rg = g.createRadialGradient(sx * 512, sy * 256, 1, sx * 512, sy * 256, 84);
+    const rg = g.createRadialGradient(sx * W, sy * H, 1, sx * W, sy * H, 160);
     rg.addColorStop(0, 'rgba(255,255,255,1)');
-    rg.addColorStop(0.14, '#' + hex6(t.sun));
-    rg.addColorStop(0.45, 'rgba(255,240,210,.22)');
+    rg.addColorStop(0.1, '#' + hex6(t.sun));
+    rg.addColorStop(0.4, 'rgba(255,240,210,.24)');
     rg.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = rg; g.fillRect(0, 0, 512, 256);
+    g.fillStyle = rg; g.fillRect(0, 0, W, H);
     // второй мягкий отсвет с противоположной стороны
-    const rg2 = g.createRadialGradient(512 - sx * 512, 130, 2, 512 - sx * 512, 130, 100);
+    const rg2 = g.createRadialGradient(W - sx * W, H * 0.5, 2, W - sx * W, H * 0.5, 200);
     rg2.addColorStop(0, '#' + hex6(t.hemiSky));
     rg2.addColorStop(1, 'rgba(0,0,0,0)');
     g.globalAlpha = 0.35;
-    g.fillStyle = rg2; g.fillRect(0, 0, 512, 256);
+    g.fillStyle = rg2; g.fillRect(0, 0, W, H);
+    g.globalAlpha = 1;
+    // силуэты ангаров, кранов и контейнеров на линии горизонта
+    const sil = t.stars ? 'rgba(6,8,14,0.7)' : 'rgba(22,18,14,0.5)';
+    g.fillStyle = sil;
+    for (let i = 0; i < 58; i++) {
+      const bw = 16 + erand() * 70, bh = 8 + erand() * 62, bx = erand() * W;
+      g.fillRect(bx, H * 0.5 - bh + 10, bw, bh + 14);
+      if (erand() < 0.3) g.fillRect(bx + bw * 0.3, H * 0.5 - bh - 14 + 10, 3, 16);
+    }
+    g.fillRect(0, H * 0.5 + 6, W, H * 0.14);
+    // цветные огни фонарей: тёплые и холодные блики на металле
+    for (let i = 0; i < 14; i++) {
+      const lx = erand() * W, ly = H * 0.5 - 4 - erand() * 30;
+      const col = (i % 3 === 0) ? '#ff5a3c' : (i % 3 === 1 ? '#ffb45e' : '#8fc4ff');
+      const rr2 = 18 + erand() * 26;
+      const lg = g.createRadialGradient(lx, ly, 1, lx, ly, rr2);
+      lg.addColorStop(0, col); lg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.globalAlpha = 0.55; g.fillStyle = lg; g.fillRect(lx - rr2, ly - rr2, rr2 * 2, rr2 * 2);
+    }
     g.globalAlpha = 1;
     const tex = new THREE.CanvasTexture(c);
     tex.mapping = THREE.EquirectangularReflectionMapping;
@@ -493,6 +536,21 @@
     tex.dispose();
     pm.dispose();
     return rt.texture;
+  }
+
+  // Теневой фрустум ездит за игроком: вместо размытой тени на всю арену
+  // получаем вдвое более плотную сетку теней там, где игрок реально смотрит.
+  function updateSunShadow(cx, cz, half) {
+    const s = G.sun, off = G.sunOffset;
+    if (!s || !off) return;
+    s.position.set(cx + off.x, off.y, cz + off.z);
+    s.target.position.set(cx, 0, cz);
+    s.target.updateMatrixWorld();
+    const cam = s.shadow.camera;
+    if (cam.right !== half) {
+      cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
+      cam.updateProjectionMatrix();
+    }
   }
 
   // переносим палитру карты в сцену: небо, солнце, туман, экспозиция
@@ -540,6 +598,16 @@
       G.sunHalo.position.copy(sd.multiplyScalar(150));
       G.sunHalo.material.color.setHex(t.sun);
       G.sunHalo.material.opacity = (t.stars ? 0.5 : 0.38);
+    }
+    // направление на светило запоминаем отдельно от позиции теневого фрустума
+    G.sunOffset = new THREE.Vector3(t.sunPos[0], t.sunPos[1], t.sunPos[2]);
+    updateSunShadow(0, 0, 32);
+    // цветовой стиль постобработки под настроение карты
+    if (window.PostFX && PostFX.setStyle) PostFX.setStyle(World.mapId || 'default');
+    // погода/атмосфера: пересобираем только при смене карты
+    if (window.Weather) {
+      if (Weather.mapId !== World.mapId || !Weather.mapId) Weather.build(G.scene, World.mapId || 'yard');
+      Weather.setQuality(G.quality === undefined ? 1 : G.quality);
     }
   }
 
@@ -978,7 +1046,9 @@
       G.camY += (targetY - G.camY) * Math.min(1, 20 * dt);
     }
     G.camera.position.set(p.pos.x, G.camY, p.pos.z);
-    G.camera.rotation.set(p.pitch + p.recPitch, p.yaw + p.recYaw, 0);
+    // лёгкий киношный крен камеры при стрейфе
+    G.camRoll = (G.camRoll || 0) + (((input.mx || 0) * -0.015) - (G.camRoll || 0)) * Math.min(1, 8 * dt);
+    G.camera.rotation.set(p.pitch + p.recPitch, p.yaw + p.recYaw, G.camRoll);
 
     // мягкая просадка камеры после приземления
     if (G.landKick > 0.0002) {
@@ -1498,10 +1568,14 @@
         endT = playerHit.t;
         impact = null;
         hitPlayer = playerHit.p;
-        anyHit = true;
-        if (playerHit.head) anyHead = true;
-        applyDamage(playerHit.p, w, playerHit.t, playerHit.head, p.id, p.name, p.weapon);
-        if (i < 2) spawnBlood(origin.clone().addScaledVector(dir, endT), dir);
+        const dealt = applyDamage(playerHit.p, w, playerHit.t, playerHit.head, p.id, p.name, p.weapon);
+        const hitPos = origin.clone().addScaledVector(dir, endT);
+        if (dealt > 0) {
+          anyHit = true;
+          if (playerHit.head) anyHead = true;
+          if (i < 4) showDamageNumber(hitPos, dealt, playerHit.head, !!playerHit.p.dead);
+        }
+        if (i < 2) spawnBlood(hitPos, dir);
       }
       if (i === 0 || (endT > bestT && Math.random() < 0.5)) {
         bestT = endT;
@@ -1612,7 +1686,7 @@
     // в командном режиме по своим не стреляем
     if (isBombMode() && target && target.team) {
       const src = G.players.get(fromId);
-      if (src && src.team === target.team) return;
+      if (src && src.team === target.team) return 0;
     }
     const fall = w.falloff === undefined ? 0.985 : w.falloff;
     let dmg = w.dmg * Math.pow(fall, Math.max(0, dist - 12));
@@ -1621,16 +1695,17 @@
 
     if (target.isMe) {
       damageLocal(dmg, head, fromName, fromId);
-      return;
+      return dmg;
     }
     if (target.isBot) {
       damageBot(target, dmg, head, fromId, fromName, weaponId);
-      return;
+      return dmg;
     }
     // удалённый игрок: сообщаем ему
     if (G.mode === 'online') {
       Net.send({ t: 'hit', to: target.id, amount: dmg, head: head ? 1 : 0, w: weaponId });
     }
+    return dmg;
   }
 
   function damageLocal(dmg, head, fromName, fromId, srcPos) {
@@ -1690,6 +1765,7 @@
     p.respawnT = RESPAWN_TIME;
     addScore(p.id, p.name, 0, 1);
     p.deaths++;
+    G.streak = 0; G.multiN = 0;
     Profile.addDeath();
     G.matchDeaths = (G.matchDeaths || 0) + 1;
     if (byId) addScore(byId, byName, 1, 0);
@@ -1943,6 +2019,28 @@
     el._t = setTimeout(function () { el.classList.remove('on'); }, 700);
   }
 
+  // всплывающие числа урона в точке попадания (проецируем мир → экран)
+  function showDamageNumber(pos, dmg, head, kill) {
+    if (!G.showDmg || !G.camera || !pos) return;
+    const box = $('dmgNumbers');
+    if (!box) return;
+    if (box.children.length > 16) box.firstChild.remove();
+    const v = new THREE.Vector3(pos.x, pos.y + 0.08, pos.z).project(G.camera);
+    if (v.z < -1 || v.z > 1) return;
+    const x = (v.x * 0.5 + 0.5) * window.innerWidth;
+    const y = (-v.y * 0.5 + 0.5) * window.innerHeight;
+    if (x < -40 || y < -40 || x > window.innerWidth + 40 || y > window.innerHeight + 40) return;
+    const d = document.createElement('div');
+    d.className = 'dmg-num' + (kill ? ' kill' : (head ? ' head' : ''));
+    d.textContent = (head ? '✸' : '') + dmg;
+    d.style.left = x.toFixed(1) + 'px';
+    d.style.top = y.toFixed(1) + 'px';
+    d.style.setProperty('--dx', ((Math.random() - 0.5) * 44).toFixed(0) + 'px');
+    box.appendChild(d);
+    d.addEventListener('animationend', function () { if (d.parentNode) d.remove(); });
+    setTimeout(function () { if (d.parentNode) d.remove(); }, 1200);
+  }
+
   function showXpPop(text) {
     const el = $('xpPop');
     if (!el) return;
@@ -2102,10 +2200,37 @@
     flash.visible = false;
     w.add(flash);
     G.vmFlash = flash;
+
+    // пул дымков из ствола: короткий шлейф после каждого выстрела
+    G.vmSmokes = [];
+    for (let i = 0; i < 10; i++) {
+      const sm = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: Tex.sprite('smoke'), color: 0xd9d2c6, transparent: true, opacity: 0, depthWrite: false
+      }));
+      sm.visible = false;
+      sm.userData.life = 0;
+      sm.userData.max = 0.5;
+      w.add(sm);
+      G.vmSmokes.push(sm);
+    }
+    G.vmSmokeIdx = 0;
+    G.vmAdsK = 0;
   }
 
   function kickViewmodel(k) {
     G.vmKick = Math.min(1.4, G.vmKick + 0.55 * k);
+    if (G.vmSmokes && G.vmSmokes.length && G.weaponMesh) {
+      const mz = G.weaponMesh.userData.muzzle;
+      if (mz) {
+        const s = G.vmSmokes[G.vmSmokeIdx++ % G.vmSmokes.length];
+        s.userData.life = 0.48 + Math.random() * 0.16;
+        s.userData.max = s.userData.life;
+        s.position.set(mz.x + (Math.random() - 0.5) * 0.012, mz.y + 0.004, mz.z - 0.02);
+        s.material.rotation = Math.random() * 6.28;
+        s.visible = true;
+        s.scale.setScalar(0.035);
+      }
+    }
     if (G.vmFlash) {
       G.vmFlash.visible = true;
       G.vmFlash.material.opacity = 1;
@@ -2152,7 +2277,25 @@
       ry = Math.sin(Math.PI * t) * 0.5;
     }
 
-    const aimK = aiming() ? 1 : 0;
+    // плавный переход в прицеливание: ствол не «телепортируется», а доезжает до центра
+    const adsT = (aiming() && !G.vmMelee) ? 1 : 0;
+    G.vmAdsK = (G.vmAdsK || 0) + (adsT - (G.vmAdsK || 0)) * Math.min(1, 14 * dt);
+    const aimK = G.vmAdsK;
+
+    // дымок из ствола после выстрела (живёт в системе координат оружия)
+    if (G.vmSmokes) {
+      for (let i = 0; i < G.vmSmokes.length; i++) {
+        const sm = G.vmSmokes[i];
+        if (sm.userData.life <= 0) continue;
+        sm.userData.life -= dt;
+        if (sm.userData.life <= 0) { sm.visible = false; sm.material.opacity = 0; continue; }
+        const sk = 1 - sm.userData.life / sm.userData.max;
+        sm.material.opacity = Math.sin(Math.PI * Math.min(1, sk * 1.15)) * 0.34;
+        sm.scale.setScalar(0.035 + sk * 0.17);
+        sm.position.z -= dt * 0.12;
+        sm.position.y += dt * 0.055;
+      }
+    }
 
     // на узком экране (портрет) оружие чуть уменьшаем и прижимаем к краю
     const aspect = G.camera.aspect || 1.7;
@@ -3651,8 +3794,12 @@
     const p = G.me;
     if (!p) return;
     const w = currentWeapon();
-    const canScope = !!(w && w.scope) && aiming() && !p.dead &&
-      G.state === 'play' && (!G.matchActive || G.phase === 'live') && p.reloading <= 0;
+    const active = !p.dead && G.state === 'play' && (!G.matchActive || G.phase === 'live') && p.reloading <= 0;
+    // плавный коэффициент прицеливания для зума и прицела
+    const wantAds = (aiming() && active && !G.vmMelee) ? 1 : 0;
+    G.adsK = (G.adsK || 0) + (wantAds - (G.adsK || 0)) * Math.min(1, (wantAds ? 14 : 11) * dt);
+    if (G.adsK < 0.002) G.adsK = 0;
+    const canScope = !!(w && w.scope) && aiming() && active;
     if (canScope !== G.scoped) {
       G.scoped = canScope;
       const hud = $('hud');
@@ -3662,9 +3809,11 @@
       if (canScope) Snd.scopeIn();
     }
     const base = G.fov || 74;
-    const target = G.scoped ? (w.zoomFov || 24) : base;
-    if (Math.abs(G.camera.fov - target) > 0.05) {
-      const k = G.scoped ? 16 : 10;
+    // лёгкое приближение при прицеливании даже без оптики
+    const adsFov = base * (1 - 0.12 * (G.adsK || 0));
+    const target = G.scoped ? (w.zoomFov || 24) : adsFov;
+    if (Math.abs(G.camera.fov - target) > 0.03) {
+      const k = G.scoped ? 16 : 12;
       G.camera.fov += (target - G.camera.fov) * Math.min(1, k * dt);
       G.camera.updateProjectionMatrix();
     }
@@ -3910,6 +4059,31 @@
       el.crosshair.style.setProperty('--spread', px + 'px');
     }
 
+    // полоса перезарядки под прицелом
+    const rb = $('reloadBar');
+    if (rb) {
+      const rl = !p.dead && p.reloading > 0 && w && w.reload > 0;
+      setCls(rb, 'hidden', !rl);
+      if (rl) {
+        const rf = $('reloadFill');
+        const k = Math.max(0, Math.min(1, 1 - p.reloading / w.reload));
+        if (rf) rf.style.width = (k * 100).toFixed(1) + '%';
+      }
+    }
+    // прицел слегка растворяется при прицеливании
+    setCls(el.crosshair, 'ads', (G.adsK || 0) > 0.55);
+
+    // радар: перерисовываем 10 раз в секунду
+    if (G.time - (G.lastRadar || 0) > 0.1) {
+      G.lastRadar = G.time;
+      drawRadar();
+    }
+    // открытая таблица матча обновляется на лету
+    if (G.scoreboardOpen && G.time - (G._sbT || 0) > 0.25) {
+      G._sbT = G.time;
+      renderScoreboard();
+    }
+
     // таймер раунда / закупки
     if (G.matchActive) {
       const buy = G.phase === 'buy';
@@ -3993,9 +4167,9 @@
 
   // стены радара рисуются один раз на карту в отдельный холст,
   // а не перерисовываются сотнями прямоугольников каждые 0.12 с
-  let radarWallsCanvas = null, radarWallsMap = null, radarWallsSize = 0;
+  let radarWallsCanvas = null, radarWallsMap = null, radarWallsSize = 0, radarWallsRef = null;
   function radarWallsFor(S, half, scale) {
-    if (radarWallsCanvas && radarWallsMap === World.mapId && radarWallsSize === S) return radarWallsCanvas;
+    if (radarWallsCanvas && radarWallsMap === World.mapId && radarWallsSize === S && radarWallsRef === World.colliders) return radarWallsCanvas;
     const rc = document.createElement('canvas');
     rc.width = rc.height = S;
     const y = rc.getContext('2d');
@@ -4007,7 +4181,7 @@
       if (w * h < 40) continue;
       y.fillRect(half + cd.x0 * scale, half + cd.z0 * scale, w, h);
     }
-    radarWallsCanvas = rc; radarWallsMap = World.mapId; radarWallsSize = S;
+    radarWallsCanvas = rc; radarWallsMap = World.mapId; radarWallsSize = S; radarWallsRef = World.colliders;
     return rc;
   }
 
@@ -4179,6 +4353,10 @@
   function awardKillXp(head) {
     const base = 100 + (head ? 50 : 0);
     Profile.addKill(head);
+    if (window.Missions) {
+      const mdone = Missions.onKill(head);
+      if (mdone && mdone.length) showKillBanner('ЗАДАНИЕ ВЫПОЛНЕНО', 'mission', 1200);
+    }
     const statItem = G.me ? Profile.addStatKill(G.me.weapon) : null;
     G.matchKills = (G.matchKills || 0) + 1;
     G.matchXp = (G.matchXp || 0) + base;
@@ -4197,12 +4375,113 @@
     return level;
   }
 
-  function showKillBanner(text) {
+  // Очередь баннеров: серия и мультикилл не перебивают друг друга
+  function showKillBanner(text, kind, dur) {
+    G.bannerQueue = G.bannerQueue || [];
+    // обычная плашка убийства не нужна, если в этот же кадр уже ушёл баннер серии
+    if (!kind && (text === 'ХЕДШОТ' || text === 'ЛИКВИДАЦИЯ') && G._specialBannerAt === G.time) return;
+    if (G.bannerQueue.length > 6) G.bannerQueue.shift();
+    G.bannerQueue.push({ text: text, kind: kind || 'info', dur: dur || 1100 });
+    if (!G.bannerBusy) nextBanner();
+  }
+  function nextBanner() {
     const b = $('killBanner');
-    b.textContent = text;
+    if (!b) return;
+    const q = G.bannerQueue || [];
+    if (!q.length) { G.bannerBusy = false; b.classList.add('hidden'); return; }
+    const item = q.shift();
+    // при длинной очереди показываем быстрее, чтобы не отставать от боя
+    if (q.length > 0) item.dur = Math.round(item.dur * 0.65);
+    G.bannerBusy = true;
+    b.textContent = item.text;
+    b.setAttribute('data-kind', item.kind);
     b.classList.remove('hidden');
+    // перезапуск pop-анимации
+    b.style.animation = 'none';
+    void b.offsetWidth;
+    b.style.animation = '';
     clearTimeout(b._t);
-    b._t = setTimeout(function () { b.classList.add('hidden'); }, 1100);
+    b._t = setTimeout(function () {
+      // короткая пауза, затем следующий баннер из очереди
+      G.bannerBusy = false;
+      if (G.bannerQueue && G.bannerQueue.length) {
+        b.classList.add('hidden');
+        setTimeout(nextBanner, 180);
+      } else {
+        b.classList.add('hidden');
+      }
+    }, item.dur);
+  }
+
+  // Серия и мультикиллы локального игрока
+  function registerLocalKill() {
+    const now = G.time;
+    if (now - (G.lastKillAt === undefined ? -99 : G.lastKillAt) <= 3.2) G.multiN = (G.multiN || 1) + 1;
+    else G.multiN = 1;
+    G.lastKillAt = now;
+    G.streak = (G.streak || 0) + 1;
+    const qBefore = (G.bannerQueue || []).length + (G.bannerBusy ? 1 : 0);
+    if (G.multiN === 2) showKillBanner('ДВОЙНОЕ УБИЙСТВО', 'multi', 1200);
+    else if (G.multiN === 3) showKillBanner('ТРОЙНОЕ УБИЙСТВО', 'multi', 1300);
+    else if (G.multiN >= 4) showKillBanner('МУЛЬТИКИЛЛ ×' + G.multiN, 'legend', 1500);
+    const st = G.streak;
+    if (st === 3) showKillBanner('СЕРИЯ 3 · РАЗОГРЕВ', 'streak', 1100);
+    else if (st === 5) showKillBanner('СЕРИЯ 5 · ХИЩНИК', 'streak', 1200);
+    else if (st === 8) showKillBanner('СЕРИЯ 8 · ЛЕГЕНДА', 'legend', 1600);
+    else if (st > 8 && st % 4 === 0) showKillBanner('СЕРИЯ ' + st + ' · НЕОСТАНОВИМЫЙ', 'legend', 1400);
+    if ((G.bannerQueue || []).length + (G.bannerBusy ? 1 : 0) > qBefore) G._specialBannerAt = G.time;
+  }
+
+  // ----- таблица матча (Tab или тап по счёту) -----
+  function setScoreboard(open) {
+    const sb = $('scoreboard');
+    if (!sb) return;
+    G.scoreboardOpen = !!open;
+    sb.classList.toggle('hidden', !open);
+    if (open) renderScoreboard();
+  }
+  function toggleScoreboardPin() {
+    if (G.state !== 'play') return;
+    G.sbPinned = !G.sbPinned;
+    setScoreboard(G.sbPinned || !!G._sbHeld);
+    Snd.ui();
+  }
+  function renderScoreboard() {
+    const body = $('scoreBody');
+    if (!body) return;
+    const sub = $('sbSub');
+    if (sub) {
+      const mt = isBombMode() ? 'РЫБАБОМБА' : 'БОЙНЯ';
+      const mapN = MAP_NAMES[World.mapId] || '';
+      sub.textContent = (mapN ? mapN + ' · ' : '') + mt + ' · РАУНД ' + (G.round || 1) + '/' + ROUNDS_TOTAL;
+    }
+    const rows = [];
+    G.scores.forEach(function (sc, id) {
+      const pl = G.players.get(id);
+      rows.push({
+        id: id,
+        name: sc.name || (pl && pl.name) || '—',
+        kills: sc.kills || 0, deaths: sc.deaths || 0,
+        me: !!(G.me && id === G.me.id),
+        dead: !!(pl && pl.dead),
+        bot: !!(pl && pl.isBot)
+      });
+    });
+    if (!rows.length && G.me) rows.push({ id: G.me.id, name: G.me.name, kills: 0, deaths: 0, me: true, dead: !!G.me.dead, bot: false });
+    rows.sort(function (a, b) { return b.kills - a.kills || a.deaths - b.deaths || (a.me ? -1 : b.me ? 1 : 0); });
+    body.innerHTML = '';
+    rows.forEach(function (r, i) {
+      const d = document.createElement('div');
+      d.className = 'sb-row' + (r.me ? ' me' : '') + (r.dead ? ' dead' : '');
+      const kd = (r.deaths ? (r.kills / r.deaths) : r.kills).toFixed(2);
+      d.innerHTML = '<span class="sb-rank">' + (i + 1) + '</span>' +
+        '<span class="sb-name"><i class="sb-dot"></i>' + esc(r.name) +
+          (r.me ? '<span class="sb-tag">ВЫ</span>' : (r.bot ? '<span class="sb-tag">БОТ</span>' : '')) + '</span>' +
+        '<span class="sb-k">' + r.kills + '</span>' +
+        '<span>' + r.deaths + '</span>' +
+        '<span>' + kd + '</span>';
+      body.appendChild(d);
+    });
   }
 
   function flashDamage() {
@@ -4231,6 +4510,7 @@
     s.kills += k; s.deaths += d;
     G.scores.set(id, s);
     if (G.me && id === G.me.id) {
+      if (k > 0) registerLocalKill();
       el.scoreVal.textContent = s.kills;
       checkWin();
     }
@@ -4298,6 +4578,10 @@
       : (Profile.data.mode === 'bomb' ? 'bomb' : 'dm');
     G.teamWins = { atk: 0, def: 0 };
     G.roundReason = null;
+    G.streak = 0; G.multiN = 0; G.lastKillAt = -99;
+    G.bannerQueue = []; G.bannerBusy = false;
+    G.sbPinned = false; G._sbHeld = false; setScoreboard(false);
+    G.adsK = 0; G.vmAdsK = 0; G.camRoll = 0;
 
     // карта: в онлайне детерминированно из кода комнаты, в тренировке — из выбора
     const mapId = pickMap();
@@ -4343,6 +4627,7 @@
     // новый раунд всегда убирает карточку итогов предыдущего
     hideRoundEnd();
     G.round = n;
+    G.streak = 0; G.multiN = 0;
     G.phase = 'buy';
     G.buyTime = BUY_TIME;
     G.roundTime = ROUND_TIME;
@@ -5187,6 +5472,9 @@
   function endMatch() {
     G.matchActive = false;
     G.state = 'menu';
+    G.sbPinned = false; G._sbHeld = false; setScoreboard(false);
+    G.streak = 0; G.multiN = 0; G.bannerQueue = []; G.bannerBusy = false;
+    const kb = $('killBanner'); if (kb) kb.classList.add('hidden');
     G.quickMatch = false;
     G.searchDone = false;
     G.phase = 'idle';
@@ -5208,7 +5496,7 @@
   }
 
   function hideScreens() {
-    ['menu', 'lobby', 'pause', 'profile', 'summary', 'settings', 'tutorial'].forEach(function (id) {
+    ['menu', 'lobby', 'pause', 'profile', 'summary', 'settings', 'tutorial', 'missions'].forEach(function (id) {
       $(id).classList.add('hidden');
     });
   }
@@ -5331,7 +5619,24 @@
     G.lastFrame = ts;
     if (dt > 0.06) dt = 0.06;
 
-    if (G.sky) G.sky.material.uniforms.uTime.value = ts * 0.001;
+    const tSec = ts * 0.001;
+    if (G.sky) G.sky.material.uniforms.uTime.value = tSec;
+    // вода, лужи и мерцание ламп живут и в меню
+    if (window.World && World.update) World.update(tSec, dt);
+    if (window.Weather) Weather.update(dt, tSec, G.state === 'play' && G.me ? G.camera.position : null);
+    if (G.sun && G.sunOffset) {
+      if (G.state === 'play' && G.me && !G.me.dead) {
+        G._shHalf = 24;
+        const sx2 = G.me.pos.x, sz2 = G.me.pos.z;
+        if (!G._shX || Math.abs(sx2 - G._shX) > 0.25 || Math.abs(sz2 - G._shZ) > 0.25) {
+          G._shX = sx2; G._shZ = sz2;
+          updateSunShadow(sx2, sz2, 24);
+        }
+      } else if (G._shHalf !== 32) {
+        G._shHalf = 32; G._shX = 0; G._shZ = 0;
+        updateSunShadow(0, 0, 32);
+      }
+    }
 
     if (G.state === 'play') update(dt);
     if (G.fpsAcc === undefined) { G.fpsAcc = 0; G.fpsN = 0; }
@@ -5633,17 +5938,22 @@
       if (e.code === 'KeyX' && !e.repeat) dropCurrentWeapon();
       if (e.code === 'Space') { input.jump = true; e.preventDefault(); }
       if (e.code === 'ControlLeft' || e.code === 'KeyC') input.crouch = true;
-      if (e.code === 'Tab') e.preventDefault();
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        if (!e.repeat) { G._sbHeld = true; setScoreboard(true); }
+      }
     });
     window.addEventListener('keyup', function (e) {
       keys[e.code] = false;
       if (e.code === 'KeyE') input.use = false;
       if (e.code === 'ControlLeft' || e.code === 'KeyC') input.crouch = false;
+      if (e.code === 'Tab') { G._sbHeld = false; if (!G.sbPinned) setScoreboard(false); }
     });
 
     window.addEventListener('blur', function () {
       for (const k in keys) delete keys[k];
       input.mz = 0; input.mx = 0; input.fire = false;
+      if (G._sbHeld) { G._sbHeld = false; if (!G.sbPinned && G.state === 'play') setScoreboard(false); }
     });
 
     canvas.addEventListener('click', function () {
@@ -5840,6 +6150,7 @@
       if (s.vol !== undefined) { G.vol = s.vol; $('volInput').value = s.vol; }
       if (s.fov) { G.fov = s.fov; $('fovInput').value = s.fov; }
       if (s.invert !== undefined) G.invertY = !!s.invert;
+      if (s.dmg !== undefined) G.showDmg = !!s.dmg;
       if (s.ch) G.chColor = s.ch;
       if (s.controls) G.controlsMode = s.controls;
     } catch (e) { }
@@ -5849,7 +6160,7 @@
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
         name: $('nameInput').value, sens: G.sens, quality: G.quality,
-        vol: G.vol, fov: G.fov, invert: G.invertY, ch: G.chColor, controls: G.controlsMode || 'auto'
+        vol: G.vol, fov: G.fov, invert: G.invertY, dmg: G.showDmg !== false, ch: G.chColor, controls: G.controlsMode || 'auto'
       }));
     } catch (e) { }
   }
@@ -5867,6 +6178,8 @@
     if ($('fovVal')) $('fovVal').textContent = (G.fov || 74) + '°';
     const inv = $('invertBtn');
     if (inv) inv.classList.toggle('on', !!G.invertY);
+    const dnb = $('dmgNumBtn');
+    if (dnb) dnb.classList.toggle('on', G.showDmg !== false);
     const ch = G.chColor || '#eafff0';
     document.getElementById('crosshair').style.setProperty('--ch', ch);
     const chips = document.querySelectorAll('#chPick .chip');
@@ -5891,17 +6204,19 @@
   const QUALITY = [
     { name: 'Низкая',  shadows: false, shadowSize: 512,  fogMul: 0.55, dust: false },
     { name: 'Средняя', shadows: true,  shadowSize: 1024, fogMul: 1.0,  dust: true },
-    { name: 'Высокая', shadows: true,  shadowSize: 2048, fogMul: 1.25, dust: true }
+    { name: 'Высокая', shadows: true,  shadowSize: 2048, fogMul: 1.25, dust: true },
+    { name: 'Ультра',  shadows: true,  shadowSize: 4096, fogMul: 1.35, dust: true }
   ];
 
   function applyQuality(q) {
-    q = Math.max(0, Math.min(2, q | 0));
+    q = Math.max(0, Math.min(3, q | 0));
     G.quality = q;
     const cfg = QUALITY[q];
     const dpr = window.devicePixelRatio || 1;
     const pr = q === 0 ? 0.6
       : q === 1 ? Math.min(dpr, G.isMobile ? 1.0 : 1.25)
-        : (G.isMobile ? Math.min(Math.max(dpr, 1.0), 1.5) : Math.min(Math.max(dpr, 1.5), 2));
+      : q === 2 ? (G.isMobile ? Math.min(Math.max(dpr, 1.0), 1.6) : Math.min(Math.max(dpr, 1.5), 2))
+      : (G.isMobile ? Math.min(Math.max(dpr, 1.25), 1.75) : Math.min(Math.max(dpr, 1.75), 2));
 
     G.basePR = pr;
     G.adaptiveScale = 1;
@@ -5911,8 +6226,8 @@
 
     G.renderer.shadowMap.enabled = cfg.shadows;
     G.sun.castShadow = cfg.shadows;
-    // на телефоне высокое качество сохраняет тени, но карта теней 1024 вместо 2048
-    const shadowSize = (G.isMobile && q >= 2) ? 1024 : cfg.shadowSize;
+    // на телефоне высокое качество сохраняет тени, но карта теней меньше десктопной
+    const shadowSize = G.isMobile ? (q >= 3 ? 1536 : q >= 2 ? 1024 : cfg.shadowSize) : cfg.shadowSize;
     G.sun.shadow.mapSize.set(shadowSize, shadowSize);
     if (G.sun.shadow.map) {
       G.sun.shadow.map.dispose();
@@ -5928,6 +6243,7 @@
       PostFX.setEnabled(q >= 1, q >= 2 ? 'bloom' : 'grade', samples);
       PostFX.setSize(window.innerWidth, window.innerHeight, G.renderer.getPixelRatio());
     }
+    if (window.Weather) Weather.setQuality(q);
     if (World.theme) applyTheme();
 
     G.scene.traverse(function (o) {
@@ -6206,6 +6522,28 @@
       renderProfileBar();
     });
 
+    const btnMissions = $('btnMissions');
+    if (btnMissions) btnMissions.addEventListener('click', function () {
+      Snd.resume(); Snd.ui();
+      renderMissionsScreen();
+      showScreen('missions');
+    });
+    const btnMissionsBack = $('btnMissionsBack');
+    if (btnMissionsBack) btnMissionsBack.addEventListener('click', function () {
+      Snd.ui();
+      showScreen('menu');
+      renderProfileBar();
+    });
+    const dmgNumBtn = $('dmgNumBtn');
+    if (dmgNumBtn) dmgNumBtn.addEventListener('click', function () {
+      G.showDmg = G.showDmg === false;
+      syncSettingsUi();
+      saveSettings();
+      Snd.ui();
+    });
+    const tbScoreBtn = $('tbScore');
+    if (tbScoreBtn) tbScoreBtn.addEventListener('click', function () { toggleScoreboardPin(); });
+
     $('btnAgain').addEventListener('click', function () {
       Snd.ui();
       startMatch(false);
@@ -6411,6 +6749,60 @@
     $('pbXp').textContent = li.inLevel + ' / ' + li.need;
     const pf = $('pbFish');
     if (pf) pf.textContent = Profile.fish();
+    renderMissionsBadge();
+  }
+
+  function renderMissionsBadge() {
+    const dot = $('missionsDot');
+    if (!dot) return;
+    const n = window.Missions ? Missions.claimableCount() : 0;
+    dot.classList.toggle('hidden', n <= 0);
+  }
+
+  function updateMissionsTimer() {
+    const t = $('missionsTimer');
+    if (!t || !window.Missions) return;
+    const ms = Missions.timeLeft();
+    const h = Math.floor(ms / 3600000), mn = Math.floor((ms % 3600000) / 60000);
+    t.textContent = 'СБРОС ЧЕРЕЗ ' + h + ' Ч ' + (mn < 10 ? '0' : '') + mn + ' МИН';
+  }
+
+  function renderMissionsScreen() {
+    const box = $('missionsList');
+    if (!box || !window.Missions) return;
+    const items = Missions.list();
+    box.innerHTML = '';
+    items.forEach(function (m) {
+      const card = document.createElement('div');
+      card.className = 'mission' + (m.done ? ' done' : '') + (m.claimed ? ' claimed' : '');
+      const pct = Math.round(Math.min(1, m.progress / m.goal) * 100);
+      let btn;
+      if (m.claimed) btn = '<button class="m-btn got" disabled>ПОЛУЧЕНО</button>';
+      else if (m.canClaim) btn = '<button class="m-btn" data-mid="' + m.id + '">ЗАБРАТЬ<span class="m-reward">+' + m.reward + ' РЫБОК</span></button>';
+      else btn = '<button class="m-btn wait" disabled>В ПРОЦЕССЕ</button>';
+      card.innerHTML =
+        '<div class="m-icon">' + m.icon + '</div>' +
+        '<div class="m-body">' +
+          '<div class="m-title">' + esc(m.title) + '</div>' +
+          '<div class="m-desc">' + esc(m.desc) + '</div>' +
+          '<div class="m-track"><i style="width:' + pct + '%"></i></div>' +
+          '<div class="m-num">' + m.progress + ' / ' + m.goal + ' · награда ' + m.reward + ' рыбок</div>' +
+        '</div>' + btn;
+      box.appendChild(card);
+    });
+    const btns = box.querySelectorAll('.m-btn[data-mid]');
+    for (let i = 0; i < btns.length; i++) {
+      btns[i].addEventListener('click', function () {
+        const id = this.getAttribute('data-mid');
+        const got = Missions.claim(id);
+        if (got > 0) {
+          Snd.buy();
+          renderMissionsScreen();
+          renderProfileBar();
+        }
+      });
+    }
+    updateMissionsTimer();
   }
 
   function renderCatPick() {
@@ -6464,6 +6856,11 @@
     const totalXp = (G.matchXp || 0) + bonus;
     const xpRes = Profile.addXp(bonus);
     const matchGain = Profile.addMatch(won, G.matchKills || 0);
+    G._missionDone = 0;
+    if (window.Missions) {
+      const mdone = Missions.onMatch(!!won);
+      G._missionDone = mdone && mdone.length ? mdone.length : 0;
+    }
     const fishGain = (matchGain.fish || 0) + (xpRes.fish || 0);
     const li = Profile.levelInfo();
 
@@ -6474,7 +6871,8 @@
       '<div>РЫБКИ<b>+' + fishGain + '</b></div>' +
       '<div>ХЕДШОТЫ<b>' + (G.matchHeadshots || 0) + '</b></div>' +
       '<div>РАУНДЫ<b>' + (G.roundWins || 0) + ' / ' + (G.roundLoses || 0) + '</b></div>' +
-      '<div>K/D<b>' + ((G.matchDeaths || 0) ? ((G.matchKills || 0) / G.matchDeaths).toFixed(2) : (G.matchKills || 0)) + '</b></div>';
+      '<div>K/D<b>' + ((G.matchDeaths || 0) ? ((G.matchKills || 0) / G.matchDeaths).toFixed(2) : (G.matchKills || 0)) + '</b></div>' +
+      (G._missionDone ? '<div>ЗАДАНИЯ<b>ВЫПОЛНЕНО ' + G._missionDone + '</b></div>' : '');
     $('sumXp').textContent = '+' + totalXp + ' XP';
     $('sumFill').style.width = Math.round(li.pct * 100) + '%';
     $('sumLevel').textContent = 'УРОВЕНЬ ' + li.level + ' · ' + li.inLevel + ' / ' + li.need;
@@ -6807,6 +7205,9 @@
   G._assignCarrier = assignCarrier;
   G._updateBomb = updateBomb;
   G._startMatch = startMatch;
+  G._setScoreboard = setScoreboard;
+  G._renderMissions = renderMissionsScreen;
+  G._showDmgNumber = showDamageNumber;
   G._bombSquadOk = bombSquadOk;
   G._lobbyBombMode = lobbyBombMode;
   G._dropWeapons = dropWeapons;
@@ -6848,6 +7249,8 @@
   G._raySphere = raySphere;
   G._buildViewmodel = buildViewmodel;
   G._damage = damageLocal;
+  G._applyDamage = applyDamage;
+  G._showSummary = showSummary;
   G._reload = startReload;
   G._switch = switchWeapon;
   G._renderFrame = function () {

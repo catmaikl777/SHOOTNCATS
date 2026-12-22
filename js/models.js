@@ -123,14 +123,20 @@ window.Models = (function () {
   }
 
   function furMaterial(color) {
-    return new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshPhysicalMaterial({
       color: color,
       map: Tex.get('fur'),
       bumpMap: Tex.bump('fur'),
       bumpScale: 0.008,
       roughness: 0.94,
-      metalness: 0.0
+      metalness: 0.0,
+      sheen: 0.18,
+      sheenColor: new THREE.Color(0xffc59a),
+      sheenRoughness: 0.72,
+      clearcoat: 0.025,
+      clearcoatRoughness: 0.8
     });
+    return mat;
   }
 
   function catMats(idx) {
@@ -337,14 +343,24 @@ window.Models = (function () {
     const rimCol = noArms && !glowI ? 0x141a21 : glowCol;
     const rimI = noArms && !glowI ? 0.36 : glowI;
     function weaponMat(color, map, rough, metalness, emMul) {
-      return new THREE.MeshStandardMaterial({
+      const shiny = metalness > 0.4 && !!THREE.MeshPhysicalMaterial;
+      const opts = {
         color: map ? 0xffffff : color,
         map: map || null,
         roughness: rough,
         metalness: metalness,
         emissive: rimCol,
         emissiveIntensity: rimI * emMul
-      });
+      };
+      // оружейная сталь получает лаковый слой: вьюмодель ловит блики лампы
+      // и выглядит «дорого» даже на процедурных текстурах
+      if (shiny) {
+        opts.clearcoat = metalness > 0.7 ? 0.55 : 0.35;
+        opts.clearcoatRoughness = Math.min(0.5, rough * 0.7);
+        opts.envMapIntensity = 1.15;
+      }
+      const m = shiny ? new THREE.MeshPhysicalMaterial(opts) : new THREE.MeshStandardMaterial(opts);
+      return m;
     }
     const metal = weaponMat(sc.metal, maps && maps.metal,
       sc.metalRough !== undefined ? sc.metalRough : 0.42,
@@ -951,6 +967,50 @@ window.Models = (function () {
     const gunMount = new THREE.Group();
     gunMount.position.set(0.15, 1.12, -0.38);
     upper.add(gunMount);
+
+    // ---------- premium silhouette pass ----------
+    // Дорогой читаемый силуэт: фасетированные наплечники, пластины брони,
+    // швы и светящийся идентификатор. Все детали остаются частью рига.
+    const armor = new THREE.MeshPhysicalMaterial({
+      color: mt.vest.color,
+      roughness: 0.48,
+      metalness: 0.42,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.24,
+      envMapIntensity: 1.15
+    });
+    const armorDark = new THREE.MeshStandardMaterial({
+      color: 0x15191f, roughness: 0.62, metalness: 0.55,
+      emissive: 0x05070a, emissiveIntensity: 0.3
+    });
+    const trim = new THREE.MeshStandardMaterial({
+      color: mt.c.accent, roughness: 0.28, metalness: 0.5,
+      emissive: mt.c.accent, emissiveIntensity: 0.16
+    });
+    function plate(w, h, d, x, y, z, mat, parent) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      p.position.set(x, y, z); p.castShadow = true; p.receiveShadow = true;
+      (parent || upper).add(p); return p;
+    }
+    // raised chest plate with bevel-like layered construction
+    plate(0.23, 0.22, 0.035, 0, 1.14, -0.218, armor, upper);
+    plate(0.16, 0.12, 0.012, 0, 1.14, -0.241, armorDark, upper);
+    plate(0.09, 0.012, 0.006, 0, 1.19, -0.251, trim, upper);
+    // shoulder shells follow the arm pivot and make factions readable at distance
+    [-1, 1].forEach(function (s) {
+      const sh = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 8), armor);
+      sh.scale.set(1.15, 0.62, 0.82); sh.position.set(s * 0.205, 1.285, -0.015);
+      sh.rotation.z = s * 0.16; sh.castShadow = true; upper.add(sh);
+      const stripe = plate(0.012, 0.075, 0.018, s * 0.205, 1.29, -0.094, trim, upper);
+      stripe.rotation.z = s * 0.16;
+    });
+    // compact comms backpack and collar hardware (visible in profile / third person)
+    plate(0.22, 0.26, 0.085, 0, 1.12, 0.15, armorDark, upper);
+    const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.012, 8, 24), trim);
+    collarRing.rotation.x = Math.PI / 2; collarRing.position.set(0, 1.315, -0.01);
+    collarRing.castShadow = true; upper.add(collarRing);
+    const comm = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.07, 0.018), trim);
+    comm.position.set(0.135, 1.36, 0.01); comm.rotation.z = -0.35; comm.castShadow = true; upper.add(comm);
 
     // позиции для попаданий
     root.userData.parts = {

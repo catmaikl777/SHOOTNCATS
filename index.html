@@ -46,6 +46,10 @@
   <div id="xpPop" class="hidden">+100 XP</div>
 
   <div id="killfeed"></div>
+  <div id="dmgNumbers"></div>
+
+  <div id="radar"><canvas id="radarCanvas" width="248" height="248"></canvas></div>
+  <div id="reloadBar" class="hidden"><i id="reloadFill"></i><span>ПЕРЕЗАРЯДКА</span></div>
 
   <div id="bottomLeft">
     <div id="blMain">
@@ -114,6 +118,17 @@
       <div class="re-money" id="reMoney">+$0</div>
       <div class="re-next">СЛЕДУЮЩИЙ РАУНД ЧЕРЕЗ <b id="reNext">6</b></div>
     </div>
+  </div>
+
+  <!-- ============ SCOREBOARD ============ -->
+  <div id="scoreboard" class="hidden">
+    <div class="sb-head">
+      <div class="sb-title">ТАБЛИЦА МАТЧА</div>
+      <div class="sb-sub" id="sbSub">—</div>
+    </div>
+    <div class="sb-cols"><span>#</span><span>ИГРОК</span><span>У</span><span>С</span><span>K/D</span></div>
+    <div id="scoreBody"></div>
+    <div class="sb-foot">TAB или тап по счёту — закрыть</div>
   </div>
 </div>
 
@@ -206,6 +221,7 @@
         <button id="btnJoin" class="btn small">ВОЙТИ</button>
       </div>
 
+      <button id="btnMissions" class="btn small">ЕЖЕДНЕВНЫЕ ЗАДАНИЯ<i id="missionsDot" class="dot hidden"></i></button>
       <button id="btnMarket" class="btn small">РЫНОК И СКИНЫ</button>
       <button id="btnSettings" class="btn small">НАСТРОЙКИ</button>
 
@@ -257,13 +273,18 @@
 
     <div class="menu-card">
       <label class="range"><span>Чувствительность</span><input id="sensInput" type="range" min="0.3" max="3" step="0.05" value="1"><b id="sensVal">1.00</b></label>
-      <label class="range"><span>Графика</span><input id="qualInput" type="range" min="0" max="2" step="1" value="1"><b id="qualVal">Средняя</b></label>
+      <label class="range"><span>Графика</span><input id="qualInput" type="range" min="0" max="3" step="1" value="1"><b id="qualVal">Средняя</b></label>
       <label class="range"><span>Звук</span><input id="volInput" type="range" min="0" max="1" step="0.05" value="0.9"><b id="volVal">90%</b></label>
       <label class="range"><span>Обзор (FOV)</span><input id="fovInput" type="range" min="60" max="95" step="1" value="74"><b id="fovVal">74°</b></label>
 
       <div class="switch-row">
         <span>Инверсия мыши по Y</span>
         <button id="invertBtn" class="switch"><i></i></button>
+      </div>
+
+      <div class="switch-row">
+        <span>Числа урона</span>
+        <button id="dmgNumBtn" class="switch on"><i></i></button>
       </div>
 
       <div class="pick-row">
@@ -318,6 +339,16 @@
       <div class="tut-row"><b>5</b><span>Кнопки можно перетащить и увеличить: НАСТРОЙКИ → НАСТРОИТЬ КНОПКИ. Пауза — справа сверху.</span></div>
       <button id="btnTutorialOk" class="btn primary">ПОНЯТНО</button>
     </div>
+  </div>
+</div>
+
+<!-- ============ MISSIONS ============ -->
+<div id="missions" class="screen hidden">
+  <div class="menu-inner narrow">
+    <h2 class="screen-title">ЕЖЕДНЕВНЫЕ ЗАДАНИЯ</h2>
+    <div class="missions-meta"><span>Награда — рыбки для рынка и кейсов</span><b id="missionsTimer">СБРОС —</b></div>
+    <div id="missionsList" class="missions-list"></div>
+    <div class="btn-row"><button id="btnMissionsBack" class="btn primary">НАЗАД</button></div>
   </div>
 </div>
 
@@ -445,12 +476,14 @@
 <script src="js/map.js"></script>
 <script src="js/models.js"></script>
 <script src="js/postfx.js"></script>
+<script src="js/weather.js"></script>
 <script src="js/net.js"></script>
 <script src="js/net-fb.js"></script>
 <script src="js/net-rtc.js"></script>
 <script src="js/voice.js"></script>
 <script src="js/skins.js"></script>
 <script src="js/profile.js"></script>
+<script src="js/missions.js"></script>
 <script src="js/cases.js"></script>
 <script src="js/game.js"></script>
 <script src="js/market.js"></script>
