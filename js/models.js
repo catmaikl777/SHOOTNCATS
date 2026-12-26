@@ -233,6 +233,19 @@ window.Models = (function () {
       g.add(m);
       return m;
     }
+    if (kind === 'bazooka') {
+      part(0.11, 0.11, 0.95, 0, 0, 0, metal);
+      part(0.12, 0.12, 0.1, 0, 0, -0.5, dark);
+      part(0.05, 0.1, 0.06, 0, -0.1, 0.05, wood);
+      g.rotation.z = Math.PI / 2;
+      g.position.y = 0.1;
+      return g;
+    }
+    if (kind === 'grenade') {
+      part(0.11, 0.11, 0.13, 0, 0, 0, dark);
+      g.position.y = 0.07;
+      return g;
+    }
     const pistol = kind === 'pistol' || kind === 'groza' || kind === 'whirlwind' || kind === 'hornet';
     if (pistol) {
       const long = kind === 'whirlwind' || kind === 'hornet';
@@ -426,6 +439,32 @@ window.Models = (function () {
       return g;
     }
 
+    if (kind === 'bazooka') {
+      // ---------- базука: длинная труба на плече ----------
+      const tubeMat = new THREE.MeshStandardMaterial({ color: 0x4c5a44, roughness: 0.62, metalness: 0.35, emissive: rimCol, emissiveIntensity: rimI });
+      cyl(0.055, 0.055, 0.95, 0, 0.05, -0.2, tubeMat, g, 12);
+      cyl(0.075, 0.055, 0.12, 0, 0.05, -0.72, dark, g, 12);
+      cyl(0.075, 0.075, 0.05, 0, 0.05, 0.3, dark, g, 12);
+      bx(0.03, 0.11, 0.06, 0, -0.06, 0.05, wood, g);
+      bx(0.024, 0.09, 0.05, 0, -0.03, -0.26, dark, g);
+      bx(0.03, 0.05, 0.05, 0, 0.125, -0.1, dark, g);
+      paw(0.006, -0.06, 0.06, -0.3, 0.1, 0.1, true);
+      paw(-0.012, -0.04, -0.26, 0.05, -0.15, -0.15, false);
+      forearm(0.035, -0.2, 0.2, -1.0);
+      forearm(-0.105, -0.2, -0.1, -1.15);
+      g.userData.muzzle = new THREE.Vector3(0, 0.05, -0.8);
+      g.userData.kick = 2.2;
+      return g;
+    }
+    if (kind === 'grenade') {
+      sph(0.06, 0, 0.02, -0.04, dark, g, 12);
+      bx(0.026, 0.012, 0.026, 0, 0.085, -0.04, steel, g);
+      paw(0.002, -0.045, 0.05, -0.2, 0.08, 0.1, true);
+      forearm(0.03, -0.15, 0.16, 0.5, 0.14);
+      g.userData.muzzle = new THREE.Vector3(0, 0.05, -0.08);
+      g.userData.kick = 0.3;
+      return g;
+    }
     if (kind === 'shotgun') {
       // ---------- дробовик ----------
       bx(0.05, 0.075, 0.26, 0, 0, 0.02, metal, g);             // коробка

@@ -102,11 +102,28 @@
     shotgun: {
       id: 'shotgun', name: 'ТОЗ-97', cat: 'shotgun', price: 1800, slot: 'primary',
       mag: 6, reserve: 24, rpm: 75, auto: false,
-      dmg: 9, headMul: 2.2, range: 30, spreadHip: 4.6, spreadAim: 3.1,
+      dmg: 18, headMul: 2.2, range: 30, spreadHip: 4.6, spreadAim: 3.1,
       moveSpread: 1.4, recoil: 1.7, reload: 3.4, kick: 1.6, sound: 'shotgun',
       pellets: 8, falloff: 0.965
     },
 
+    // ---------- ТЯЖЁЛОЕ ----------
+    bazooka: {
+      id: 'bazooka', name: 'БАЗУКА', cat: 'heavy', price: 5000, slot: 'primary',
+      mag: 2, reserve: 0, rpm: 45, auto: false,
+      dmg: 260, headMul: 1, range: 150, spreadHip: 1.8, spreadAim: 1.0,
+      moveSpread: 1.2, recoil: 2.6, reload: 8.0, kick: 2.4, sound: 'rocket',
+      pellets: 1, falloff: 1, moveMul: 0.55, rocket: true, rocketSpeed: 22,
+      blast: 6.5, vm: { s: 0.95, x: 0.21, y: -0.19, z: -0.85 }
+    },
+    // ---------- ГРАНАТА (виртуальный слот: свайп вверх) ----------
+    grenade: {
+      id: 'grenade', name: 'ГРАНАТА', cat: 'nade', price: 0, slot: 'nade',
+      mag: 1, reserve: 0, rpm: 30, auto: false,
+      dmg: 0, headMul: 1, range: 0, spreadHip: 0, spreadAim: 0,
+      moveSpread: 0, recoil: 0, reload: 0.6, kick: 0.25, sound: 'melee',
+      pellets: 0, throwable: true
+    },
     knife: {
       id: 'knife', name: 'НОЖ', cat: 'knife', price: 0, slot: 'knife',
       mag: 1, reserve: 0, rpm: 150, auto: false,
@@ -130,6 +147,13 @@
     }
   };
 
+  // ГРАНАТЫ: 4 типа, в бой можно взять 1 любую
+  const GRENADES = {
+    flash: { id: 'flash', name: 'ФЛЭШКА', price: 300, fuse: 1.8, radius: 9, blind: 3, desc: 'СЛЕПИТ НА 3 СЕК · ЗВОН В УШАХ' },
+    he: { id: 'he', name: 'HE', price: 500, fuse: 2.0, radius: 5.5, dmg: 110, desc: 'ОСКОЛОЧНАЯ · УРОН ПО ПЛОЩАДИ' },
+    smoke: { id: 'smoke', name: 'СМОУК', price: 700, fuse: 1.6, radius: 3.4, life: 10, desc: 'ДЫМ 10 СЕК · В НЁМ ТЕБЯ НЕ ВИДНО' },
+    molotov: { id: 'molotov', name: 'МОЛОТОВ', price: 900, fuse: 0, radius: 2.6, life: 10, dps: 16, desc: 'ОГОНЬ 10 СЕК НА ГОРИЗОНТАЛЬНОЙ ПОВЕРХНОСТИ' }
+  };
   const KNIFE_SLOT_IDS = ['knife', 'claws', 'karambit'];
   function isKnifeId(id) {
     const w = WEAPONS[id];
@@ -150,7 +174,9 @@
     { id: 'rifle', name: 'АВТОМАТЫ' },
     { id: 'lmg', name: 'ПУЛЕМЁТЫ' },
     { id: 'sniper', name: 'СНАЙПЕРКА' },
-    { id: 'shotgun', name: 'ДРОБОВИК' }
+    { id: 'shotgun', name: 'ДРОБОВИК' },
+    { id: 'heavy', name: 'ТЯЖЁЛОЕ' },
+    { id: 'nade', name: 'ГРАНАТЫ' }
   ];
 
   const DEFAULT_PISTOL = 'pistol';
@@ -657,6 +683,7 @@
         pistol: { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve }
       }, knifeState()),
       reloading: 0, nextShot: 0, recoilIdx: 0,
+      nadeType: null, nadeCount: 0, blindT: 0,
       recPitch: 0, recYaw: 0,
       model: null, palette: 0,
       walkPhase: 0, speed2d: 0, lastPos: new THREE.Vector3(),
@@ -1095,6 +1122,7 @@
     p.reloading = 0;
     p.nextShot = 0;
     p.fireLatch = false;
+    p.nadeType = null; p.nadeCount = 0; p._prevWeapon = null;
   }
 
   // пополнить патроны и сохранить купленное между раундами
@@ -1127,6 +1155,7 @@
     p.reloading = 0;
     p.nextShot = 0;
     p.fireLatch = false;
+    if (p.nadeType) p.nadeCount = 1;
   }
   // ============================================================
   //  ОРУЖИЕ НА ЗЕМЛЕ: ВЫПАДЕНИЕ И ПОДБОР
@@ -1252,7 +1281,7 @@
     if (!p || p.dead || G.state !== 'play') return false;
     const id = p.weapon;
     const w = WEAPONS[id];
-    if (!w || w.slot === 'knife' || !p.owned || p.owned.indexOf(id) < 0) return false;
+    if (!w || w.slot === 'knife' || w.throwable || !p.owned || p.owned.indexOf(id) < 0) return false;
     const st = p.weapons[id] || { ammo: 0, reserve: 0 };
     // в онлайне дроп создаёт хост, иначе у клиентов разъедутся позиции
     if (G.mode === 'online' && !isHost()) {
@@ -1353,8 +1382,13 @@
   function equipWeapon(id) {
     const p = G.me;
     const w = WEAPONS[id];
-    if (!p || !w || !ownsWeapon(p, id)) return;
+    if (!p || !w) return;
+    if (id === 'grenade') { if (!p.nadeCount) return; }
+    else if (!ownsWeapon(p, id)) return;
     const changed = p.weapon !== id;
+    if (changed && p.weapon && p.weapon !== 'grenade' && WEAPONS[p.weapon] && !WEAPONS[p.weapon].throwable) {
+      p._prevWeapon = p.weapon;
+    }
     p.weapon = id;
     p.nextShot = 0;
     p.reloading = 0;
@@ -1367,10 +1401,11 @@
   function startReload() {
     const p = G.me;
     const w = currentWeapon();
+    if (!w || w.throwable || w.melee) return;
     const st = p.weapons[p.weapon];
     if (p.reloading > 0) return;
     if (st.ammo >= w.mag) return;
-    if (st.reserve <= 0) return;
+    // запас патронов (серые цифры) бесконечный — перезарядка доступна всегда
     G.vmInspectT = 0;
     p.reloading = w.reload;
     Snd.reload(p.weapon);
@@ -1451,10 +1486,7 @@
         p.reloading = 0;
         const w = currentWeapon();
         const st = p.weapons[p.weapon];
-        const need = w.mag - st.ammo;
-        const take = Math.min(need, st.reserve);
-        st.ammo += take;
-        st.reserve -= take;
+        st.ammo = w.mag;
         updateAmmoHud();
       }
     }
@@ -1462,6 +1494,15 @@
     if (input.reload) { input.reload = false; startReload(); }
 
     const wNow = currentWeapon();
+    if (wNow.throwable) {
+      if (input.fire && G.time >= p.nextShot) {
+        throwGrenade(p);
+        input.fire = false;
+      }
+      updateViewmodel(dt);
+      updateScope(dt);
+      return;
+    }
     if (wNow.melee) {
       if (input.fire && G.time >= p.nextShot) {
         meleeAttack(p, wNow);
@@ -1498,6 +1539,7 @@
     const w = currentWeapon();
     const st = p.weapons[p.weapon];
     if (G.time < p.nextShot) return;
+    if (w.throwable) { throwGrenade(p); return; }
     if (st.ammo <= 0) {
       p.nextShot = G.time + 0.25;
       Snd.empty();
@@ -1535,6 +1577,7 @@
   function fireShot(p, w, st) {
     st.ammo--;
     updateAmmoHud();
+    if (w.rocket) { fireRocket(p, w); return; }
 
     const origin = G.camera.position.clone();
     const baseDir = new THREE.Vector3(0, 0, -1).applyQuaternion(G.camera.quaternion);
@@ -1610,6 +1653,336 @@
       });
     }
     kickViewmodel(w.kick);
+  }
+
+  // ============================================================
+  //  РАКЕТЫ И ГРАНАТЫ: физика, взрывы, зоны дыма/огня, слепота
+  // ============================================================
+  function ensureProjState() {
+    if (!G.projectiles) G.projectiles = [];
+    if (!G.zones) G.zones = [];
+    if (!G.blasts) G.blasts = [];
+    if (G.blindT === undefined) G.blindT = 0;
+  }
+
+  function makeFxSprite(tex, color, additive) {
+    return new THREE.Sprite(new THREE.SpriteMaterial({
+      map: Tex.sprite(tex), color: color || 0xffffff, transparent: true, opacity: 0, depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending
+    }));
+  }
+
+  function spawnBlast(x, y, z, size, color, add) {
+    ensureProjState();
+    const s = makeFxSprite('flash', color, add !== false);
+    s.position.set(x, y, z);
+    s.scale.setScalar(size * 0.4);
+    s.material.opacity = 0.95;
+    G.scene.add(s);
+    G.blasts.push({ sprite: s, t: 0, max: 0.32, size: size });
+  }
+
+  function spawnPuffFx(x, y, z, color, size) {
+    ensureProjState();
+    const s = makeFxSprite('smoke', color || 0x777777, false);
+    s.position.set(x, y, z);
+    s.scale.setScalar(size || 1.4);
+    s.material.opacity = 0.6;
+    G.scene.add(s);
+    G.blasts.push({ sprite: s, t: 0, max: 0.9, size: size || 1.4, smoke: true });
+  }
+
+  function fireRocket(p, w) {
+    const origin = G.camera.position.clone();
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(G.camera.quaternion);
+    const s = (aiming() ? w.spreadAim : w.spreadHip) * Math.PI / 180 * 0.35;
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(G.camera.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(G.camera.quaternion);
+    dir.addScaledVector(right, (Math.random() - 0.5) * s).addScaledVector(up, (Math.random() - 0.5) * s).normalize();
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 8),
+      new THREE.MeshStandardMaterial({ color: 0x4d5a48, roughness: 0.6, metalness: 0.4 }));
+    body.rotation.x = Math.PI / 2; group.add(body);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 8),
+      new THREE.MeshStandardMaterial({ color: 0xa33322, roughness: 0.5 }));
+    tip.rotation.x = -Math.PI / 2; tip.position.z = -0.28; group.add(tip);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: Tex.sprite('flash'), color: 0xffb060, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9
+    }));
+    glow.scale.setScalar(0.5); glow.position.z = 0.28; group.add(glow);
+    const start = origin.clone().addScaledVector(dir, 0.8);
+    const endPt = origin.clone().addScaledVector(dir, 60);
+    const vel = dir.clone().multiplyScalar(w.rocketSpeed || 22);
+    group.position.copy(start);
+    G.scene.add(group);
+    ensureProjState();
+    G.projectiles.push({
+      kind: 'rocket', type: 'rocket', pos: start, vel: vel, mesh: group,
+      fuse: 5.0, blast: w.blast || 6.5, dmg: w.dmg || 260,
+      ownerId: p.id, ownerName: p.name, weaponId: 'bazooka'
+    });
+    Snd.shot('rocket', 0, 0, true);
+    spawnFlash(origin, origin.clone().addScaledVector(dir, 4));
+    kickViewmodel(w.kick);
+    G.shake = Math.min(1, (G.shake || 0) + 0.4);
+    p.recPitch += 0.011 * w.recoil * (0.85 + Math.random() * 0.3);
+    if (G.mode === 'online') {
+      Net.send({ t: 'shot', w: p.weapon, o: [+start.x.toFixed(2), +start.y.toFixed(2), +start.z.toFixed(2)], e: [+endPt.x.toFixed(2), +endPt.y.toFixed(2), +endPt.z.toFixed(2)], hit: 0 });
+    }
+  }
+
+  function throwGrenade(p) {
+    const type = p.nadeType || 'he';
+    const g = GRENADES[type];
+    if (!g || !p.nadeCount) return;
+    p.nadeCount--;
+    p.nextShot = G.time + 0.6;
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(G.camera.quaternion);
+    const pos = G.camera.position.clone().addScaledVector(dir, 0.45);
+    pos.y -= 0.1;
+    const vel = dir.clone().multiplyScalar(13.5);
+    vel.y += 3.4;
+    vel.x += p.vel.x * 0.5; vel.z += p.vel.z * 0.5;
+    const colors = { flash: 0xd7dde2, he: 0x5a634d, smoke: 0x9aa4aa, molotov: 0x7a4626 };
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8),
+      new THREE.MeshStandardMaterial({ color: colors[type] || 0x666666, roughness: 0.6, metalness: 0.3 }));
+    mesh.position.copy(pos);
+    G.scene.add(mesh);
+    ensureProjState();
+    G.projectiles.push({
+      kind: 'nade', type: type, pos: pos, vel: vel, mesh: mesh,
+      fuse: g.fuse || 99, radius: g.radius, ownerId: p.id, ownerName: p.name,
+      spin: 6 + Math.random() * 6
+    });
+    Snd.switchWeapon();
+    const prev = (p._prevWeapon && WEAPONS[p._prevWeapon] && !WEAPONS[p._prevWeapon].throwable) ? p._prevWeapon : null;
+    const back = prev || (p.secondary && ownsWeapon(p, p.secondary) ? p.secondary : DEFAULT_PISTOL);
+    p.weapon = back;
+    p.reloading = 0; p.fireLatch = false;
+    p.nextShot = Math.max(p.nextShot, G.time + 0.35);
+    buildViewmodel();
+    updateAmmoHud();
+    netWeaponChanged(back);
+  }
+
+  function explode(pos, radius, dmg, ownerId, ownerName, weaponId) {
+    spawnBlast(pos.x, pos.y, pos.z, radius * 2.4, 0xffb060, true);
+    spawnPuffFx(pos.x, pos.y + 0.4, pos.z, 0x6a6660, radius * 0.7);
+    spawnPuffFx(pos.x + 0.4, pos.y + 0.8, pos.z - 0.3, 0x77726a, radius * 0.6);
+    try { Snd.bombExplode(); } catch (e) { }
+    if (G.me && !G.me.dead) {
+      const dm = Math.hypot(G.me.pos.x - pos.x, G.me.pos.z - pos.z);
+      if (dm < radius * 2.5) G.shake = Math.min(1.2, (G.shake || 0) + 0.6 * (1 - dm / (radius * 2.5)));
+    }
+    const victims = [];
+    G.players.forEach(function (o) {
+      if (o.dead) return;
+      const dx = o.pos.x - pos.x, dy = (o.pos.y + 0.9) - pos.y, dz = o.pos.z - pos.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d > radius) return;
+      if (d > 1.2) {
+        const hit = World.raycast(pos.x, pos.y, pos.z, dx / d, dy / d, dz / d, d - 0.4);
+        if (hit) return;
+      }
+      victims.push({ p: o, d: d });
+    });
+    victims.forEach(function (v) {
+      const k = Math.max(0.35, 1 - v.d / radius);
+      const amount = Math.max(1, Math.round(dmg * k));
+      applyDamage(v.p, { dmg: amount, falloff: 1, headMul: 1 }, 0, false, ownerId, ownerName, weaponId);
+    });
+  }
+
+  function flashBlast(pos, g) {
+    spawnBlast(pos.x, pos.y + 0.3, pos.z, g.radius * 1.5, 0xffffff, true);
+    G.players.forEach(function (o) {
+      if (o.dead) return;
+      const dx = o.pos.x - pos.x, dy = (o.pos.y + 1.2) - pos.y, dz = o.pos.z - pos.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d > g.radius) return;
+      if (d > 1.0) {
+        const hit = World.raycast(pos.x, pos.y, pos.z, dx / d, dy / d, dz / d, d - 0.4);
+        if (hit) return;
+      }
+      if (o.isMe) {
+        G.blindT = g.blind;
+        try { Snd.ring(g.blind); } catch (e) { }
+      } else if (o.isBot) {
+        o.blindT = g.blind;
+        o.aimAt = null;
+      }
+    });
+  }
+
+  function spawnSmoke(pos, g) {
+    ensureProjState();
+    const group = new THREE.Group();
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.random() * g.radius * 0.75;
+      const s = makeFxSprite('smoke', 0xbfc6cc, false);
+      s.position.set(Math.cos(a) * r, 0.7 + Math.random() * 2.2, Math.sin(a) * r);
+      s.scale.setScalar(g.radius * (0.9 + Math.random() * 0.8));
+      s.material.opacity = 0.42 + Math.random() * 0.2;
+      s.material.rotation = Math.random() * 6.28;
+      group.add(s);
+    }
+    group.position.copy(pos);
+    G.scene.add(group);
+    G.zones.push({ kind: 'smoke', x: pos.x, y: pos.y + 1.4, z: pos.z, r: g.radius + 0.4, life: g.life, max: g.life, group: group });
+  }
+
+  function spawnFire(x, groundY, z, g) {
+    ensureProjState();
+    const group = new THREE.Group();
+    for (let i = 0; i < 9; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.random() * g.radius * 0.8;
+      const s = makeFxSprite('glow', 0xff8a2a, true);
+      s.position.set(Math.cos(a) * r, 0.25 + Math.random() * 0.5, Math.sin(a) * r);
+      s.scale.set(1.1 + Math.random() * 1.2, 1.4 + Math.random() * 1.2, 1);
+      s.material.opacity = 0.7;
+      group.add(s);
+    }
+    group.position.set(x, groundY, z);
+    G.scene.add(group);
+    G.zones.push({ kind: 'fire', x: x, y: groundY, z: z, r: g.radius, life: g.life, max: g.life, dps: g.dps, tick: 0.3, group: group, flick: 0 });
+    spawnBlast(x, groundY + 0.3, z, 2.5, 0xff7a2a, true);
+  }
+
+  function inSmoke(x, y, z) {
+    const zs = G.zones;
+    if (!zs || !zs.length) return false;
+    for (let i = 0; i < zs.length; i++) {
+      const zn = zs[i];
+      if (zn.kind !== 'smoke') continue;
+      const dx = x - zn.x, dz = z - zn.z;
+      if (dx * dx + dz * dz > zn.r * zn.r) continue;
+      if (Math.abs(y - zn.y) < 2.4) return true;
+    }
+    return false;
+  }
+
+  function updateGrenades(dt) {
+    ensureProjState();
+    for (let i = G.blasts.length - 1; i >= 0; i--) {
+      const b = G.blasts[i];
+      b.t += dt;
+      const k = b.t / b.max;
+      if (k >= 1) {
+        if (b.sprite.parent) b.sprite.parent.remove(b.sprite);
+        if (b.sprite.material) b.sprite.material.dispose();
+        G.blasts.splice(i, 1);
+        continue;
+      }
+      b.sprite.material.opacity = (b.smoke ? 0.55 : 0.95) * (1 - k);
+      b.sprite.scale.setScalar(b.size * (b.smoke ? (0.7 + k * 0.8) : (0.4 + k * 1.6)));
+    }
+    for (let i = G.projectiles.length - 1; i >= 0; i--) {
+      const pr = G.projectiles[i];
+      if (pr.kind === 'rocket') {
+        const spd = pr.vel.length();
+        const dir = pr.vel.clone().multiplyScalar(1 / Math.max(0.0001, spd));
+        const step = spd * dt;
+        const hitW = World.raycast(pr.pos.x, pr.pos.y, pr.pos.z, dir.x, dir.y, dir.z, step);
+        const hitP = raycastPlayers(pr.pos, dir, hitW ? hitW.t : step, pr.ownerId);
+        let boom = null;
+        if (hitP && (!hitW || hitP.t < hitW.t)) boom = pr.pos.clone().addScaledVector(dir, hitP.t);
+        else if (hitW) boom = new THREE.Vector3(hitW.x, hitW.y, hitW.z);
+        pr.fuse -= dt;
+        if (!boom) {
+          pr.pos.addScaledVector(dir, step);
+          if (pr.fuse <= 0) boom = pr.pos.clone();
+        }
+        if (boom) {
+          explode(boom, pr.blast, pr.dmg, pr.ownerId, pr.ownerName, pr.weaponId || 'bazooka');
+          if (pr.mesh && pr.mesh.parent) pr.mesh.parent.remove(pr.mesh);
+          G.projectiles.splice(i, 1);
+          continue;
+        }
+        pr.mesh.position.copy(pr.pos);
+        pr.mesh.lookAt(pr.pos.x + dir.x, pr.pos.y + dir.y, pr.pos.z + dir.z);
+      } else {
+        pr.fuse -= dt;
+        pr.vel.y -= 16 * dt;
+        const dx = pr.vel.x * dt, dy = pr.vel.y * dt, dz = pr.vel.z * dt;
+        const len = Math.hypot(dx, dy, dz);
+        let hit = null;
+        if (len > 1e-5) {
+          hit = World.raycast(pr.pos.x, pr.pos.y, pr.pos.z, dx / len, dy / len, dz / len, len + 0.06);
+        }
+        if (hit) {
+          pr.pos.set(hit.x + hit.nx * 0.06, hit.y + hit.ny * 0.06, hit.z + hit.nz * 0.06);
+          const vn = pr.vel.x * hit.nx + pr.vel.y * hit.ny + pr.vel.z * hit.nz;
+          if (vn < 0) {
+            const e = 0.42;
+            pr.vel.x -= (1 + e) * vn * hit.nx;
+            pr.vel.y -= (1 + e) * vn * hit.ny;
+            pr.vel.z -= (1 + e) * vn * hit.nz;
+          }
+          pr.vel.x *= 0.78; pr.vel.z *= 0.78;
+          if (pr.type === 'molotov' && hit.ny > 0.55) {
+            spawnFire(hit.x, hit.y, hit.z, GRENADES.molotov);
+            if (pr.mesh && pr.mesh.parent) pr.mesh.parent.remove(pr.mesh);
+            G.projectiles.splice(i, 1);
+            continue;
+          }
+          if (Math.hypot(pr.vel.x, pr.vel.y, pr.vel.z) < 0.7 && hit.ny > 0.55) pr.vel.set(0, 0, 0);
+        } else {
+          pr.pos.x += dx; pr.pos.y += dy; pr.pos.z += dz;
+        }
+        if (pr.fuse <= 0) {
+          const g = GRENADES[pr.type];
+          if (pr.type === 'flash') flashBlast(pr.pos, g);
+          else if (pr.type === 'he') explode(pr.pos, g.radius, g.dmg, pr.ownerId, pr.ownerName, 'he');
+          else if (pr.type === 'smoke') spawnSmoke(pr.pos, g);
+          if (pr.mesh && pr.mesh.parent) pr.mesh.parent.remove(pr.mesh);
+          G.projectiles.splice(i, 1);
+          continue;
+        }
+        pr.mesh.position.copy(pr.pos);
+        pr.mesh.rotation.x += dt * (pr.spin || 5);
+      }
+    }
+    for (let i = G.zones.length - 1; i >= 0; i--) {
+      const zn = G.zones[i];
+      zn.life -= dt;
+      if (zn.life <= 0) {
+        if (zn.group) {
+          if (zn.group.parent) zn.group.parent.remove(zn.group);
+          zn.group.traverse(function (o) { if (o.material) o.material.dispose(); });
+        }
+        G.zones.splice(i, 1);
+        continue;
+      }
+      if (zn.kind === 'fire') {
+        zn.flick += dt;
+        if (zn.group) {
+          zn.group.children.forEach(function (s, idx) {
+            s.material.opacity = 0.55 + Math.sin(zn.flick * 9 + idx * 1.7) * 0.25;
+            s.scale.y = 1.3 + Math.sin(zn.flick * 7 + idx) * 0.3;
+          });
+        }
+        zn.tick -= dt;
+        if (zn.tick <= 0) {
+          zn.tick = 1.0;
+          G.players.forEach(function (o) {
+            if (o.dead) return;
+            const dx = o.pos.x - zn.x, dz = o.pos.z - zn.z;
+            if (dx * dx + dz * dz > zn.r * zn.r) return;
+            if (o.pos.y < zn.y - 0.8 || o.pos.y > zn.y + 1.6) return;
+            applyDamage(o, { dmg: zn.dps, falloff: 1, headMul: 1 }, 0, false, null, 'МОЛОТОВ', 'molotov');
+          });
+        }
+      }
+    }
+    const fb = $('flashBlind');
+    if (G.blindT > 0) {
+      G.blindT = Math.max(0, G.blindT - dt);
+      const k = Math.min(1, G.blindT / 0.7);
+      if (fb) { fb.style.opacity = (k * 0.96).toFixed(2); G._blindOn = true; }
+    } else if (fb && G._blindOn) {
+      G._blindOn = false;
+      fb.style.opacity = '0';
+    }
   }
 
   function hitFeedback(head) {
@@ -2175,6 +2548,8 @@
     } else if (kind === 'karambit') {
       w.position.set(0.18, -0.2, -0.68);
       w.rotation.set(-0.34, 0.3, 0.2);
+    } else if (kind === 'grenade') {
+      w.position.set(0.17, -0.22, -0.58);
     } else {
       w.rotation.set(0.035, 0.13, 0);
     }
@@ -3105,6 +3480,15 @@
         return;
       }
       if (G.noBotAI) { b.vel.set(0, 0, 0); return; }
+      if (b.blindT > 0) {
+        b.blindT = Math.max(0, b.blindT - dt);
+        b.aimAt = null;
+        b.vel.x = 0; b.vel.z = 0;
+        b.vel.y -= GRAVITY * dt;
+        physics(b, dt);
+        b.speed2d = 0;
+        return;
+      }
       // в закупке и на итогах раунда боты стоят на месте
       if (G.matchActive && G.phase !== 'live') {
         b.vel.set(0, 0, 0);
@@ -3171,6 +3555,7 @@
   }
 
   function hasLOS(a, b) {
+    if (b && b.pos && inSmoke(b.pos.x, b.pos.y + 1.1, b.pos.z)) return false;
     const ox = a.pos.x, oy = a.pos.y + 1.42, oz = a.pos.z;
     const dx = b.pos.x - ox, dy = (b.pos.y + 1.2) - oy, dz = b.pos.z - oz;
     const d = Math.hypot(dx, dy, dz);
@@ -3589,22 +3974,29 @@
   function updateAmmoHud() {
     const p = G.me;
     if (!p) return;
-    const w = WEAPONS[p.weapon];
-    const st = p.weapons[p.weapon];
-    if (w.melee) {
+    const w = WEAPONS[p.weapon] || WEAPONS.pistol;
+    const st = p.weapons[p.weapon] || { ammo: 0, reserve: 0 };
+    let dispName = w.name;
+    if (w.throwable) {
+      const gd = GRENADES[p.nadeType] || { name: 'ГРАНАТА' };
+      dispName = gd.name;
+      el.ammoVal.textContent = p.nadeCount | 0;
+      el.ammoRes.textContent = '';
+      el.ammoVal.classList.toggle('low', !p.nadeCount);
+    } else if (w.melee) {
       el.ammoVal.textContent = '∞';
       el.ammoRes.textContent = '';
       el.ammoVal.classList.remove('low');
     } else {
       el.ammoVal.textContent = st.ammo;
-      el.ammoRes.textContent = '/ ' + st.reserve;
+      el.ammoRes.textContent = '/ ∞';
       el.ammoVal.classList.toggle('low', st.ammo <= Math.ceil(w.mag * 0.25));
     }
-    el.weaponName.textContent = w.name;
+    el.weaponName.textContent = dispName;
     const sw = $('btnSwitch');
     if (sw) sw.dataset.slot = w.slot || 'secondary';
     const swn = $('switchWeaponName');
-    if (swn) swn.textContent = w.name;
+    if (swn) swn.textContent = dispName;
   }
 
   // ============================================================
@@ -3681,9 +4073,26 @@
     });
 
     grid.innerHTML = '';
+    if (G.shopCat === 'nade') {
+      Object.keys(GRENADES).forEach(function (id) {
+        const g = GRENADES[id];
+        const have = G.me.nadeType === id && G.me.nadeCount > 0;
+        const poor = !have && (G.money || 0) < g.price;
+        const b = document.createElement('button');
+        b.className = 'wcard' + (have ? ' owned' : '') + (poor ? ' poor' : '');
+        b.innerHTML =
+          '<div class="wc-top"><span class="wc-name">' + esc(g.name) + '</span>' +
+          '<span class="wc-price">' + (have ? 'В РУКАХ' : ('$' + g.price)) + '</span></div>' +
+          '<div class="wc-type">ГРАНАТА · В БОЙ БЕРЁТСЯ ОДНА</div>' +
+          '<div class="wc-type">' + esc(g.desc) + '</div>';
+        b.addEventListener('click', function () { buyGrenade(id); });
+        grid.appendChild(b);
+      });
+      return;
+    }
     Object.keys(WEAPONS).forEach(function (id) {
       const w = WEAPONS[id];
-      if (w.cat !== G.shopCat) return;
+      if (w.cat !== G.shopCat || w.throwable) return;
       const owned = ownsWeapon(G.me, id);
       const held = !isBombMode() && weaponInSlot(G.me, id);
       const poor = !owned && (G.money || 0) < w.price;
@@ -3759,6 +4168,21 @@
     G.money -= w.price;
     giveWeapon(p, id);
     equipWeapon(id);
+    Snd.buy();
+    updateRoundHud();
+    renderShop();
+    return true;
+  }
+
+  function buyGrenade(id) {
+    const g = GRENADES[id], p = G.me;
+    if (!g || !p) return false;
+    if (G.matchActive && G.phase !== 'buy') return false;
+    if (p.nadeType === id && p.nadeCount > 0) return false;
+    if ((G.money || 0) < g.price) { shopDenied(); return false; }
+    G.money -= g.price;
+    p.nadeType = id;
+    p.nadeCount = 1;
     Snd.buy();
     updateRoundHud();
     renderShop();
@@ -5588,6 +6012,8 @@
         sendSync();
       }
 
+      updateGrenades(dt);
+
       // HUD
       if (G.time - G.lastHud > 0.08) {
         G.lastHud = G.time;
@@ -5832,7 +6258,8 @@
       const p = G.me;
       if (!p || p.dead) return;
       let target = null;
-      if (slot === 3) target = p.knife || 'knife';
+      if (slot === 4) target = p.nadeCount > 0 ? 'grenade' : null;
+      else if (slot === 3) target = p.knife || 'knife';
       else if (slot === 2) target = (p.secondary && ownsWeapon(p, p.secondary)) ? p.secondary : DEFAULT_PISTOL;
       else if (slot === 1 && p.primary && ownsWeapon(p, p.primary)) target = p.primary;
       if (!target) {
@@ -5896,6 +6323,9 @@
       } else if (dy > 0) {
         swipe.used = true;
         selectSlot(1);
+      } else if (dy < 0) {
+        swipe.used = true;
+        selectSlot(4);
       }
       if (swipe.used) btn.classList.remove('held', 'swiping');
     });

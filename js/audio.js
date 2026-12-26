@@ -43,7 +43,8 @@ window.Snd = (function () {
     rifle: { crack: 2700, body: 900, boom: 98, punch: 1.08, len: 0.26, mech: 1100, tail: 0.34, loud: 1.05 },
     lmg: { crack: 2350, body: 800, boom: 86, punch: 1.42, len: 0.3, mech: 1000, tail: 0.4, loud: 1.1 },
     sniper: { crack: 2200, body: 610, boom: 68, punch: 1.5, len: 0.5, mech: 1250, tail: 0.7, loud: 1.3 },
-    shotgun: { crack: 1800, body: 480, boom: 60, punch: 1.8, len: 0.42, mech: 950, tail: 0.55, loud: 1.2 }
+    shotgun: { crack: 1800, body: 480, boom: 60, punch: 1.8, len: 0.42, mech: 950, tail: 0.55, loud: 1.2 },
+    rocket: { crack: 1500, body: 420, boom: 46, punch: 2.2, len: 0.5, mech: 800, tail: 0.6, loud: 1.25 }
   };
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -1373,8 +1374,29 @@ window.Snd = (function () {
     if (S.master) S.master.gain.setTargetAtTime(v, now(), 0.05);
   }
 
+  // звон в ушах после флэшки
+  function ring(sec) {
+    if (!S.ready) return;
+    const ctx = S.ctx, t = now();
+    const dur = Math.max(0.5, sec || 3);
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0, t);
+    out.gain.linearRampToValueAtTime(0.12, t + 0.05);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    out.connect(S.master);
+    for (let i = 0; i < 2; i++) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(i ? 6100 : 4300, t);
+      const g = ctx.createGain();
+      g.gain.value = i ? 0.4 : 1;
+      o.connect(g); g.connect(out);
+      o.start(t); o.stop(t + dur + 0.05);
+    }
+  }
+
   return {
-    init, resume, shot, footstep, reload, empty, switchWeapon, hitmarker,
+    init, resume, shot, footstep, reload, empty, switchWeapon, hitmarker, ring,
     impact, whizz, hurt, heartbeat, death, killConfirmed, spawn, ui, buy, scopeIn, bombBeep, bombExplode, bombTick, ambient, setSpace, setVolume, melee, meleeHit, knifeOut,
     get ctx() { return S.ctx; },
     get space() { return S.space; }
