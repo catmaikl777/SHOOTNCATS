@@ -151,7 +151,7 @@
   const GRENADES = {
     flash: { id: 'flash', name: 'ФЛЭШКА', price: 300, fuse: 1.8, radius: 9, blind: 3, desc: 'СЛЕПИТ НА 3 СЕК · ЗВОН В УШАХ' },
     he: { id: 'he', name: 'HE', price: 500, fuse: 2.0, radius: 5.5, dmg: 110, desc: 'ОСКОЛОЧНАЯ · УРОН ПО ПЛОЩАДИ' },
-    smoke: { id: 'smoke', name: 'СМОУК', price: 700, fuse: 1.6, radius: 3.4, life: 10, desc: 'ДЫМ 10 СЕК · В НЁМ ТЕБЯ НЕ ВИДНО' },
+    smoke: { id: 'smoke', name: 'СМОУК', price: 700, fuse: 1.6, radius: 10.2, life: 10, desc: 'ДЫМ 10 СЕК · В НЁМ ТЕБЯ НЕ ВИДНО' },
     molotov: { id: 'molotov', name: 'МОЛОТОВ', price: 900, fuse: 0, radius: 2.6, life: 10, dps: 16, desc: 'ОГОНЬ 10 СЕК НА ГОРИЗОНТАЛЬНОЙ ПОВЕРХНОСТИ' }
   };
   const KNIFE_SLOT_IDS = ['knife', 'claws', 'karambit'];
@@ -1699,17 +1699,7 @@
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(G.camera.quaternion);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(G.camera.quaternion);
     dir.addScaledVector(right, (Math.random() - 0.5) * s).addScaledVector(up, (Math.random() - 0.5) * s).normalize();
-    const group = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 8),
-      new THREE.MeshStandardMaterial({ color: 0x4d5a48, roughness: 0.6, metalness: 0.4 }));
-    body.rotation.x = Math.PI / 2; group.add(body);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 8),
-      new THREE.MeshStandardMaterial({ color: 0xa33322, roughness: 0.5 }));
-    tip.rotation.x = -Math.PI / 2; tip.position.z = -0.28; group.add(tip);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: Tex.sprite('flash'), color: 0xffb060, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9
-    }));
-    glow.scale.setScalar(0.5); glow.position.z = 0.28; group.add(glow);
+    const group = makeRocketMesh();
     const start = origin.clone().addScaledVector(dir, 0.8);
     const endPt = origin.clone().addScaledVector(dir, 60);
     const vel = dir.clone().multiplyScalar(w.rocketSpeed || 22);
@@ -1731,6 +1721,27 @@
     }
   }
 
+  const NADE_COLORS = { flash: 0xd7dde2, he: 0x5a634d, smoke: 0x9aa4aa, molotov: 0x7a4626 };
+  function makeNadeMesh(type) {
+    return new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8),
+      new THREE.MeshStandardMaterial({ color: NADE_COLORS[type] || 0x666666, roughness: 0.6, metalness: 0.3 }));
+  }
+
+  function makeRocketMesh() {
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 8),
+      new THREE.MeshStandardMaterial({ color: 0x4d5a48, roughness: 0.6, metalness: 0.4 }));
+    body.rotation.x = Math.PI / 2; group.add(body);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 8),
+      new THREE.MeshStandardMaterial({ color: 0xa33322, roughness: 0.5 }));
+    tip.rotation.x = -Math.PI / 2; tip.position.z = -0.28; group.add(tip);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: Tex.sprite('flash'), color: 0xffb060, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9
+    }));
+    glow.scale.setScalar(0.5); glow.position.z = 0.28; group.add(glow);
+    return group;
+  }
+
   function throwGrenade(p) {
     const type = p.nadeType || 'he';
     const g = GRENADES[type];
@@ -1743,17 +1754,25 @@
     const vel = dir.clone().multiplyScalar(13.5);
     vel.y += 3.4;
     vel.x += p.vel.x * 0.5; vel.z += p.vel.z * 0.5;
-    const colors = { flash: 0xd7dde2, he: 0x5a634d, smoke: 0x9aa4aa, molotov: 0x7a4626 };
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8),
-      new THREE.MeshStandardMaterial({ color: colors[type] || 0x666666, roughness: 0.6, metalness: 0.3 }));
+    const mesh = makeNadeMesh(type);
     mesh.position.copy(pos);
     G.scene.add(mesh);
     ensureProjState();
+    G._projSeq = (G._projSeq || 0) + 1;
+    const pid = ((typeof Net !== 'undefined' && Net.id) ? Net.id : 'p') + '-' + G._projSeq;
     G.projectiles.push({
       kind: 'nade', type: type, pos: pos, vel: vel, mesh: mesh,
       fuse: g.fuse || 99, radius: g.radius, ownerId: p.id, ownerName: p.name,
-      spin: 6 + Math.random() * 6
+      spin: 6 + Math.random() * 6, pid: pid
     });
+    if (G.mode === 'online') {
+      Net.send({
+        t: 'nade', id: pid, g: type,
+        p: [+pos.x.toFixed(2), +pos.y.toFixed(2), +pos.z.toFixed(2)],
+        v: [+vel.x.toFixed(2), +vel.y.toFixed(2), +vel.z.toFixed(2)],
+        fu: +(g.fuse || 99).toFixed(2)
+      });
+    }
     Snd.switchWeapon();
     const prev = (p._prevWeapon && WEAPONS[p._prevWeapon] && !WEAPONS[p._prevWeapon].throwable) ? p._prevWeapon : null;
     const back = prev || (p.secondary && ownsWeapon(p, p.secondary) ? p.secondary : DEFAULT_PISTOL);
@@ -1765,7 +1784,7 @@
     netWeaponChanged(back);
   }
 
-  function explode(pos, radius, dmg, ownerId, ownerName, weaponId) {
+  function explode(pos, radius, dmg, ownerId, ownerName, weaponId, visualOnly) {
     spawnBlast(pos.x, pos.y, pos.z, radius * 2.4, 0xffb060, true);
     spawnPuffFx(pos.x, pos.y + 0.4, pos.z, 0x6a6660, radius * 0.7);
     spawnPuffFx(pos.x + 0.4, pos.y + 0.8, pos.z - 0.3, 0x77726a, radius * 0.6);
@@ -1774,6 +1793,7 @@
       const dm = Math.hypot(G.me.pos.x - pos.x, G.me.pos.z - pos.z);
       if (dm < radius * 2.5) G.shake = Math.min(1.2, (G.shake || 0) + 0.6 * (1 - dm / (radius * 2.5)));
     }
+    if (visualOnly) return;
     const victims = [];
     G.players.forEach(function (o) {
       if (o.dead) return;
@@ -1817,12 +1837,15 @@
   function spawnSmoke(pos, g) {
     ensureProjState();
     const group = new THREE.Group();
-    for (let i = 0; i < 14; i++) {
-      const a = Math.random() * Math.PI * 2, r = Math.random() * g.radius * 0.75;
-      const s = makeFxSprite('smoke', 0xbfc6cc, false);
-      s.position.set(Math.cos(a) * r, 0.7 + Math.random() * 2.2, Math.sin(a) * r);
-      s.scale.setScalar(g.radius * (0.9 + Math.random() * 0.8));
-      s.material.opacity = 0.42 + Math.random() * 0.2;
+    const k = Math.max(1, g.radius / 3.4);
+    const vy = Math.min(k, 1.45);
+    const grays = [0x7b7e81, 0x8a8d90, 0x989b9e];
+    for (let i = 0; i < 36; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.random() * g.radius * 0.8;
+      const s = makeFxSprite('smoke', grays[i % grays.length], false);
+      s.position.set(Math.cos(a) * r, (0.6 + Math.random() * 2.4) * vy, Math.sin(a) * r);
+      s.scale.setScalar(g.radius * (0.8 + Math.random() * 0.7));
+      s.material.opacity = 0.74 + Math.random() * 0.24;
       s.material.rotation = Math.random() * 6.28;
       group.add(s);
     }
@@ -1831,7 +1854,57 @@
     G.zones.push({ kind: 'smoke', x: pos.x, y: pos.y + 1.4, z: pos.z, r: g.radius + 0.4, life: g.life, max: g.life, group: group });
   }
 
-  function spawnFire(x, groundY, z, g) {
+  function spawnRemoteNade(msg) {
+    if (!msg || !msg.p || !msg.v) return;
+    const type = (!msg.g || !GRENADES[msg.g]) ? 'he' : msg.g;
+    const g = GRENADES[type];
+    const pos = new THREE.Vector3(msg.p[0], msg.p[1], msg.p[2]);
+    const vel = new THREE.Vector3(msg.v[0], msg.v[1], msg.v[2]);
+    const mesh = makeNadeMesh(type);
+    mesh.position.copy(pos);
+    G.scene.add(mesh);
+    ensureProjState();
+    G.projectiles.push({
+      kind: 'nade', type: type, pos: pos, vel: vel, mesh: mesh,
+      fuse: Number(msg.fu) > 0 ? Number(msg.fu) : (g.fuse || 99), radius: g.radius,
+      ownerId: msg.f, ownerName: msg.n, spin: 6 + Math.random() * 6,
+      remote: true, pid: msg.id || ''
+    });
+    Snd.switchWeapon();
+  }
+
+  function spawnRemoteRocket(msg) {
+    if (!msg || !msg.o || !msg.e) return;
+    const o = new THREE.Vector3(msg.o[0], msg.o[1], msg.o[2]);
+    const e = new THREE.Vector3(msg.e[0], msg.e[1], msg.e[2]);
+    const dir = e.sub(o);
+    if (dir.lengthSq() < 0.01) return;
+    dir.normalize();
+    const w = WEAPONS.bazooka || { rocketSpeed: 22, blast: 6.5, dmg: 260 };
+    const group = makeRocketMesh();
+    group.position.copy(o);
+    G.scene.add(group);
+    ensureProjState();
+    G.projectiles.push({
+      kind: 'rocket', type: 'rocket', pos: o, vel: dir.multiplyScalar(w.rocketSpeed || 22), mesh: group,
+      fuse: 5.0, blast: w.blast || 6.5, dmg: w.dmg || 260,
+      ownerId: msg.f, ownerName: msg.n || '?', weaponId: 'bazooka', remote: true
+    });
+  }
+
+  function removeRemoteProj(id) {
+    if (!id || !G.projectiles) return;
+    for (let i = 0; i < G.projectiles.length; i++) {
+      const pr = G.projectiles[i];
+      if (pr.remote && pr.pid === id) {
+        if (pr.mesh && pr.mesh.parent) pr.mesh.parent.remove(pr.mesh);
+        G.projectiles.splice(i, 1);
+        return;
+      }
+    }
+  }
+
+  function spawnFire(x, groundY, z, g, remote) {
     ensureProjState();
     const group = new THREE.Group();
     for (let i = 0; i < 9; i++) {
@@ -1844,7 +1917,7 @@
     }
     group.position.set(x, groundY, z);
     G.scene.add(group);
-    G.zones.push({ kind: 'fire', x: x, y: groundY, z: z, r: g.radius, life: g.life, max: g.life, dps: g.dps, tick: 0.3, group: group, flick: 0 });
+    G.zones.push({ kind: 'fire', x: x, y: groundY, z: z, r: g.radius, life: g.life, max: g.life, dps: g.dps, tick: 0.3, group: group, flick: 0, remote: !!remote });
     spawnBlast(x, groundY + 0.3, z, 2.5, 0xff7a2a, true);
   }
 
@@ -1893,7 +1966,7 @@
           if (pr.fuse <= 0) boom = pr.pos.clone();
         }
         if (boom) {
-          explode(boom, pr.blast, pr.dmg, pr.ownerId, pr.ownerName, pr.weaponId || 'bazooka');
+          explode(boom, pr.blast, pr.dmg, pr.ownerId, pr.ownerName, pr.weaponId || 'bazooka', !!pr.remote);
           if (pr.mesh && pr.mesh.parent) pr.mesh.parent.remove(pr.mesh);
           G.projectiles.splice(i, 1);
           continue;
@@ -1920,7 +1993,10 @@
           }
           pr.vel.x *= 0.78; pr.vel.z *= 0.78;
           if (pr.type === 'molotov' && hit.ny > 0.55) {
-            spawnFire(hit.x, hit.y, hit.z, GRENADES.molotov);
+            if (!pr.remote) {
+              spawnFire(hit.x, hit.y, hit.z, GRENADES.molotov);
+              if (G.mode === 'online') Net.send({ t: 'gexp', id: pr.pid || '', g: 'molotov', p: [+hit.x.toFixed(2), +hit.y.toFixed(2), +hit.z.toFixed(2)] });
+            }
             if (pr.mesh && pr.mesh.parent) pr.mesh.parent.remove(pr.mesh);
             G.projectiles.splice(i, 1);
             continue;
@@ -1930,10 +2006,13 @@
           pr.pos.x += dx; pr.pos.y += dy; pr.pos.z += dz;
         }
         if (pr.fuse <= 0) {
-          const g = GRENADES[pr.type];
-          if (pr.type === 'flash') flashBlast(pr.pos, g);
-          else if (pr.type === 'he') explode(pr.pos, g.radius, g.dmg, pr.ownerId, pr.ownerName, 'he');
-          else if (pr.type === 'smoke') spawnSmoke(pr.pos, g);
+          if (!pr.remote) {
+            const g = GRENADES[pr.type];
+            if (pr.type === 'flash') flashBlast(pr.pos, g);
+            else if (pr.type === 'he') explode(pr.pos, g.radius, g.dmg, pr.ownerId, pr.ownerName, 'he');
+            else if (pr.type === 'smoke') spawnSmoke(pr.pos, g);
+            if (G.mode === 'online') Net.send({ t: 'gexp', id: pr.pid || '', g: pr.type, p: [+pr.pos.x.toFixed(2), +pr.pos.y.toFixed(2), +pr.pos.z.toFixed(2)] });
+          }
           if (pr.mesh && pr.mesh.parent) pr.mesh.parent.remove(pr.mesh);
           G.projectiles.splice(i, 1);
           continue;
@@ -1961,16 +2040,18 @@
             s.scale.y = 1.3 + Math.sin(zn.flick * 7 + idx) * 0.3;
           });
         }
-        zn.tick -= dt;
-        if (zn.tick <= 0) {
-          zn.tick = 1.0;
-          G.players.forEach(function (o) {
-            if (o.dead) return;
-            const dx = o.pos.x - zn.x, dz = o.pos.z - zn.z;
-            if (dx * dx + dz * dz > zn.r * zn.r) return;
-            if (o.pos.y < zn.y - 0.8 || o.pos.y > zn.y + 1.6) return;
-            applyDamage(o, { dmg: zn.dps, falloff: 1, headMul: 1 }, 0, false, null, 'МОЛОТОВ', 'molotov');
-          });
+        if (!zn.remote) {
+          zn.tick -= dt;
+          if (zn.tick <= 0) {
+            zn.tick = 1.0;
+            G.players.forEach(function (o) {
+              if (o.dead) return;
+              const dx = o.pos.x - zn.x, dz = o.pos.z - zn.z;
+              if (dx * dx + dz * dz > zn.r * zn.r) return;
+              if (o.pos.y < zn.y - 0.8 || o.pos.y > zn.y + 1.6) return;
+              applyDamage(o, { dmg: zn.dps, falloff: 1, headMul: 1 }, 0, false, null, 'МОЛОТОВ', 'molotov');
+            });
+          }
         }
       }
     }
@@ -3856,6 +3937,19 @@
       }
       return;
     }
+    if (msg.t === 'nade') { spawnRemoteNade(msg); return; }
+    if (msg.t === 'gexp') {
+      if (!msg.p) return;
+      if (msg.id) removeRemoteProj(msg.id);
+      const gt = (!msg.g || !GRENADES[msg.g]) ? 'he' : msg.g;
+      const g = GRENADES[gt];
+      const pos = new THREE.Vector3(msg.p[0], msg.p[1], msg.p[2]);
+      if (gt === 'flash') flashBlast(pos, g);
+      else if (gt === 'he') explode(pos, g.radius, g.dmg, msg.f, msg.n, 'he', true);
+      else if (gt === 'smoke') spawnSmoke(pos, g);
+      else if (gt === 'molotov') spawnFire(pos.x, pos.y, pos.z, g, true);
+      return;
+    }
     if (msg.t === 'shot') {
       const p = G.players.get(msg.f);
       if (!p) return;
@@ -3882,12 +3976,14 @@
         : msg.w === 'pistol' ? 'pistol' : msg.w === 'smg' ? 'smg'
           : msg.w === 'shotgun' ? 'shotgun' : 'rifle';
       Snd.shot(sndKind, p.pos.distanceTo(G.me.pos), panOf(p.pos), false);
+      if (msg.w === 'bazooka') spawnRemoteRocket(msg);
       return;
     }
     if (msg.t === 'hit') {
       if (msg.to !== Net.id) return;
       const shooter = G.players.get(msg.f);
-      if (!shooter || shooter.dead) return;
+      const explosive = (msg.w === 'he' || msg.w === 'molotov' || msg.w === 'bazooka');
+      if (!shooter || (shooter.dead && !explosive)) return;
       let amount = Number(msg.amount);
       if (!isFinite(amount) || amount <= 0) return;
       // античит: урон и темп стрельбы проверяем по оружию, из которого стреляли

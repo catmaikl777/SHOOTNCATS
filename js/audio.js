@@ -1381,7 +1381,7 @@ window.Snd = (function () {
     const dur = Math.max(0.5, sec || 3);
     const out = ctx.createGain();
     out.gain.setValueAtTime(0.0, t);
-    out.gain.linearRampToValueAtTime(0.12, t + 0.05);
+    out.gain.linearRampToValueAtTime(0.04, t + 0.05);
     out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     out.connect(S.master);
     for (let i = 0; i < 2; i++) {
