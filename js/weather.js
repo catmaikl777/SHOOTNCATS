@@ -12,7 +12,9 @@ window.Weather = (function () {
   let dust = null, leaves = null, rain = null;
   let dMax = 0, lMax = 0, rMax = 0, rActive = 0;
   let dPos = null, dMeta = null, lPos = null, lMeta = null, rPos = null, rMeta = null;
+  let dCos = null, dSin = null, lCos = null, lSin = null;
   let windT = 0;
+  let wxAcc = 0;
 
   const Q = [0, 0.55, 1.0, 1.5]; // множитель плотности по качеству (Low..Ultra)
 
@@ -28,6 +30,8 @@ window.Weather = (function () {
     disposeObj(dust); disposeObj(leaves); disposeObj(rain);
     dust = leaves = rain = null;
     dPos = dMeta = lPos = lMeta = rPos = rMeta = null;
+    dCos = dSin = lCos = lSin = null;
+    wxAcc = 0;
     dActive = 0; lActive = 0; rActive = 0;
     scene = null; mapId = null; root = null;
   }
@@ -49,6 +53,13 @@ window.Weather = (function () {
       meta[i * 4 + 2] = rnd(-0.18, 0.18);
       meta[i * 4 + 3] = rnd(0, 6.283);
     }
+    // cos/sin фазы считаем один раз при создании: в цикле обновления
+    // тригонометрия времени берётся на кадр, а не на каждую частицу
+    const cosPh = new Float32Array(dMax), sinPh = new Float32Array(dMax);
+    for (let i = 0; i < dMax; i++) {
+      const ph = meta[i * 4 + 3];
+      cosPh[i] = Math.cos(ph); sinPh[i] = Math.sin(ph);
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const m = new THREE.PointsMaterial({
@@ -59,7 +70,7 @@ window.Weather = (function () {
     const p = new THREE.Points(g, m);
     p.frustumCulled = false;
     p.renderOrder = 5;
-    dPos = pos; dMeta = meta;
+    dPos = pos; dMeta = meta; dCos = cosPh; dSin = sinPh;
     return p;
   }
 
@@ -78,6 +89,11 @@ window.Weather = (function () {
       meta[i * 4 + 2] = rnd(-0.6, 0.6);
       meta[i * 4 + 3] = rnd(0, 6.283);
     }
+    const cosPh = new Float32Array(lMax), sinPh = new Float32Array(lMax);
+    for (let i = 0; i < lMax; i++) {
+      const ph = meta[i * 4 + 3];
+      cosPh[i] = Math.cos(ph); sinPh[i] = Math.sin(ph);
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const m = new THREE.PointsMaterial({
@@ -86,7 +102,7 @@ window.Weather = (function () {
     });
     const p = new THREE.Points(g, m);
     p.frustumCulled = false;
-    lPos = pos; lMeta = meta;
+    lPos = pos; lMeta = meta; lCos = cosPh; lSin = sinPh;
     return p;
   }
 
@@ -162,17 +178,28 @@ window.Weather = (function () {
 
   function update(dt, time, cam) {
     if (!root || !root.visible) return;
+    // частицы пересчитываем ~30 раз в секунду: на глаз неотличимо,
+    // зато вдвое меньше тригонометрии и загрузки буферов каждый кадр
+    wxAcc += dt;
+    if (wxAcc < 0.033) return;
+    dt = wxAcc;
+    wxAcc = 0;
     const cx = cam ? cam.x : 0, cy = cam ? cam.y : 1.6, cz = cam ? cam.z : 0;
     const S = 34, H = S / 2;
     windT = time || 0;
     const gust = 0.7 + Math.sin(windT * 0.31) * 0.25 + Math.sin(windT * 0.83) * 0.1;
 
     if (dust && dActive > 0) {
+      // sin(w*t+ф) = sin(w*t)*cos(ф) + cos(w*t)*sin(ф): фаза посчитана заранее
+      const s06 = Math.sin(windT * 0.6), c06 = Math.cos(windT * 0.6);
+      const s13 = Math.sin(windT * 1.3), c13 = Math.cos(windT * 1.3);
+      const s05 = Math.sin(windT * 0.5), c05 = Math.cos(windT * 0.5);
       for (let i = 0; i < dActive; i++) {
         const j = i * 3, k = i * 4;
-        let x = dPos[j] + (dMeta[k] + Math.sin(windT * 0.6 + dMeta[k + 3]) * 0.12) * dt;
-        let y = dPos[j + 1] + (dMeta[k + 1] + Math.sin(windT * 1.3 + dMeta[k + 3]) * 0.06) * dt;
-        let z = dPos[j + 2] + (dMeta[k + 2] + Math.cos(windT * 0.5 + dMeta[k + 3]) * 0.12) * dt;
+        const cp = dCos[i], sp = dSin[i];
+        let x = dPos[j] + (dMeta[k] + (s06 * cp + c06 * sp) * 0.12) * dt;
+        let y = dPos[j + 1] + (dMeta[k + 1] + (s13 * cp + c13 * sp) * 0.06) * dt;
+        let z = dPos[j + 2] + (dMeta[k + 2] + (c05 * cp - s05 * sp) * 0.12) * dt;
         // заворачиваем в коробке вокруг камеры
         if (x < cx - H) x += S; else if (x > cx + H) x -= S;
         if (z < cz - H) z += S; else if (z > cz + H) z -= S;
@@ -184,11 +211,15 @@ window.Weather = (function () {
     }
 
     if (leaves && lActive > 0) {
+      const s21 = Math.sin(windT * 2.1), c21 = Math.cos(windT * 2.1);
+      const s27 = Math.sin(windT * 2.7), c27 = Math.cos(windT * 2.7);
+      const s17 = Math.sin(windT * 1.7), c17 = Math.cos(windT * 1.7);
       for (let i = 0; i < lActive; i++) {
         const j = i * 3, k = i * 4;
-        let x = lPos[j] + (lMeta[k] * gust + Math.sin(windT * 2.1 + lMeta[k + 3]) * 0.5) * dt;
-        let y = lPos[j + 1] + (lMeta[k + 1] + Math.cos(windT * 2.7 + lMeta[k + 3]) * 0.22) * dt;
-        let z = lPos[j + 2] + (lMeta[k + 2] + Math.cos(windT * 1.7 + lMeta[k + 3]) * 0.4) * dt;
+        const cp = lCos[i], sp = lSin[i];
+        let x = lPos[j] + (lMeta[k] * gust + (s21 * cp + c21 * sp) * 0.5) * dt;
+        let y = lPos[j + 1] + (lMeta[k + 1] + (c27 * cp - s27 * sp) * 0.22) * dt;
+        let z = lPos[j + 2] + (lMeta[k + 2] + (c17 * cp - s17 * sp) * 0.4) * dt;
         if (x > cx + H) x -= S; else if (x < cx - H) x += S;
         if (z > cz + H) z -= S; else if (z < cz - H) z += S;
         if (y < -0.1) { y = rnd(4.5, 7.5); x = cx - H + rnd(0, S * 0.6); z = cz + rnd(-H, H); }
