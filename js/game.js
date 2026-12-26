@@ -5680,11 +5680,10 @@
   //  РАСКЛАДКА И РЕДАКТОР СЕНСОРНЫХ КНОПОК
   // ============================================================
   const CTL_KEY = 'shootncats.controls.v1';
-  const CTL_IDS = ['fire', 'aim', 'reload', 'jump', 'crouch', 'switch', 'drop'];
+  const CTL_IDS = ['fire', 'aim', 'jump', 'crouch', 'switch', 'drop'];
   const CTL_DEFAULT = {
     fire:   { x: 86, y: 79, s: 96 },
     aim:    { x: 66, y: 71, s: 62 },
-    reload: { x: 68, y: 84, s: 54 },
     jump:   { x: 87, y: 64, s: 52 },
     crouch: { x: 68, y: 55, s: 50 },
     switch: { x: 52, y: 86, s: 64 },
@@ -5859,16 +5858,15 @@
       btn.classList.remove('held', 'swiping');
     };
 
+    // тап по зоне смены оружия = перезарядка; нож или полный магазин — осмотр оружия
     function tapAction() {
       const p = G.me;
       if (!p || p.dead) return;
-    const w = currentWeapon();
-    const st = p.weapons[p.weapon] || { ammo: 0, reserve: 0 };
-    if (w.melee) {
-      el.ammoVal.textContent = '∞';
-      el.ammoRes.textContent = '';
-      el.ammoVal.classList.remove('low');
-    } else {
+      const w = currentWeapon();
+      const st = p.weapons[p.weapon] || { ammo: 0, reserve: 0 };
+      if (!w.melee && p.reloading <= 0 && st.ammo < w.mag && st.reserve > 0) {
+        startReload();
+      } else {
         startInspect();
       }
       btn.classList.remove('hit');
@@ -6081,7 +6079,6 @@
 
     bindHold('btnFire', function () { input.fire = true; }, function () { input.fire = false; });
     bindHold('btnAim', function () { input.aimToggle = !input.aimToggle; });
-    bindHold('btnReload', function () { input.reload = true; });
     bindHold('btnJump', function () { input.jump = true; });
     bindHold('btnBomb', function () { input.use = true; }, function () { input.use = false; });
     const pickupBtn = document.getElementById('pickupBtn');
