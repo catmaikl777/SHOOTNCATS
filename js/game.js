@@ -325,9 +325,11 @@
     const ua = navigator.userAgent || '';
     G.isMobile = /Android|iPhone|iPad|iPod|Mobile|Silk/i.test(ua) ||
       (navigator.maxTouchPoints > 1 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    G.isAndroid = !!window.__IS_ANDROID__;
+    G.isIOS = !!window.__IS_IOS__;
     const renderer = new THREE.WebGLRenderer({
       canvas: canvas,
-      antialias: window.devicePixelRatio < 2,
+      antialias: window.devicePixelRatio < 2 && !G.isAndroid,
       powerPreference: 'high-performance',
       stencil: false,
       logarithmicDepthBuffer: false,
@@ -341,13 +343,13 @@
     // Физически правдоподобные блики на металле — через environment-map (PMREM),
     // без устаревших флагов освещения, которые three.js уже удалил.
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = G.isAndroid ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.autoClear = false;
     G.renderer = renderer;
     // анизотропия до 8x: текстуры пола и стен не «мылятся» под углом
     if (window.Tex && Tex.setAnisotropy) {
       const an = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4;
-      Tex.setAnisotropy(Math.min(8, an || 4));
+      Tex.setAnisotropy(Math.min(G.isAndroid ? 4 : 8, an || 4));
     }
 
     const scene = new THREE.Scene();
@@ -572,6 +574,7 @@
     s.position.set(cx + off.x, off.y, cz + off.z);
     s.target.position.set(cx, 0, cz);
     s.target.updateMatrixWorld();
+    if (G.renderer && G.renderer.shadowMap) G.renderer.shadowMap.needsUpdate = true;
     const cam = s.shadow.camera;
     if (cam.right !== half) {
       cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
@@ -6154,6 +6157,11 @@
 
   function render() {
     const r = G.renderer;
+    // Android: карта теней перерисовывается через кадр — экономим глубинный проход
+    if (G.shadowThrottle && r.shadowMap.enabled) {
+      G._shTick = (G._shTick || 0) + 1;
+      if (G._shTick % 2 === 0) r.shadowMap.needsUpdate = true;
+    }
     // сцена идёт в буфер, затем полноэкранный проход добавляет bloom и грейд
     if (window.PostFX && PostFX.enabled && PostFX.render(G.time)) {
       r.setRenderTarget(null);
@@ -6207,13 +6215,24 @@
         G.perfSlow = (G.perfSlow || 0) + (fps < 42 ? 1 : 0);
         G.perfFast = (G.perfFast || 0) + (fps > 56 ? 1 : 0);
         G.perfN = (G.perfN || 0) + 1;
-        if (G.perfT >= 2.5) {
+        if (G.perfT >= 2.2) {
           const slowK = G.perfSlow / Math.max(1, G.perfN);
           const fastK = G.perfFast / Math.max(1, G.perfN);
           let sc = G.adaptiveScale || 1;
-          if (slowK > 0.5 && sc > 0.65) {
-            sc = Math.max(0.65, sc - 0.1);
-            updatePixelRatio(sc);
+          const floorSc = G.isAndroid ? 0.5 : 0.65;
+          if (slowK > 0.5) {
+            if (sc > floorSc) {
+              sc = Math.max(floorSc, sc - 0.1);
+              updatePixelRatio(sc);
+            } else if (window.PostFX && PostFX.enabled) {
+              // даже на минимальном разрешении не тянет — отключаем постобработку
+              PostFX.setEnabled(false);
+            } else if (G.sun && G.sun.castShadow && G.renderer.shadowMap.enabled) {
+              // и в последнюю очередь — тени
+              G.renderer.shadowMap.enabled = false;
+              G.sun.castShadow = false;
+              G.scene.traverse(function (o) { if (o.isMesh && o.material) o.material.needsUpdate = true; });
+            }
           } else if (fastK > 0.7 && sc < 1) {
             sc = Math.min(1, sc + 0.05);
             updatePixelRatio(sc);
@@ -6770,10 +6789,15 @@
     G.quality = q;
     const cfg = QUALITY[q];
     const dpr = window.devicePixelRatio || 1;
-    const pr = q === 0 ? 0.6
-      : q === 1 ? Math.min(dpr, G.isMobile ? 1.0 : 1.25)
-      : q === 2 ? (G.isMobile ? Math.min(Math.max(dpr, 1.0), 1.6) : Math.min(Math.max(dpr, 1.5), 2))
-      : (G.isMobile ? Math.min(Math.max(dpr, 1.25), 1.75) : Math.min(Math.max(dpr, 1.75), 2));
+    const android = !!G.isAndroid;
+    // Android-устройства уступают iPhone по пропускной способности пикселей:
+    // им — пониженное разрешение и облегчённая постобработка; iPhone/ПК — как раньше
+    const pr = android
+      ? (q === 0 ? 0.6 : q === 1 ? Math.min(dpr, 0.85) : q === 2 ? Math.min(Math.max(dpr, 0.9), 1.15) : Math.min(Math.max(dpr, 1.0), 1.35))
+      : (q === 0 ? 0.6
+        : q === 1 ? Math.min(dpr, G.isMobile ? 1.0 : 1.25)
+        : q === 2 ? (G.isMobile ? Math.min(Math.max(dpr, 1.0), 1.6) : Math.min(Math.max(dpr, 1.5), 2))
+        : (G.isMobile ? Math.min(Math.max(dpr, 1.25), 1.75) : Math.min(Math.max(dpr, 1.75), 2)));
 
     G.basePR = pr;
     G.adaptiveScale = 1;
@@ -6783,8 +6807,16 @@
 
     G.renderer.shadowMap.enabled = cfg.shadows;
     G.sun.castShadow = cfg.shadows;
-    // на телефоне высокое качество сохраняет тени, но карта теней меньше десктопной
-    const shadowSize = G.isMobile ? (q >= 3 ? 1536 : q >= 2 ? 1024 : cfg.shadowSize) : cfg.shadowSize;
+    G.shadowThrottle = android && cfg.shadows;
+    G.renderer.shadowMap.type = android ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    G.renderer.shadowMap.autoUpdate = !G.shadowThrottle;
+    G.renderer.shadowMap.needsUpdate = true;
+    G._shTick = 0;
+    // на телефоне высокое качество сохраняет тени, но карта теней меньше десктопной;
+    // Android — ещё компактнее, чтобы тень не съедала кадры
+    const shadowSize = android
+      ? (q >= 2 ? 1024 : q >= 1 ? 512 : cfg.shadowSize)
+      : (G.isMobile ? (q >= 3 ? 1536 : q >= 2 ? 1024 : cfg.shadowSize) : cfg.shadowSize);
     G.sun.shadow.mapSize.set(shadowSize, shadowSize);
     if (G.sun.shadow.map) {
       G.sun.shadow.map.dispose();
@@ -6794,10 +6826,16 @@
     if (G.dust) G.dust.visible = cfg.dust;
 
     // постобработка: низкая — без неё, средняя — грейд с MSAA 2x,
-    // высокая — bloom (на телефоне MSAA 2x и один проход размытия)
+    // высокая — bloom (на телефоне MSAA 2x и один проход размытия).
+    // Android: MSAA-таргеты не включаем; высокая = грейд без bloom, ультра = bloom в один проход.
     if (window.PostFX) {
-      const samples = q >= 2 ? (G.isMobile ? 2 : 4) : (q >= 1 ? 2 : 0);
-      PostFX.setEnabled(q >= 1, q >= 2 ? 'bloom' : 'grade', samples);
+      let fxKind = q >= 2 ? 'bloom' : 'grade';
+      let samples = q >= 2 ? (G.isMobile ? 2 : 4) : (q >= 1 ? 2 : 0);
+      if (android) {
+        samples = 0;
+        if (q === 2) fxKind = 'grade';
+      }
+      PostFX.setEnabled(q >= 1, fxKind, samples);
       PostFX.setSize(window.innerWidth, window.innerHeight, G.renderer.getPixelRatio());
     }
     if (window.Weather) Weather.setQuality(q);

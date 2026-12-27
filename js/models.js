@@ -123,6 +123,16 @@ window.Models = (function () {
   }
 
   function furMaterial(color) {
+    if (window.__IS_ANDROID__) {
+      return new THREE.MeshStandardMaterial({
+        color: color,
+        map: Tex.get('fur'),
+        bumpMap: Tex.bump('fur'),
+        bumpScale: 0.008,
+        roughness: 0.94,
+        metalness: 0.0
+      });
+    }
     const mat = new THREE.MeshPhysicalMaterial({
       color: color,
       map: Tex.get('fur'),
@@ -356,7 +366,7 @@ window.Models = (function () {
     const rimCol = noArms && !glowI ? 0x141a21 : glowCol;
     const rimI = noArms && !glowI ? 0.36 : glowI;
     function weaponMat(color, map, rough, metalness, emMul) {
-      const shiny = metalness > 0.4 && !!THREE.MeshPhysicalMaterial;
+      const shiny = metalness > 0.4 && !!THREE.MeshPhysicalMaterial && !window.__IS_ANDROID__;
       const opts = {
         color: map ? 0xffffff : color,
         map: map || null,
@@ -1047,14 +1057,20 @@ window.Models = (function () {
     // ---------- premium silhouette pass ----------
     // Дорогой читаемый силуэт: фасетированные наплечники, пластины брони,
     // швы и светящийся идентификатор. Все детали остаются частью рига.
-    const armor = new THREE.MeshPhysicalMaterial({
+    const armorOpts = {
       color: mt.vest.color,
       roughness: 0.48,
       metalness: 0.42,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.24,
       envMapIntensity: 1.15
-    });
+    };
+    let armor;
+    if (window.__IS_ANDROID__) {
+      armor = new THREE.MeshStandardMaterial(armorOpts);
+    } else {
+      armorOpts.clearcoat = 0.35;
+      armorOpts.clearcoatRoughness = 0.24;
+      armor = new THREE.MeshPhysicalMaterial(armorOpts);
+    }
     const armorDark = new THREE.MeshStandardMaterial({
       color: 0x15191f, roughness: 0.62, metalness: 0.55,
       emissive: 0x05070a, emissiveIntensity: 0.3

@@ -111,7 +111,7 @@ window.World = (function () {
         materials[key] = m;
         continue;
       }
-      const physical = d.metal > 0.45 && !!THREE.MeshPhysicalMaterial;
+      const physical = d.metal > 0.45 && !!THREE.MeshPhysicalMaterial && !window.__IS_ANDROID__;
       const def = {
         roughness: d.rough === undefined ? 0.9 : d.rough,
         metalness: d.metal || 0,
@@ -398,6 +398,17 @@ window.World = (function () {
     root.add(m);
   }
 
+  // глянцевый материал поверхности: на Android — Standard без clearcoat
+  function glossMat(opts) {
+    if (window.__IS_ANDROID__) {
+      const o = Object.assign({}, opts);
+      delete o.clearcoat;
+      delete o.clearcoatRoughness;
+      return new THREE.MeshStandardMaterial(o);
+    }
+    return new THREE.MeshPhysicalMaterial(opts);
+  }
+
   function puddle(x, z, w, d, ryDeg) {
     if (!puddleMat) {
       if (Tex.normal) {
@@ -406,7 +417,7 @@ window.World = (function () {
         puddleNormal.wrapS = puddleNormal.wrapT = THREE.RepeatWrapping;
         puddleNormal.repeat.set(1.3, 1.3);
       }
-      puddleMat = new THREE.MeshPhysicalMaterial({
+      puddleMat = glossMat({
         color: 0x0a1420, roughness: 0.045, metalness: 0.82,
         clearcoat: 1.0, clearcoatRoughness: 0.035,
         transparent: true, opacity: 0.86, depthWrite: false, envMapIntensity: 2.4
@@ -436,7 +447,7 @@ window.World = (function () {
       waterNormal.wrapS = waterNormal.wrapT = THREE.RepeatWrapping;
       waterNormal.repeat.set(10, 4);
     }
-    waterMat = new THREE.MeshPhysicalMaterial({
+    waterMat = glossMat({
       color: 0xffffff, map: map, roughness: 0.1, metalness: 0.45,
       clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 1.9
     });

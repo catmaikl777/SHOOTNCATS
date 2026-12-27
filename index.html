@@ -6,6 +6,17 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b0d0f">
+<script>
+  // Платформа определяется до загрузки игры: Android-устройства сильно уступают
+  // iPhone по пропускной способности пикселей и шейдеров, для них включаются
+  // облегчённые настройки рендера (iPhone и ПК сохраняют полную графику).
+  (function () {
+    var ua = navigator.userAgent || '';
+    window.__IS_ANDROID__ = /Android/i.test(ua);
+    window.__IS_IOS__ = /iPhone|iPad|iPod/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  })();
+</script>
 <title>SHOOT'N'CATS — коты с оружием, мобильный 3D-шутер</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192">

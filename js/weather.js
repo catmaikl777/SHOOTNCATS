@@ -156,15 +156,17 @@ window.Weather = (function () {
     const k = Q[Math.max(0, Math.min(3, quality | 0))];
     if (!root) return;
     root.visible = k > 0;
-    if (dust && dust.geometry) dust.geometry.setDrawRange(0, Math.round((mapId === 'docks' ? 180 : mapId === 'warehouse' ? 300 : 240) * k));
+    // Android: меньше частиц пыли, листьев и дождя — меньше перерисовки прозрачных спрайтов
+    const pk = window.__IS_ANDROID__ ? 0.6 : 1;
+    if (dust && dust.geometry) dust.geometry.setDrawRange(0, Math.round((mapId === 'docks' ? 180 : mapId === 'warehouse' ? 300 : 240) * k * pk));
     dActive = dust && dust.geometry ? dust.geometry.drawRange.count : 0;
     if (dActive === Infinity || dActive > dMax) dActive = dMax;
     if (leaves && leaves.geometry) {
-      lActive = Math.min(lMax, Math.round(44 * k));
+      lActive = Math.min(lMax, Math.round(44 * k * pk));
       leaves.geometry.setDrawRange(0, lActive);
     }
     if (rain) {
-      rActive = Math.min(rMax, Math.round((k >= 1.4 ? 1600 : 950) * Math.min(1, k)));
+      rActive = Math.min(rMax, Math.round((k >= 1.4 ? 1600 : 950) * Math.min(1, k) * pk));
       rain.geometry.setDrawRange(0, rActive * 2);
       rain.material.opacity = mapId === 'docks' ? 0.3 + 0.08 * k : 0.3;
     }
