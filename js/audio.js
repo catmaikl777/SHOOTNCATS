@@ -233,7 +233,11 @@ window.Snd = (function () {
 
   function env(gainNode, t0, attack, decay, peak) {
     const g = gainNode.gain;
+    // до начала атаки (если t0 в будущем) громкость должна быть нулевой, а не 1 по умолчанию —
+    // иначе отложенные звуки «проскакивают» громким щелчком вперёд оболочки
+    const tNow = gainNode.context ? gainNode.context.currentTime : 0;
     g.cancelScheduledValues(t0);
+    if (t0 > tNow) g.setValueAtTime(0.0001, tNow);
     g.setValueAtTime(0.0001, t0);
     g.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t0 + attack);
     g.exponentialRampToValueAtTime(0.0001, t0 + attack + decay);
@@ -268,117 +272,158 @@ window.Snd = (function () {
     const delay = isLocal ? 0 : Math.min(dist / SPEED_OF_SOUND, 0.4);
     const t = now() + delay;
     const far = clamp((dist - 16) / 34, 0, 1);
+    const v = 0.92 + Math.random() * 0.16;
+    const rate = 0.93 + Math.random() * 0.14;
 
     const out = ctx.createGain();
-    out.gain.value = distGain(dist) * (isLocal ? 1 : 0.95) * (0.92 + Math.random() * 0.16);
+    out.gain.value = distGain(dist) * (isLocal ? 1 : 0.95) * v;
     const panNode = panner(pan);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = distCutoff(dist);
-    lp.Q.value = 0.6;
+    lp.Q.value = 0.55;
     out.connect(lp);
     lp.connect(panNode);
     panNode.connect(S.master);
 
     // реверб-посыл: у чужих и далёких выстрелов больше хвоста
     const revSend = ctx.createGain();
-    revSend.gain.value = isLocal ? 0.18 + S.wet * 0.4 : 0.42 + S.wet * 0.55;
+    revSend.gain.value = isLocal ? 0.2 + S.wet * 0.42 : 0.44 + S.wet * 0.6;
     lp.connect(revSend);
     revSend.connect(S.revIn);
 
-    const v = 0.92 + Math.random() * 0.16;
-    const rate = 0.92 + Math.random() * 0.16;
     const cleanup = [out, lp, panNode, revSend];
     if (!S.clipCurve) S.clipCurve = softClip(2.2);
+    const sat = ctx.createWaveShaper();
+    sat.curve = S.clipCurve;
+    sat.connect(out);
+    cleanup.push(sat);
 
-    // 1) щелчок-хлопок (высокие): короткая атака + быстрый спад
+    const mechOff = kind === 'shotgun' ? 0.22 : kind === 'sniper' ? 0.16 : kind === 'revolver' ? 0.09 : 0.045;
+
+    // 1) сверхзвуковой щелчок: атака ~1 мс, мгновенный спад
     {
-      const n = noiseBurst(t, 0.06, rate * 1.15);
+      const n = noiseBurst(t, 0.035, rate * 1.18);
       const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass'; hp.frequency.value = cfg.crack;
+      hp.type = 'highpass'; hp.frequency.value = cfg.crack * 1.15; hp.Q.value = 0.7;
       const g = ctx.createGain();
-      env(g, t, 0.001, 0.048, 0.95 * v);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(1.05, t + 0.0012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03 + cfg.len * 0.1);
       n.connect(hp); hp.connect(g); g.connect(out);
     }
-    // 3) тело выстрела (свип вниз)
+    // 2) дульная волна: bandpass-шум со свипом вниз
     {
-      const n = noiseBurst(t, cfg.len + 0.06, rate);
+      const n = noiseBurst(t, cfg.len + 0.08, rate);
       const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.Q.value = 0.9;
-      bp.frequency.setValueAtTime(cfg.crack * 1.05, t);
-      bp.frequency.exponentialRampToValueAtTime(cfg.body, t + 0.11);
-      bp.frequency.exponentialRampToValueAtTime(cfg.body * 0.5, t + cfg.len);
+      bp.type = 'bandpass'; bp.Q.value = 0.85;
+      bp.frequency.setValueAtTime(cfg.crack * 0.95, t);
+      bp.frequency.exponentialRampToValueAtTime(cfg.body, t + 0.1);
+      bp.frequency.exponentialRampToValueAtTime(clamp(cfg.body * 0.45, 120, 3000), t + cfg.len);
       const g = ctx.createGain();
-      env(g, t, 0.002, cfg.len, 0.95 * v);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(1.0, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.004 + cfg.len);
       n.connect(bp); bp.connect(g); g.connect(out);
     }
-    // 4) низкая «пушка»
+    // 2b) густой выхлоп: широкий lowpass-шум чуть позже
+    {
+      const n = noiseBurst(t + 0.002, cfg.len + 0.12, rate * 0.82);
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.Q.value = 0.9;
+      f.frequency.setValueAtTime(cfg.crack * 0.75, t);
+      f.frequency.exponentialRampToValueAtTime(clamp(cfg.body * 0.7, 180, 2600), t + 0.14);
+      const g = ctx.createGain();
+      env(g, t + 0.002, 0.003, cfg.len * 1.25, 0.55);
+      n.connect(f); f.connect(g); g.connect(out);
+    }
+    // 3) удар-пушка: сатурированный тон и низкий саб
     {
       const o = ctx.createOscillator();
       o.type = 'triangle';
-      o.frequency.setValueAtTime(cfg.boom * 1.6, t);
-      o.frequency.exponentialRampToValueAtTime(cfg.boom * 0.42, t + 0.16);
+      o.frequency.setValueAtTime(cfg.boom * 1.8, t);
+      o.frequency.exponentialRampToValueAtTime(Math.max(30, cfg.boom * 0.48), t + 0.12);
       const g = ctx.createGain();
-      env(g, t, 0.002, 0.2, 0.55 * cfg.punch);
-      const sat = ctx.createWaveShaper();
-      sat.curve = S.clipCurve;
-      o.connect(g); g.connect(sat); sat.connect(out);
+      env(g, t, 0.0015, 0.17, 0.62 * cfg.punch);
+      o.connect(g); g.connect(sat);
+      o.start(t); o.stop(t + 0.4);
       const sub = ctx.createOscillator();
       sub.type = 'sine';
-      sub.frequency.setValueAtTime(cfg.boom * 0.75, t);
-      sub.frequency.exponentialRampToValueAtTime(cfg.boom * 0.35, t + 0.3);
+      sub.frequency.setValueAtTime(cfg.boom * 0.8, t);
+      sub.frequency.exponentialRampToValueAtTime(Math.max(26, cfg.boom * 0.33), t + 0.28);
       const sg = ctx.createGain();
-      env(sg, t, 0.004, 0.32, 0.4 * cfg.punch);
+      env(sg, t, 0.004, 0.3, 0.46 * cfg.punch);
       sub.connect(sg); sg.connect(out);
-      o.start(t); o.stop(t + 0.45);
       sub.start(t); sub.stop(t + 0.5);
     }
-    // 5) лязг затвора (у автоматов слышен отчётливее)
-    if (kind !== 'pistol' && kind !== 'revolver') {
-      const mt = t + 0.028 + Math.random() * 0.01;
-      const n = noiseBurst(mt, 0.05, 1.1);
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass'; bp.frequency.value = cfg.mech * (0.9 + Math.random() * 0.25); bp.Q.value = 5;
-      const g = ctx.createGain();
-      env(g, mt, 0.0015, 0.045, 0.16);
-      n.connect(bp); bp.connect(g); g.connect(out);
-    }
-    // 6) длинный хвост: у далёких выстрелов он почти равен телу
+    // 4) раннее отражение от земли/стен: короткий «слэп» через 26–40 мс
     {
-      const tl = cfg.tail * (1 + far * 1.6);
-      const n = noiseBurst(t + 0.01, tl + 0.12, 0.8 + Math.random() * 0.2);
+      const dt = 0.026 + Math.random() * 0.014 + ((kind === 'sniper' || kind === 'shotgun') ? 0.03 : 0);
+      const n = noiseBurst(t + dt, 0.2, rate * 0.7);
       const f = ctx.createBiquadFilter();
-      f.type = 'lowpass';
-      f.frequency.setValueAtTime(clamp(cfg.body * 1.7, 300, 4000), t);
-      f.frequency.exponentialRampToValueAtTime(clamp(cfg.body * 0.4, 140, 1500), t + tl);
+      f.type = 'bandpass'; f.Q.value = 0.7;
+      f.frequency.setValueAtTime(clamp(cfg.body * 1.7, 200, 3600), t + dt);
+      f.frequency.exponentialRampToValueAtTime(clamp(cfg.body * 0.75, 120, 1800), t + dt + 0.18);
       const g = ctx.createGain();
-      env(g, t + 0.01, 0.012, tl, (0.25 + 0.2 * far) * cfg.loud);
+      env(g, t + dt, 0.006, 0.2, 0.2 + far * 0.16);
       n.connect(f); f.connect(g); g.connect(out);
     }
-    // 7) «эхо двора» — посылка в постоянную линию задержки (в помещении тише,
-    // там хвост даёт реверб); никаких новых петель обратной связи на каждый выстрел
+    // 5) лязг затвора: шумовой щелчок и две металлические моды
+    if (kind !== 'pistol' && kind !== 'revolver' && kind !== 'rocket') {
+      const mt = t + mechOff + Math.random() * 0.012;
+      const n = noiseBurst(mt, 0.05, 1.05);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = cfg.mech * (0.9 + Math.random() * 0.25); bp.Q.value = 4.5;
+      const g = ctx.createGain();
+      env(g, mt, 0.0012, 0.04, 0.15);
+      n.connect(bp); bp.connect(g); g.connect(out);
+      [1, 1.63].forEach(function (r, i) {
+        const o = ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(cfg.mech * r * (0.95 + Math.random() * 0.1), mt);
+        o.frequency.exponentialRampToValueAtTime(cfg.mech * r * 0.92, mt + 0.05);
+        const og = ctx.createGain();
+        env(og, mt, 0.001, i ? 0.03 : 0.05, i ? 0.035 : 0.06);
+        o.connect(og); og.connect(out);
+        o.start(mt); o.stop(mt + 0.09);
+      });
+    }
+    // 6) хвост: гул, у далёких выстрелов длиннее и глуше
+    {
+      const tl = cfg.tail * (1 + far * 1.7);
+      const n = noiseBurst(t + 0.01, tl + 0.14, 0.78 + Math.random() * 0.2);
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.Q.value = 0.55;
+      f.frequency.setValueAtTime(clamp(cfg.body * 1.6, 260, 3800), t);
+      f.frequency.exponentialRampToValueAtTime(clamp(cfg.body * 0.36, 130, 1400), t + tl);
+      const g = ctx.createGain();
+      env(g, t + 0.01, 0.012, tl, (0.24 + 0.2 * far) * cfg.loud);
+      n.connect(f); f.connect(g); g.connect(out);
+    }
+    // 7) эхо двора через постоянную линию задержки (в помещении тише)
     if (dist < 46 && S.space !== 'warehouse') {
       const es = ctx.createGain();
-      es.gain.value = clamp(1 - dist / 46, 0, 1) * (isLocal ? 0.85 : 0.95);
+      es.gain.value = clamp(1 - dist / 46, 0, 1) * (isLocal ? 0.8 : 0.92);
       out.connect(es);
       es.connect(S.echoIn);
       cleanup.push(es);
     }
-    // 8) гильза
-    if (dist < 14) {
-      const ct = t + 0.13 + Math.random() * 0.06;
-      const o = ctx.createOscillator();
-      o.type = 'sine';
-      const f = 2400 + Math.random() * 1400;
-      o.frequency.setValueAtTime(f, ct);
-      o.frequency.exponentialRampToValueAtTime(f * 0.6, ct + 0.09);
-      const g = ctx.createGain();
-      env(g, ct, 0.001, 0.1, 0.055);
-      o.connect(g); g.connect(panNode);
-      o.start(ct); o.stop(ct + 0.14);
+    // 8) гильза: тонкий звон с двумя негармоническими призвуками
+    if (dist < 14 && kind !== 'rocket' && kind !== 'shotgun') {
+      const ct = t + 0.13 + Math.random() * 0.07;
+      const f = (kind === 'sniper' || kind === 'lmg' ? 1700 : 2500) + Math.random() * 1100;
+      [1, 1.52].forEach(function (r, i) {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f * r, ct);
+        o.frequency.exponentialRampToValueAtTime(f * r * 0.97, ct + 0.08);
+        const g = ctx.createGain();
+        env(g, ct, 0.001, i ? 0.04 : 0.085, i ? 0.025 : 0.045);
+        o.connect(g); g.connect(out);
+        o.start(ct); o.stop(ct + 0.14);
+      });
     }
-    release(cleanup, delay + cfg.tail * 2.2 + 1.2);
+    release(cleanup, delay + cfg.tail * 2.2 + 1.4);
   }
 
   // ============================================================
@@ -391,81 +436,93 @@ window.Snd = (function () {
     dist = dist || 0;
     const t = now() + (isLocal ? 0 : Math.min(dist / SPEED_OF_SOUND, 0.2));
     const out = ctx.createGain();
-    out.gain.value = distGain(dist) * (isLocal ? 0.34 : 0.5) * (0.9 + Math.random() * 0.2);
+    out.gain.value = distGain(dist) * (isLocal ? 0.3 : 0.46) * (0.88 + Math.random() * 0.24);
     const p = panner(pan);
     out.connect(p); p.connect(S.master);
-
     const rev = ctx.createGain();
-    rev.gain.value = 0.06 + S.wet * 0.12;
+    rev.gain.value = 0.05 + S.wet * 0.1;
     out.connect(rev); rev.connect(S.revIn);
 
-    const cfg = surface === 'metal' ? { f: 1500, q: 2.4, len: 0.16 }
-      : surface === 'wood' ? { f: 780, q: 1.3, len: 0.12 }
-        : surface === 'concrete' ? { f: 1150, q: 1.2, len: 0.1 }
-          : { f: 720, q: 0.85, len: 0.13 };
+    const surf = surface || 'sand';
+    const rnd = function (a, b) { return a + Math.random() * (b - a); };
 
-    // 1) шлепок подошвы
-    const n = noiseBurst(t, cfg.len + 0.06, 0.85 + Math.random() * 0.35);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.frequency.value = cfg.f * (0.88 + Math.random() * 0.28); bp.Q.value = cfg.q;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass'; hp.frequency.value = 180;
-    const g = ctx.createGain();
-    env(g, t, 0.003, cfg.len, 0.8);
-    n.connect(bp); bp.connect(hp); hp.connect(g); g.connect(out);
-
-    // 2) низкий удар
-    const o = ctx.createOscillator();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(150 + Math.random() * 20, t);
-    o.frequency.exponentialRampToValueAtTime(68, t + 0.07);
-    const og = ctx.createGain();
-    env(og, t, 0.002, 0.09, 0.5);
-    o.connect(og); og.connect(out);
-    o.start(t); o.stop(t + 0.12);
-
-    // 3) характер поверхности
-    if (surface === 'sand') {
-      const s2 = noiseBurst(t + 0.018, 0.1, 1.35 + Math.random() * 0.3);
+    // 1) удар пятки: короткий низкий тон
+    {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      const f0 = surf === 'metal' ? 190 : surf === 'wood' ? 165 : 135;
+      o.frequency.setValueAtTime(f0 * rnd(0.92, 1.08), t);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.45, t + 0.07);
+      const g = ctx.createGain();
+      env(g, t, 0.003, 0.085, 0.52);
+      o.connect(g); g.connect(out);
+      o.start(t); o.stop(t + 0.14);
+    }
+    // 2) шлепок подошвы (шум, мягкая атака — без резкого клика)
+    {
+      const cfg = surf === 'metal' ? { f: 1200, q: 1.6, len: 0.15 }
+        : surf === 'wood' ? { f: 640, q: 1.1, len: 0.12 }
+          : surf === 'concrete' ? { f: 950, q: 1.0, len: 0.1 }
+            : { f: 620, q: 0.8, len: 0.13 };
+      const n = noiseBurst(t, cfg.len + 0.07, rnd(0.8, 1.1));
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = cfg.f * rnd(0.86, 1.2); bp.Q.value = cfg.q;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 140;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.8, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + cfg.len);
+      n.connect(bp); bp.connect(hp); hp.connect(g); g.connect(out);
+    }
+    // 3) носок догоняет пятку чуть позже — мягкий второй контакт
+    {
+      const tt = t + rnd(0.032, 0.052);
+      const n = noiseBurst(tt, 0.08, rnd(0.75, 1.0));
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = surf === 'concrete' ? 1500 : surf === 'sand' ? 1100 : 800;
+      bp.Q.value = 0.9;
+      const g = ctx.createGain();
+      env(g, tt, 0.008, 0.075, 0.26);
+      n.connect(bp); bp.connect(g); g.connect(out);
+    }
+    // 4) характер поверхности
+    if (surf === 'sand') {
+      const s2 = noiseBurst(t + 0.012, 0.13, rnd(1.2, 1.5));
       const f2 = ctx.createBiquadFilter();
-      f2.type = 'bandpass'; f2.frequency.value = 3000 + Math.random() * 700; f2.Q.value = 0.8;
+      f2.type = 'bandpass'; f2.frequency.value = rnd(2600, 3600); f2.Q.value = 0.7;
       const g2 = ctx.createGain();
-      env(g2, t + 0.018, 0.005, 0.09, 0.24);
+      env(g2, t + 0.012, 0.012, 0.12, 0.2);
       s2.connect(f2); f2.connect(g2); g2.connect(out);
-    } else if (surface === 'concrete') {
-      const s2 = noiseBurst(t, 0.03, 1.7);
+    } else if (surf === 'concrete') {
+      const s2 = noiseBurst(t, 0.035, 1.6);
       const f2 = ctx.createBiquadFilter();
-      f2.type = 'highpass'; f2.frequency.value = 2600;
+      f2.type = 'highpass'; f2.frequency.value = 2500;
       const g2 = ctx.createGain();
-      env(g2, t, 0.001, 0.025, 0.3);
+      env(g2, t, 0.0015, 0.03, 0.2);
       s2.connect(f2); f2.connect(g2); g2.connect(out);
-    } else if (surface === 'wood') {
-      // глухой стук доски
-      const k = ctx.createOscillator();
-      k.type = 'triangle';
-      k.frequency.setValueAtTime(170 + Math.random() * 35, t);
-      k.frequency.exponentialRampToValueAtTime(85, t + 0.09);
-      const kg = ctx.createGain();
-      env(kg, t, 0.002, 0.11, 0.34);
-      k.connect(kg); kg.connect(out);
-      k.start(t); k.stop(t + 0.16);
-    } else if (surface === 'metal') {
-      // звенящая секция
-      const r = ctx.createOscillator();
-      r.type = 'triangle';
-      r.frequency.setValueAtTime(620 + Math.random() * 180, t);
-      r.frequency.exponentialRampToValueAtTime(520, t + 0.16);
-      const rg = ctx.createGain();
-      env(rg, t, 0.002, 0.17, 0.2);
-      r.connect(rg); rg.connect(out);
-      r.start(t); r.stop(t + 0.24);
-      const r2 = ctx.createOscillator();
-      r2.type = 'sine';
-      r2.frequency.setValueAtTime(1720 + Math.random() * 320, t);
-      const rg2 = ctx.createGain();
-      env(rg2, t, 0.001, 0.09, 0.08);
-      r2.connect(rg2); rg2.connect(out);
-      r2.start(t); r2.stop(t + 0.14);
+    } else if (surf === 'wood') {
+      [175, 263].forEach(function (f, i) {
+        const k = ctx.createOscillator();
+        k.type = 'triangle';
+        k.frequency.setValueAtTime(f * rnd(0.95, 1.06), t);
+        k.frequency.exponentialRampToValueAtTime(f * 0.86, t + 0.1);
+        const kg = ctx.createGain();
+        env(kg, t, 0.002, i ? 0.07 : 0.11, i ? 0.16 : 0.3);
+        k.connect(kg); kg.connect(out);
+        k.start(t); k.stop(t + 0.16);
+      });
+    } else if (surf === 'metal') {
+      [540, 870, 1430].forEach(function (f, i) {
+        const r = ctx.createOscillator();
+        r.type = i === 2 ? 'sine' : 'triangle';
+        r.frequency.setValueAtTime(f * rnd(0.93, 1.08), t);
+        const rg = ctx.createGain();
+        env(rg, t, 0.002, i === 2 ? 0.07 : 0.15, i === 2 ? 0.05 : 0.13);
+        r.connect(rg); rg.connect(out);
+        r.start(t); r.stop(t + 0.22);
+      });
     }
     release([out, p, rev], 0.9 + (isLocal ? 0 : Math.min(dist / SPEED_OF_SOUND, 0.2)));
   }
@@ -473,105 +530,185 @@ window.Snd = (function () {
   // ============================================================
   //  ПЕРЕЗАРЯДКА (последовательность механических щелчков)
   // ============================================================
-  function click(t, freq, peak, len, pan, ring) {
+  // шумовой «вжух»/скольжение с фильтром и плавной атакой
+  function swish(t, dur, f0, f1, peak, pan, q) {
     const ctx = S.ctx;
-    const n = noiseBurst(t, len + 0.035, 1.2 + Math.random() * 0.5);
+    const n = noiseBurst(t, dur + 0.04, 0.9 + Math.random() * 0.3);
     const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = 7;
+    bp.type = 'bandpass'; bp.Q.value = q || 1.1;
+    bp.frequency.setValueAtTime(f0, t);
+    bp.frequency.exponentialRampToValueAtTime(Math.max(60, f1), t + dur);
     const g = ctx.createGain();
-    env(g, t, 0.001, len, peak);
-    const p = panner(pan || 0.12);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0003), t + Math.min(0.035, dur * 0.4));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const p = panner(pan === undefined ? 0.12 : pan);
     n.connect(bp); bp.connect(g); g.connect(p); p.connect(S.master);
-    // тональная составляющая — металлический оттенок
+    release([p, g, bp], dur + 0.4);
+  }
+
+  // низкий глухой «тук» детали/корпуса
+  function thump(t, f, peak, dur, pan) {
+    const ctx = S.ctx;
     const o = ctx.createOscillator();
-    o.type = 'square';
-    o.frequency.value = freq * 0.5;
-    const og = ctx.createGain();
-    env(og, t, 0.001, len * 0.7, peak * 0.16);
-    o.connect(og); og.connect(p);
-    o.start(t); o.stop(t + len + 0.05);
-    // короткий резонанс (звон пружины/затвора)
-    const r = ctx.createOscillator();
-    r.type = 'triangle';
-    r.frequency.setValueAtTime((freq || 1800) * (ring || 1.3), t);
-    r.frequency.exponentialRampToValueAtTime((freq || 1800) * (ring || 1.3) * 0.82, t + 0.05);
-    const rg = ctx.createGain();
-    env(rg, t, 0.001, 0.055, peak * 0.12);
-    r.connect(rg); rg.connect(p);
-    r.start(t); r.stop(t + 0.09);
-    release([p, g, bp], len + 0.5);
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(35, f * 0.55), t + dur);
+    const g = ctx.createGain();
+    env(g, t, 0.0015, dur, peak);
+    const p = panner(pan === undefined ? 0.1 : pan);
+    o.connect(g); g.connect(p); p.connect(S.master);
+    o.start(t); o.stop(t + dur + 0.05);
+    release([p, g], dur + 0.3);
+  }
+
+  function click(t, freq, peak, len, pan, ring, body) {
+    const ctx = S.ctx;
+    const p = panner(pan || 0.12);
+    p.connect(S.master);
+    const f = freq || 1800;
+    // 1) шумовой щелчок детали через узкий bandpass
+    const n = noiseBurst(t, len + 0.04, 1.1 + Math.random() * 0.5);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = f * (0.9 + Math.random() * 0.2); bp.Q.value = 3.2;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = Math.max(250, f * 0.28);
+    const g = ctx.createGain();
+    env(g, t, 0.0008, len, peak);
+    n.connect(bp); bp.connect(hp); hp.connect(g); g.connect(p);
+    // 2) короткие затухающие металлические моды вместо «бипа»
+    const ratios = [1, 1.58, 2.31, 3.17];
+    const amps = [0.22, 0.15, 0.09, 0.05];
+    ratios.forEach(function (r, i) {
+      const o = ctx.createOscillator();
+      o.type = i === 0 ? 'triangle' : 'sine';
+      const ff = f * r * (1 + (Math.random() - 0.5) * 0.02);
+      o.frequency.setValueAtTime(ff, t);
+      o.frequency.exponentialRampToValueAtTime(ff * 0.965, t + len * 1.2);
+      const og = ctx.createGain();
+      env(og, t, 0.0006, len * (1.15 - i * 0.18) * (ring || 1), peak * amps[i]);
+      o.connect(og); og.connect(p);
+      o.start(t); o.stop(t + len * 2.2 + 0.05);
+    });
+    // 3) низкий «тук» корпуса/магазина
+    const b = ctx.createOscillator();
+    b.type = 'sine';
+    const bf = Math.max(90, Math.min(f * 0.22, 420));
+    b.frequency.setValueAtTime(bf, t);
+    b.frequency.exponentialRampToValueAtTime(bf * 0.62, t + 0.05);
+    const bg = ctx.createGain();
+    env(bg, t, 0.001, 0.045, peak * (body === undefined ? 0.3 : body));
+    b.connect(bg); bg.connect(p);
+    b.start(t); b.stop(t + 0.1);
+    release([p, g, bp, hp, bg], len + 0.5);
   }
 
   function reload(kind) {
     if (!S.ready) return;
     const t = now();
     if (kind === 'pistol') {
-      click(t + 0.05, 2200, 0.35, 0.03);
-      click(t + 0.30, 1300, 0.26, 0.05);
-      click(t + 0.58, 1400, 0.3, 0.06);
-      click(t + 0.86, 2700, 0.4, 0.03);
+      click(t + 0.04, 2500, 0.3, 0.024, 0.12, 1.0, 0.18);
+      swish(t + 0.08, 0.17, 1500, 800, 0.09, 0.12, 1.3);
+      thump(t + 0.1, 170, 0.15, 0.06, 0.12);
+      swish(t + 0.32, 0.14, 850, 1500, 0.08, 0.12, 1.1);
+      click(t + 0.56, 1250, 0.32, 0.045, 0.12, 1.15, 0.6);
+      thump(t + 0.57, 130, 0.26, 0.07, 0.12);
+      swish(t + 0.83, 0.06, 2400, 1400, 0.06, 0.12, 1.5);
+      click(t + 0.85, 2700, 0.36, 0.028, 0.12, 1.0, 0.22);
+      click(t + 0.9, 1700, 0.2, 0.035, 0.12, 1.1, 0.12);
     } else if (kind === 'shotgun' || kind === 'sniper') {
-      // «перезарядка» по одному патрону/затвором: несколько циклов
       const reps = kind === 'shotgun' ? 3 : 1;
       for (let i = 0; i < reps; i++) {
         const b = t + 0.1 + i * 0.72;
-        click(b, 1800, 0.3, 0.035);
-        click(b + 0.16, 900, 0.32, 0.08);
-        click(b + 0.34, 1400, 0.26, 0.05);
+        swish(b, 0.12, 700, 1300, 0.08, 0.12, 1.2);
+        click(b + 0.04, 1750, 0.28, 0.035, 0.12, 1.0, 0.2);
+        thump(b + 0.16, 150, 0.2, 0.06, 0.12);
+        click(b + 0.16, 920, 0.3, 0.08, 0.12, 1.15, 0.45);
+        swish(b + 0.3, 0.09, 1500, 900, 0.07, 0.12, 1.4);
+        click(b + 0.34, 1450, 0.24, 0.045, 0.12, 1.1, 0.18);
       }
       if (kind === 'sniper') {
-        click(t + 1.4, 2200, 0.36, 0.04);
-        click(t + 1.62, 2900, 0.34, 0.03);
-        click(t + 1.85, 1500, 0.28, 0.05);
+        swish(t + 1.36, 0.08, 1000, 2200, 0.08, 0.12, 1.5);
+        click(t + 1.42, 2200, 0.34, 0.04, 0.12, 1.0, 0.25);
+        click(t + 1.62, 2900, 0.32, 0.028, 0.12, 1.0, 0.22);
+        swish(t + 1.6, 0.08, 2600, 1300, 0.07, 0.12, 1.5);
+        click(t + 1.85, 1500, 0.28, 0.05, 0.12, 1.1, 0.4);
+        thump(t + 1.86, 140, 0.22, 0.06, 0.12);
       }
     } else if (kind === 'lmg') {
-      click(t + 0.06, 2000, 0.3, 0.03);
-      click(t + 0.5, 1000, 0.32, 0.08);
-      click(t + 1.2, 900, 0.3, 0.09);
-      click(t + 1.9, 2100, 0.34, 0.05);
-      click(t + 2.35, 1300, 0.32, 0.06);
-      click(t + 2.9, 2800, 0.4, 0.035);
+      click(t + 0.06, 2100, 0.3, 0.03, 0.08, 1.0, 0.3);
+      swish(t + 0.1, 0.3, 1200, 600, 0.08, 0.08, 1.0);
+      thump(t + 0.34, 120, 0.22, 0.08, 0.08);
+      click(t + 0.5, 980, 0.32, 0.08, 0.08, 1.1, 0.55);
+      swish(t + 0.9, 0.24, 900, 1400, 0.07, 0.08, 1.1);
+      thump(t + 1.16, 110, 0.24, 0.08, 0.08);
+      click(t + 1.2, 900, 0.3, 0.09, 0.08, 1.15, 0.5);
+      swish(t + 1.74, 0.12, 1500, 2600, 0.07, 0.08, 1.5);
+      click(t + 1.9, 2050, 0.34, 0.045, 0.08, 1.0, 0.3);
+      click(t + 2.35, 1300, 0.32, 0.06, 0.08, 1.1, 0.4);
+      click(t + 2.9, 2750, 0.4, 0.03, 0.08, 1.0, 0.3);
     } else {
-      click(t + 0.06, 2600, 0.32, 0.028);   // кнопка магазина
-      click(t + 0.42, 1100, 0.34, 0.07);    // магазин вышел
-      click(t + 0.90, 900, 0.30, 0.09);     // магазин вставлен
-      click(t + 1.28, 3000, 0.42, 0.03);    // затвор
-      click(t + 1.40, 1900, 0.30, 0.04);    // досылание
+      click(t + 0.06, 2600, 0.3, 0.026, 0.12, 1.0, 0.2);
+      swish(t + 0.1, 0.24, 1400, 750, 0.09, 0.12, 1.2);
+      thump(t + 0.14, 150, 0.14, 0.06, 0.12);
+      click(t + 0.42, 1050, 0.32, 0.07, 0.12, 1.1, 0.5);
+      swish(t + 0.68, 0.16, 850, 1400, 0.09, 0.12, 1.1);
+      click(t + 0.9, 900, 0.3, 0.09, 0.12, 1.15, 0.6);
+      thump(t + 0.91, 125, 0.26, 0.07, 0.12);
+      swish(t + 1.22, 0.09, 1500, 2700, 0.08, 0.12, 1.5);
+      click(t + 1.28, 3000, 0.4, 0.028, 0.12, 1.0, 0.24);
+      click(t + 1.4, 1900, 0.3, 0.04, 0.12, 1.1, 0.2);
     }
   }
 
   function empty() {
     if (!S.ready) return;
     const t = now();
-    click(t, 3200, 0.3, 0.02, 0.1);
-    click(t + 0.03, 1300, 0.14, 0.035, 0.1);
+    click(t, 3000, 0.24, 0.018, 0.1, 1.0, 0.2);
+    click(t + 0.035, 1400, 0.12, 0.03, 0.1, 1.1, 0.12);
+    thump(t + 0.002, 240, 0.05, 0.03, 0.1);
   }
 
   // свист ножа: шумовой «фьюить» + тонкий металлический призвук
   function melee() {
     if (!S.ready) return;
     const ctx = S.ctx, t = now();
-    const n = noiseBurst(t, 0.16, 1.6);
+    const out = ctx.createGain();
+    out.gain.value = 0.9;
+    const pan = panner(0.1);
+    out.connect(pan);
+    pan.connect(S.master);
+    // 1) воздушный «вжух»: шум сквозь узкий bandpass вверх-вниз
+    const n = noiseBurst(t, 0.2, 1.1);
     const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.Q.value = 1.9;
-    bp.frequency.setValueAtTime(650, t);
-    bp.frequency.exponentialRampToValueAtTime(2600, t + 0.11);
+    bp.type = 'bandpass'; bp.Q.value = 1.6;
+    bp.frequency.setValueAtTime(480, t);
+    bp.frequency.exponentialRampToValueAtTime(2400, t + 0.085);
+    bp.frequency.exponentialRampToValueAtTime(900, t + 0.17);
     const ng = ctx.createGain();
     ng.gain.setValueAtTime(0.0001, t);
-    ng.gain.exponentialRampToValueAtTime(0.45, t + 0.03);
-    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-    n.connect(bp); bp.connect(ng); ng.connect(S.master);
+    ng.gain.exponentialRampToValueAtTime(0.95, t + 0.055);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    n.connect(bp); bp.connect(ng); ng.connect(out);
+    // 2) тонкий свист кромки
     const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(1250, t + 0.02);
+    o.frequency.exponentialRampToValueAtTime(2100, t + 0.09);
+    o.frequency.exponentialRampToValueAtTime(900, t + 0.17);
     const og = ctx.createGain();
-    o.type = 'triangle';
-    o.frequency.setValueAtTime(1700, t);
-    o.frequency.exponentialRampToValueAtTime(620, t + 0.14);
-    env(og, t, 0.004, 0.12, 0.09);
-    o.connect(og); og.connect(S.master);
-    o.start(t); o.stop(t + 0.18);
-    const rev = ctx.createGain(); rev.gain.value = 0.1;
-    og.connect(rev); rev.connect(S.revIn);
-    release([ng, og, rev], 1);
+    env(og, t + 0.02, 0.008, 0.15, 0.14);
+    o.connect(og); og.connect(out);
+    o.start(t); o.stop(t + 0.22);
+    // 3) шелест рукава
+    const n2 = noiseBurst(t, 0.12, 0.75);
+    const bp2 = ctx.createBiquadFilter();
+    bp2.type = 'bandpass'; bp2.frequency.value = 1100; bp2.Q.value = 0.7;
+    const ng2 = ctx.createGain();
+    env(ng2, t, 0.02, 0.1, 0.2);
+    n2.connect(bp2); bp2.connect(ng2); ng2.connect(out);
+    const rev = ctx.createGain(); rev.gain.value = S.wet * 0.35; out.connect(rev); rev.connect(S.revIn);
+    release([out, pan, rev, bp, bp2, ng, og, ng2], 1);
   }
 
   // попадание ножом: глухой удар + короткий металлический звон
@@ -579,60 +716,63 @@ window.Snd = (function () {
     if (!S.ready) return;
     const ctx = S.ctx, t = now();
     const out = ctx.createGain();
-    out.gain.value = 0.75;
+    out.gain.value = 0.8;
     out.connect(S.master);
+    // 1) глухой удар в тело
     const o = ctx.createOscillator();
     o.type = 'sine';
-    o.frequency.setValueAtTime(160, t);
-    o.frequency.exponentialRampToValueAtTime(58, t + 0.12);
+    o.frequency.setValueAtTime(170, t);
+    o.frequency.exponentialRampToValueAtTime(52, t + 0.1);
     const og = ctx.createGain();
-    env(og, t, 0.002, 0.16, 0.7);
+    env(og, t, 0.002, 0.14, 0.75);
     o.connect(og); og.connect(out);
     o.start(t); o.stop(t + 0.2);
-    const n = noiseBurst(t, 0.1, 1.1);
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass'; hp.frequency.value = 1800;
+    // 2) шлепок и разрыв ткани
+    const n = noiseBurst(t, 0.12, 0.95);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'bandpass'; lp.Q.value = 0.9;
+    lp.frequency.setValueAtTime(1500, t);
+    lp.frequency.exponentialRampToValueAtTime(650, t + 0.1);
     const ng = ctx.createGain();
-    env(ng, t, 0.001, 0.09, 0.35);
-    n.connect(hp); hp.connect(ng); ng.connect(out);
+    env(ng, t, 0.0015, 0.1, 0.42);
+    n.connect(lp); lp.connect(ng); ng.connect(out);
+    // 3) короткий призвук стали
     const ring = ctx.createOscillator();
     ring.type = 'triangle';
-    ring.frequency.setValueAtTime(2400, t);
-    ring.frequency.exponentialRampToValueAtTime(1500, t + 0.25);
+    ring.frequency.setValueAtTime(2300 + Math.random() * 500, t);
+    ring.frequency.exponentialRampToValueAtTime(1400, t + 0.2);
     const rg = ctx.createGain();
-    env(rg, t, 0.002, 0.28, 0.12);
+    env(rg, t, 0.002, 0.2, 0.07);
     ring.connect(rg); rg.connect(out);
-    ring.start(t); ring.stop(t + 0.32);
+    ring.start(t); ring.stop(t + 0.26);
     release([out], 0.8);
   }
 
   // достаём нож
   function knifeOut() {
     if (!S.ready) return;
-    const t = now();
-    click(t, 2400, 0.22, 0.03, 0.1);
-    click(t + 0.07, 900, 0.18, 0.05, 0.1);
-    // шорох ткани
-    const n = noiseBurst(t, 0.14, 0.9);
-    const f = S.ctx.createBiquadFilter();
-    f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 0.7;
-    const g = S.ctx.createGain();
-    env(g, t, 0.02, 0.13, 0.06);
-    n.connect(f); f.connect(g); g.connect(S.master);
-    release([g, f], 0.6);
+    const ctx = S.ctx, t = now();
+    // металл покидает ножны: шумовой свист вверх и звон кромки
+    swish(t, 0.14, 600, 2600, 0.12, 0.12, 1.4);
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(2100, t + 0.03);
+    o.frequency.exponentialRampToValueAtTime(3300, t + 0.12);
+    const og = ctx.createGain();
+    env(og, t + 0.03, 0.01, 0.12, 0.035);
+    const p = panner(0.12);
+    o.connect(og); og.connect(p); p.connect(S.master);
+    o.start(t + 0.03); o.stop(t + 0.2);
+    release([p, og], 0.5);
+    swish(t + 0.02, 0.12, 900, 700, 0.05, 0.12, 0.7);
+    click(t + 0.15, 2300, 0.18, 0.03, 0.12, 1.0, 0.16);
   }
   function switchWeapon() {
     if (!S.ready) return;
     const t = now();
-    click(t, 1800, 0.25, 0.04, 0.1);
-    const n = noiseBurst(t + 0.02, 0.12, 0.85);
-    const f = S.ctx.createBiquadFilter();
-    f.type = 'bandpass'; f.frequency.value = 950; f.Q.value = 0.7;
-    const g = S.ctx.createGain();
-    env(g, t + 0.02, 0.02, 0.11, 0.07);
-    n.connect(f); f.connect(g); g.connect(S.master);
-    release([g, f], 0.6);
-    click(t + 0.18, 2600, 0.22, 0.03, 0.1);
+    swish(t, 0.16, 900, 1500, 0.07, 0.12, 1.0);
+    click(t + 0.02, 1900, 0.2, 0.04, 0.12, 1.1, 0.22);
+    click(t + 0.2, 2500, 0.18, 0.03, 0.12, 1.0, 0.14);
   }
 
   // ============================================================
@@ -683,80 +823,119 @@ window.Snd = (function () {
       : (m === 'burlap' || m === 'sand') ? 'soft'
         : (metal || m === 'steel' || m.indexOf('metal') === 0) ? 'metal'
           : 'concrete';
+    const rnd = function (a, b) { return a + Math.random() * (b - a); };
 
     if (kind === 'metal') {
-      const n = noiseBurst(t, 0.1, 1.1 + Math.random() * 0.6);
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 2800 + Math.random() * 1400;
-      bp.Q.value = 5;
-      const g = ctx.createGain();
-      env(g, t, 0.001, 0.11, 0.7);
-      n.connect(bp); bp.connect(g); g.connect(out);
-      // звон металла: пара частичных тонов
-      const f1 = 1900 + Math.random() * 1100;
-      const o = ctx.createOscillator();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(f1, t);
-      o.frequency.exponentialRampToValueAtTime(f1 * 0.94, t + 0.2);
-      const og = ctx.createGain();
-      env(og, t, 0.001, 0.2, 0.14);
-      o.connect(og); og.connect(out);
-      o.start(t); o.stop(t + 0.26);
-      const o2 = ctx.createOscillator();
-      o2.type = 'triangle';
-      o2.frequency.setValueAtTime(f1 * 1.62, t);
-      const og2 = ctx.createGain();
-      env(og2, t, 0.001, 0.1, 0.07);
-      o2.connect(og2); og2.connect(out);
-      o2.start(t); o2.stop(t + 0.14);
-      // рикошет
-      if (Math.random() < 0.34) {
-        const rt = t + 0.03 + Math.random() * 0.03;
+      // 1) резкий удар пули по металлу
+      {
+        const n = noiseBurst(t, 0.08, rnd(1.0, 1.6));
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = rnd(2400, 4200); bp.Q.value = 3.2;
+        const g = ctx.createGain();
+        env(g, t, 0.0008, 0.09, 0.75);
+        n.connect(bp); bp.connect(g); g.connect(out);
+      }
+      // 2) звон: несколько негармонических мод
+      const f1 = rnd(1700, 2900);
+      [[1, 0.14, 0.22], [1.58, 0.075, 0.14], [2.37, 0.04, 0.09]].forEach(function (md, i) {
+        const o = ctx.createOscillator();
+        o.type = i === 0 ? 'sine' : 'triangle';
+        o.frequency.setValueAtTime(f1 * md[0], t);
+        o.frequency.exponentialRampToValueAtTime(f1 * md[0] * 0.96, t + md[2]);
+        const og = ctx.createGain();
+        env(og, t, 0.001, md[2], md[1]);
+        o.connect(og); og.connect(out);
+        o.start(t); o.stop(t + md[2] + 0.08);
+      });
+      // 3) рикошет: короткий свист уходящего тона
+      if (Math.random() < 0.38) {
+        const rt = t + rnd(0.02, 0.05);
         const r = ctx.createOscillator();
         r.type = 'sine';
-        r.frequency.setValueAtTime(2900 + Math.random() * 900, rt);
-        r.frequency.exponentialRampToValueAtTime(1000 + Math.random() * 400, rt + 0.26);
+        const f0 = rnd(2800, 3900);
+        r.frequency.setValueAtTime(f0, rt);
+        r.frequency.exponentialRampToValueAtTime(f0 * 0.58, rt + 0.14);
+        r.frequency.exponentialRampToValueAtTime(f0 * 0.34, rt + 0.3);
         const rg = ctx.createGain();
-        env(rg, rt, 0.01, 0.26, 0.045);
+        rg.gain.setValueAtTime(0.0001, rt);
+        rg.gain.exponentialRampToValueAtTime(0.05, rt + 0.01);
+        rg.gain.exponentialRampToValueAtTime(0.0001, rt + 0.3);
         r.connect(rg); rg.connect(out);
-        r.start(rt); r.stop(rt + 0.34);
+        r.start(rt); r.stop(rt + 0.36);
       }
     } else if (kind === 'wood') {
-      const n = noiseBurst(t, 0.08, 1.0 + Math.random() * 0.4);
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass'; bp.frequency.value = 900 + Math.random() * 500; bp.Q.value = 1.6;
-      const g = ctx.createGain();
-      env(g, t, 0.001, 0.075, 0.75);
-      n.connect(bp); bp.connect(g); g.connect(out);
-      const o = ctx.createOscillator();
-      o.type = 'triangle';
-      o.frequency.setValueAtTime(260 + Math.random() * 90, t);
-      o.frequency.exponentialRampToValueAtTime(110, t + 0.07);
-      const og = ctx.createGain();
-      env(og, t, 0.001, 0.08, 0.4);
-      o.connect(og); og.connect(out);
-      o.start(t); o.stop(t + 0.12);
+      // треск дерева: щелчок и резонанс доски
+      {
+        const n = noiseBurst(t, 0.07, rnd(0.95, 1.35));
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = rnd(850, 1500); bp.Q.value = 1.3;
+        const g = ctx.createGain();
+        env(g, t, 0.001, 0.06, 0.8);
+        n.connect(bp); bp.connect(g); g.connect(out);
+      }
+      {
+        const o = ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(rnd(210, 330), t);
+        o.frequency.exponentialRampToValueAtTime(100, t + 0.08);
+        const og = ctx.createGain();
+        env(og, t, 0.001, 0.09, 0.38);
+        o.connect(og); og.connect(out);
+        o.start(t); o.stop(t + 0.14);
+      }
+      const cn = noiseBurst(t + 0.025, 0.065, rnd(1.3, 1.8));
+      const cf = ctx.createBiquadFilter();
+      cf.type = 'highpass'; cf.frequency.value = 2600;
+      const cg = ctx.createGain();
+      env(cg, t + 0.025, 0.002, 0.06, 0.16);
+      cn.connect(cf); cf.connect(cg); cg.connect(out);
     } else if (kind === 'soft') {
-      const n = noiseBurst(t, 0.1, 0.75);
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass'; lp.frequency.value = 700 + Math.random() * 250;
-      const g = ctx.createGain();
-      env(g, t, 0.004, 0.1, 0.6);
-      n.connect(lp); lp.connect(g); g.connect(out);
+      // мешковина/песок: глухой шлепок и осыпающийся песок
+      {
+        const n = noiseBurst(t, 0.11, 0.72);
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass'; lp.frequency.value = rnd(620, 900);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.62, t + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+        n.connect(lp); lp.connect(g); g.connect(out);
+      }
+      {
+        const n2 = noiseBurst(t + 0.03, 0.16, 1.25);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = rnd(2000, 2900); bp.Q.value = 0.7;
+        const g2 = ctx.createGain();
+        env(g2, t + 0.03, 0.02, 0.15, 0.12);
+        n2.connect(bp); bp.connect(g2); g2.connect(out);
+      }
     } else {
-      const n = noiseBurst(t, 0.09, 1.1 + Math.random() * 0.6);
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass'; bp.frequency.value = 1500 + Math.random() * 900; bp.Q.value = 1.4;
-      const g = ctx.createGain();
-      env(g, t, 0.001, 0.06, 0.7);
-      n.connect(bp); bp.connect(g); g.connect(out);
-      const grit = noiseBurst(t + 0.02, 0.12, 1.6);
-      const hpf = ctx.createBiquadFilter();
-      hpf.type = 'highpass'; hpf.frequency.value = 3600;
-      const gg = ctx.createGain();
-      env(gg, t + 0.02, 0.006, 0.11, 0.18);
-      grit.connect(hpf); hpf.connect(gg); gg.connect(out);
+      // бетон/штукатурка: резкий треск, пыль и крошка
+      {
+        const n = noiseBurst(t, 0.075, rnd(1.05, 1.55));
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = rnd(1300, 2400); bp.Q.value = 1.15;
+        const g = ctx.createGain();
+        env(g, t, 0.0008, 0.055, 0.78);
+        n.connect(bp); bp.connect(g); g.connect(out);
+      }
+      {
+        const n = noiseBurst(t + 0.015, 0.16, 1.5);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass'; hp.frequency.value = 3200;
+        const g = ctx.createGain();
+        env(g, t + 0.015, 0.012, 0.15, 0.17);
+        n.connect(hp); hp.connect(g); g.connect(out);
+      }
+      if (Math.random() < 0.5) {
+        const bt = t + rnd(0.04, 0.09);
+        const bn = noiseBurst(bt, 0.05, rnd(1.4, 2.0));
+        const bf = ctx.createBiquadFilter();
+        bf.type = 'bandpass'; bf.frequency.value = rnd(1800, 3600); bf.Q.value = 2.2;
+        const bg = ctx.createGain();
+        env(bg, bt, 0.001, 0.04, 0.12);
+        bn.connect(bf); bf.connect(bg); bg.connect(out);
+      }
     }
     release([out, p, rev], 1.2 + Math.min(dist / SPEED_OF_SOUND, 0.25));
   }
@@ -766,25 +945,27 @@ window.Snd = (function () {
     if (!canPlay(12)) return;
     const ctx = S.ctx, t = now();
     const out = ctx.createGain();
-    out.gain.value = 0.55;
+    out.gain.value = 0.6;
     const p = panner(pan);
     out.connect(p); p.connect(S.master);
-    const n = noiseBurst(t, 0.24, 1);
+    // свист пролетающей пули: тон проходит вверх и резко вниз (эффект Доплера)
+    const n = noiseBurst(t, 0.26, 1.05);
     const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.Q.value = 3.4;
-    bp.frequency.setValueAtTime(4200, t);
-    bp.frequency.exponentialRampToValueAtTime(640, t + 0.2);
+    bp.type = 'bandpass'; bp.Q.value = 4.2;
+    bp.frequency.setValueAtTime(2600, t);
+    bp.frequency.exponentialRampToValueAtTime(5200, t + 0.045);
+    bp.frequency.exponentialRampToValueAtTime(700, t + 0.2);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.5, t + 0.045);
+    g.gain.exponentialRampToValueAtTime(0.5, t + 0.035);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
     n.connect(bp); bp.connect(g); g.connect(out);
-    // короткий резкий щелчок пролетающей пули
-    const c = noiseBurst(t, 0.012, 1.8);
+    // короткий хлопок разрыва воздуха
+    const c = noiseBurst(t + 0.012, 0.014, 1.9);
     const chp = ctx.createBiquadFilter();
-    chp.type = 'highpass'; chp.frequency.value = 3200;
+    chp.type = 'highpass'; chp.frequency.value = 3400;
     const cg = ctx.createGain();
-    env(cg, t, 0.0006, 0.012, 0.3);
+    env(cg, t + 0.012, 0.0006, 0.012, 0.32);
     c.connect(chp); chp.connect(cg); cg.connect(out);
     release([out, p], 0.8);
   }
@@ -813,50 +994,74 @@ window.Snd = (function () {
     if (!S.ready) return;
     const ctx = S.ctx, t = now();
     const out = ctx.createGain();
-    out.gain.value = 0.55;
+    out.gain.value = 0.6;
     out.connect(S.master);
     const rev = ctx.createGain(); rev.gain.value = 0.12; out.connect(rev); rev.connect(S.revIn);
+    // глухой удар в грудь
     const o = ctx.createOscillator();
     o.type = 'sine';
-    o.frequency.setValueAtTime(180, t);
-    o.frequency.exponentialRampToValueAtTime(60, t + 0.18);
+    o.frequency.setValueAtTime(160, t);
+    o.frequency.exponentialRampToValueAtTime(52, t + 0.16);
     const g = ctx.createGain();
     env(g, t, 0.002, 0.2, 1);
     o.connect(g); g.connect(out);
     o.start(t); o.stop(t + 0.24);
-    const n = noiseBurst(t, 0.16, 0.7);
+    // шум удара
+    const n = noiseBurst(t, 0.16, 0.65);
     const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 900;
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1100, t);
+    lp.frequency.exponentialRampToValueAtTime(300, t + 0.15);
     const ng = ctx.createGain();
-    env(ng, t, 0.002, 0.14, 0.4);
+    env(ng, t, 0.002, 0.14, 0.42);
     n.connect(lp); lp.connect(ng); ng.connect(out);
-    release([out, rev], 1);
+    // короткий звон в ушах от удара
+    const ring = ctx.createOscillator();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(3200, t + 0.01);
+    ring.frequency.exponentialRampToValueAtTime(2700, t + 0.25);
+    const rg = ctx.createGain();
+    env(rg, t + 0.01, 0.02, 0.28, 0.045);
+    ring.connect(rg); rg.connect(out);
+    ring.start(t + 0.01); ring.stop(t + 0.35);
+    release([out, rev, ng, rg], 1);
   }
 
   function death() {
     if (!S.ready) return;
     const ctx = S.ctx, t = now();
     const out = ctx.createGain();
-    out.gain.value = 0.6;
+    out.gain.value = 0.65;
     out.connect(S.master);
-    const rev = ctx.createGain(); rev.gain.value = 0.3; out.connect(rev); rev.connect(S.revIn);
+    const rev = ctx.createGain(); rev.gain.value = 0.32; out.connect(rev); rev.connect(S.revIn);
+    // тяжёлый удар и сползание
+    const th = ctx.createOscillator();
+    th.type = 'sine';
+    th.frequency.setValueAtTime(120, t);
+    th.frequency.exponentialRampToValueAtTime(36, t + 0.5);
+    const thg = ctx.createGain();
+    env(thg, t, 0.004, 0.55, 0.9);
+    th.connect(thg); thg.connect(out);
+    th.start(t); th.stop(t + 0.65);
     [220, 165, 110].forEach(function (f, i) {
       const o = ctx.createOscillator();
       o.type = 'sine';
       o.frequency.setValueAtTime(f, t + i * 0.09);
-      o.frequency.exponentialRampToValueAtTime(f * 0.55, t + i * 0.09 + 0.5);
+      o.frequency.exponentialRampToValueAtTime(f * 0.5, t + i * 0.09 + 0.55);
       const g = ctx.createGain();
-      env(g, t + i * 0.09, 0.004, 0.6, 0.35);
+      env(g, t + i * 0.09, 0.004, 0.6, 0.3);
       o.connect(g); g.connect(out);
-      o.start(t + i * 0.09); o.stop(t + i * 0.09 + 0.7);
+      o.start(t + i * 0.09); o.stop(t + i * 0.09 + 0.72);
     });
-    const n = noiseBurst(t, 0.5, 0.6);
+    const n = noiseBurst(t, 0.7, 0.55);
     const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 500;
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1200, t);
+    lp.frequency.exponentialRampToValueAtTime(220, t + 0.65);
     const ng = ctx.createGain();
-    env(ng, t, 0.02, 0.5, 0.22);
+    env(ng, t, 0.02, 0.66, 0.25);
     n.connect(lp); lp.connect(ng); ng.connect(out);
-    release([out, rev], 1.6);
+    release([out, rev, ng], 1.7);
   }
 
   function killConfirmed() {
@@ -974,64 +1179,96 @@ window.Snd = (function () {
   // взрыв рыбы: удар, низкий гул, хвост и разлетающиеся обломки
   function bombExplode() {
     if (!S.ready) return;
+    if (!canPlay(8)) return;
     const ctx = S.ctx, t = now();
     const out = ctx.createGain();
     out.gain.value = 1.0;
     out.connect(S.master);
-    const rev = ctx.createGain(); rev.gain.value = 0.7; out.connect(rev); rev.connect(S.revIn);
-    const pan = panner(0);
-    out.connect(pan);
+    const rev = ctx.createGain(); rev.gain.value = 0.75; out.connect(rev); rev.connect(S.revIn);
+    if (!S.clipCurve) S.clipCurve = softClip(2.2);
+    const sat = ctx.createWaveShaper();
+    sat.curve = S.clipCurve;
+    sat.connect(out);
 
-    // 1) основной шумовой удар
-    const n = noiseBurst(t, 1.1, 0.7);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(3200, t);
-    lp.frequency.exponentialRampToValueAtTime(150, t + 0.95);
-    const ng = ctx.createGain();
-    env(ng, t, 0.004, 1.05, 0.95);
-    n.connect(lp); lp.connect(ng); ng.connect(out);
-    // 2) низкий саб
-    const o = ctx.createOscillator();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(120, t);
-    o.frequency.exponentialRampToValueAtTime(26, t + 1.2);
-    const og = ctx.createGain();
-    env(og, t, 0.006, 1.2, 0.85);
-    o.connect(og); og.connect(out);
-    o.start(t); o.stop(t + 1.3);
+    // 0) резкий стартовый хлопок
+    {
+      const n = noiseBurst(t, 0.05, 1.3);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 1800;
+      const g = ctx.createGain();
+      env(g, t, 0.0008, 0.045, 1.15);
+      n.connect(hp); hp.connect(g); g.connect(out);
+    }
+    // 1) основной взрывной фронт: шум сквозь быстро закрывающийся lowpass
+    {
+      const n = noiseBurst(t, 1.0, 0.75);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.Q.value = 0.8;
+      lp.frequency.setValueAtTime(5200, t);
+      lp.frequency.exponentialRampToValueAtTime(180, t + 0.8);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(1.35, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
+      n.connect(lp); lp.connect(g); g.connect(sat);
+    }
+    // 2) низкий саб с искажением: удар «в грудь»
+    {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(95, t);
+      o.frequency.exponentialRampToValueAtTime(24, t + 1.1);
+      const g = ctx.createGain();
+      env(g, t, 0.004, 1.15, 0.95);
+      o.connect(g); g.connect(sat);
+      o.start(t); o.stop(t + 1.25);
+    }
     // 3) раскатистый грохот
-    const crack = ctx.createOscillator();
-    crack.type = 'triangle';
-    crack.frequency.setValueAtTime(420, t);
-    crack.frequency.exponentialRampToValueAtTime(60, t + 0.35);
-    const cg = ctx.createGain();
-    env(cg, t, 0.002, 0.35, 0.55);
-    crack.connect(cg); cg.connect(out);
-    crack.start(t); crack.stop(t + 0.4);
-    // 4) хвост с фильтром вниз
-    const tail = noiseBurst(t + 0.05, 1.5, 0.55);
-    const tf = ctx.createBiquadFilter();
-    tf.type = 'lowpass';
-    tf.frequency.setValueAtTime(1400, t);
-    tf.frequency.exponentialRampToValueAtTime(160, t + 1.4);
-    const tg = ctx.createGain();
-    env(tg, t + 0.05, 0.03, 1.45, 0.42);
-    tail.connect(tf); tf.connect(tg); tg.connect(out);
-    // 5) обломки: серия коротких щелчков и шлепков
-    const bits = 9 + Math.floor(Math.random() * 6);
+    {
+      const n = noiseBurst(t + 0.015, 1.8, 0.42);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'lowpass'; bp.Q.value = 0.7;
+      bp.frequency.setValueAtTime(900, t);
+      bp.frequency.exponentialRampToValueAtTime(90, t + 1.5);
+      const g = ctx.createGain();
+      env(g, t + 0.015, 0.03, 1.7, 0.6);
+      n.connect(bp); bp.connect(g); g.connect(out);
+    }
+    // 4) ранние отражения от зданий: два запаздывающих приглушённых удара
+    [0.045, 0.11].forEach(function (d, i) {
+      const rn = noiseBurst(t + d, 0.35, 0.4);
+      const rf = ctx.createBiquadFilter();
+      rf.type = 'lowpass'; rf.frequency.value = 520 - i * 180;
+      const rg = ctx.createGain();
+      env(rg, t + d, 0.008, 0.34, 0.28 - i * 0.08);
+      rn.connect(rf); rf.connect(rg); rg.connect(out);
+    });
+    // 5) обломки и камешки: серия щелчков/шлепков с разлётом по панораме
+    const bits = 12 + Math.floor(Math.random() * 8);
     for (let i = 0; i < bits; i++) {
-      const bt = t + 0.08 + Math.random() * 0.85;
-      const bn = noiseBurst(bt, 0.06 + Math.random() * 0.06, 0.9 + Math.random() * 0.9);
+      const bt = t + 0.07 + Math.random() * 1.0;
+      const bn = noiseBurst(bt, 0.05 + Math.random() * 0.08, 0.8 + Math.random() * 1.1);
       const bf = ctx.createBiquadFilter();
       bf.type = 'bandpass';
-      bf.frequency.value = 700 + Math.random() * 2400;
-      bf.Q.value = 1.2 + Math.random() * 2;
+      bf.frequency.value = 500 + Math.random() * 3000;
+      bf.Q.value = 1.0 + Math.random() * 2.4;
       const bg = ctx.createGain();
-      env(bg, bt, 0.002, 0.05 + Math.random() * 0.07, 0.09 + Math.random() * 0.12);
-      bn.connect(bf); bf.connect(bg); bg.connect(out);
+      env(bg, bt, 0.002, 0.04 + Math.random() * 0.08, 0.05 + Math.random() * 0.12);
+      const bp = panner((Math.random() - 0.5) * 1.2);
+      bn.connect(bf); bf.connect(bg); bg.connect(bp); bp.connect(out);
     }
-    release([out, rev, pan], 5);
+    // 6) долгий дымный хвост
+    {
+      const tail = noiseBurst(t + 0.06, 2.2, 0.5);
+      const tf = ctx.createBiquadFilter();
+      tf.type = 'lowpass';
+      tf.frequency.setValueAtTime(1600, t);
+      tf.frequency.exponentialRampToValueAtTime(120, t + 2.0);
+      const tg = ctx.createGain();
+      env(tg, t + 0.06, 0.04, 1.9, 0.35);
+      tail.connect(tf); tf.connect(tg); tg.connect(out);
+    }
+    release([out, rev, sat], 5);
   }
 
   // покупка в магазине: двойной «кассовый» щелчок
