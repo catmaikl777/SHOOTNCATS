@@ -6220,19 +6220,11 @@
           const fastK = G.perfFast / Math.max(1, G.perfN);
           let sc = G.adaptiveScale || 1;
           const floorSc = G.isAndroid ? 0.5 : 0.65;
-          if (slowK > 0.5) {
-            if (sc > floorSc) {
-              sc = Math.max(floorSc, sc - 0.1);
-              updatePixelRatio(sc);
-            } else if (window.PostFX && PostFX.enabled) {
-              // даже на минимальном разрешении не тянет — отключаем постобработку
-              PostFX.setEnabled(false);
-            } else if (G.sun && G.sun.castShadow && G.renderer.shadowMap.enabled) {
-              // и в последнюю очередь — тени
-              G.renderer.shadowMap.enabled = false;
-              G.sun.castShadow = false;
-              G.scene.traverse(function (o) { if (o.isMesh && o.material) o.material.needsUpdate = true; });
-            }
+          // адаптация только разрешением: постобработка, bloom и тени остаются
+          // включёнными весь бой (их набор задаёт выбранное качество в настройках)
+          if (slowK > 0.5 && sc > floorSc) {
+            sc = Math.max(floorSc, sc - 0.1);
+            updatePixelRatio(sc);
           } else if (fastK > 0.7 && sc < 1) {
             sc = Math.min(1, sc + 0.05);
             updatePixelRatio(sc);
