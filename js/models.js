@@ -172,25 +172,50 @@ window.Models = (function () {
   // ============================================================
   function pawMesh(furMat, padMat, mirror) {
     const g = new THREE.Group();
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.046, 14, 12), furMat);
-    palm.scale.set(1.05, 0.92, 1.3);
+    const clawMat = M('claw', 0xd9d2c2, 0.5, 0.1);
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), furMat);
+    palm.scale.set(1.06, 0.9, 1.28);
     g.add(palm);
+    // пушистое запястье прикрывает стык с предплечьем
+    const cuff = new THREE.Mesh(new THREE.SphereGeometry(0.043, 12, 10), furMat);
+    cuff.scale.set(1.1, 1.0, 0.85);
+    cuff.position.set(0, 0.004, 0.048);
+    g.add(cuff);
+    // три передних пальца: сустав, подушечка и изогнутый коготь
     for (let i = -1; i <= 1; i++) {
-      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 8), furMat);
-      toe.position.set(i * 0.025, 0.012, -0.052);
-      toe.scale.set(1, 0.92, 1.5);
+      const tx = i * 0.026;
+      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.0195, 10, 8), furMat);
+      toe.position.set(tx, 0.013, -0.054 - Math.abs(i) * 0.006);
+      toe.scale.set(1, 0.94, 1.5);
       g.add(toe);
-      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.016, 5),
-        M('claw', 0xd9d2c2, 0.5, 0.1));
-      claw.rotation.x = -Math.PI / 2;
-      claw.position.set(i * 0.025, 0.004, -0.079);
+      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.0125, 8, 6), furMat);
+      knuckle.position.set(tx, 0.024, -0.04);
+      g.add(knuckle);
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.0072, 0.024, 6), clawMat);
+      claw.rotation.x = -Math.PI / 2 + 0.28;
+      claw.rotation.z = i * 0.1;
+      claw.position.set(tx, 0.004, -0.084);
       g.add(claw);
     }
-    // подушечка сбоку, как её видно при хвате
-    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.021, 10, 8), padMat);
+    // отставленный большой палец сбоку
+    const sx = mirror ? 1 : -1;
+    const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 8), furMat);
+    thumb.position.set(sx * 0.04, 0.006, -0.022);
+    thumb.scale.set(1, 0.9, 1.35);
+    g.add(thumb);
+    const thumbClaw = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.018, 6), clawMat);
+    thumbClaw.rotation.set(-Math.PI / 2 + 0.35, 0, sx * -0.45);
+    thumbClaw.position.set(sx * 0.05, 0.0, -0.04);
+    g.add(thumbClaw);
+    // подушечки: большая сбоку и маленькая у пальцев
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.023, 10, 8), padMat);
     pad.scale.set(1.25, 0.42, 1.05);
-    pad.position.set(mirror ? 0.036 : -0.036, 0.026, -0.006);
+    pad.position.set(mirror ? 0.038 : -0.038, 0.027, -0.006);
     g.add(pad);
+    const pad2 = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), padMat);
+    pad2.scale.set(1.0, 0.45, 1.1);
+    pad2.position.set(mirror ? 0.02 : -0.02, 0.022, -0.034);
+    g.add(pad2);
     return g;
   }
 
@@ -409,17 +434,38 @@ window.Models = (function () {
       const p = pawMesh(furMat, padMat, mirror);
       p.position.set(x, y, z);
       p.rotation.set(rx || 0, ry || 0, rz || 0);
-      p.scale.setScalar(0.85);
+      p.scale.setScalar(0.96);
       g.add(p);
       return p;
     }
     function forearm(x, y, z, rx, len) {
       if (noArms) return null;
-      const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, (len || 0.16) * 0.85, 5, 12), furMat);
-      m.position.set(x, y, z);
-      m.rotation.x = rx;
-      g.add(m);
-      return m;
+      const L = (len || 0.16) * 0.85 + 0.05;
+      const grp = new THREE.Group();
+      grp.position.set(x, y, z);
+      grp.rotation.x = rx || 0;
+      // предплечье сужается к запястью
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.041, L, 12, 1), furMat);
+      grp.add(m);
+      // локтевой пух
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.043, 12, 10), furMat);
+      elbow.position.set(0, -L / 2 + 0.01, 0.004);
+      grp.add(elbow);
+      // манжета-перчатка у запястья
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.033, 0.0095, 6, 14),
+        M('cuff', 0x2b3037, 0.74, 0.12));
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.set(0, L / 2 - 0.022, 0);
+      grp.add(cuff);
+      // пряди шерсти на внешней стороне предплечья
+      for (let i = 0; i < 3; i++) {
+        const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.048, 5), furMat);
+        tuft.position.set((i - 1) * 0.017, 0.03 - i * 0.036, 0.028);
+        tuft.rotation.x = 1.25;
+        grp.add(tuft);
+      }
+      g.add(grp);
+      return grp;
     }
 
     if (kind === 'smg') {
@@ -848,6 +894,12 @@ window.Models = (function () {
   function buildCharacter(paletteIndex) {
     const idx = catIndex(paletteIndex);
     const mt = catMats(idx);
+    // тёмные полоски и контурные детали меха
+    const furDark = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(CATS[idx].fur).multiplyScalar(0.66).getHex(),
+      map: Tex.get('fur'), bumpMap: Tex.bump('fur'), bumpScale: 0.008,
+      roughness: 0.94, metalness: 0
+    });
     const root = new THREE.Group();
     const body = new THREE.Group();       // для анимации падения
     root.add(body);
@@ -871,18 +923,27 @@ window.Models = (function () {
       // бедро и голень
       cap(0.078, 0.24, 0, -0.17, 0, mt.fur, g, 14);
       cap(0.062, 0.2, 0, -0.44, 0.01, mt.fur, g, 14);
-      // лапа
+      // пушистая манжета на щиколотке
+      const ank = sph(0.068, 0, -0.56, 0.005, mt.fur, g, 10);
+      ank.scale.set(1.05, 0.55, 1.05);
+      // лапа с пальцами и когтями
       const paw = sph(0.085, 0, -0.655, -0.03, mt.fur, g, 16);
       paw.scale.set(1.0, 0.52, 1.5);
       for (let i = -1; i <= 1; i++) {
         const toe = sph(0.028, i * 0.045, -0.66, -0.125, mt.fur, g, 10);
         toe.scale.set(1, 0.8, 1.5);
+        const claw = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.03, 5), M('claw', 0xd9d2c2, 0.5, 0.1));
+        claw.rotation.x = -Math.PI / 2 + 0.25;
+        claw.position.set(i * 0.045, -0.668, -0.152);
+        g.add(claw);
       }
       const pad = sph(0.026, 0, -0.695, -0.055, mt.pad, g, 10);
       pad.scale.set(1.15, 0.35, 1.2);
-      // наколенник
+      // наколенник и щиток голени
       const kn = sph(0.07, 0, -0.33, -0.07, mt.vest, g, 12);
       kn.scale.set(1, 1.1, 0.5);
+      const shin = bx(0.095, 0.13, 0.028, 0, -0.45, -0.064, mt.vest, g);
+      shin.rotation.x = -0.08;
     });
 
     // ---------- торс ----------
@@ -965,6 +1026,31 @@ window.Models = (function () {
       head.add(inner);
     });
 
+    // полоски на лбу, брови и пушистые щёки — выразительная морда
+    [-1, 0, 1].forEach(function (k) {
+      const st = sph(0.032, k * 0.045, 0.125 - Math.abs(k) * 0.012, -0.06 + Math.abs(k) * 0.01, furDark, head, 10);
+      st.scale.set(0.75, 0.4, 1.5);
+      st.rotation.y = k * 0.25;
+    });
+    [-1, 1].forEach(function (s) {
+      const brow = bx(0.055, 0.013, 0.022, s * 0.072, 0.088, -0.15, furDark, head);
+      brow.rotation.z = -s * 0.26;
+      brow.rotation.y = s * 0.2;
+      // пряди шерсти на щеках
+      const tuft1 = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.09, 5), mt.fur);
+      tuft1.position.set(s * 0.155, -0.045, -0.03);
+      tuft1.rotation.z = s * -1.15;
+      tuft1.rotation.x = 0.2;
+      head.add(tuft1);
+      const tuft2 = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.07, 5), mt.fur);
+      tuft2.position.set(s * 0.14, -0.085, -0.05);
+      tuft2.rotation.z = s * -1.35;
+      head.add(tuft2);
+    });
+    // рот
+    const mouth = bx(0.026, 0.009, 0.012, 0, -0.08, -0.2, M('mouth', 0x2a1c1a, 0.8, 0.05), head);
+    mouth.rotation.x = 0.15;
+
     // усы
     [-1, 1].forEach(function (s) {
       for (let k = 0; k < 3; k++) {
@@ -1011,10 +1097,21 @@ window.Models = (function () {
       if (s < 0) elbowL = elbow; else elbowR = elbow;
 
       cap(0.047, 0.13, 0, -0.08, 0, mt.fur, elbow, 12);
-      const paw = sph(0.06, 0, -0.185, 0, mt.fur, elbow, 14);
-      paw.scale.set(1, 0.92, 1.18);
+      // манжета-перчатка на запястье
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.012, 6, 14), mt.strap);
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.set(0, -0.145, 0);
+      elbow.add(cuff);
+      // лапа с пальцами, когтями и подушечкой
+      const paw = sph(0.064, 0, -0.19, 0, mt.fur, elbow, 14);
+      paw.scale.set(1, 0.92, 1.2);
       for (let i = -1; i <= 1; i++) {
-        sph(0.021, i * 0.028, -0.195, -0.038, mt.fur, elbow, 8);
+        const toe = sph(0.022, i * 0.028, -0.2, -0.04, mt.fur, elbow, 8);
+        toe.scale.set(1, 0.9, 1.35);
+        const claw = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.024, 5), M('claw', 0xd9d2c2, 0.5, 0.1));
+        claw.rotation.x = -Math.PI / 2 + 0.25;
+        claw.position.set(i * 0.028, -0.206, -0.072);
+        elbow.add(claw);
       }
       const pad = sph(0.024, -s * 0.03, -0.19, 0.02, mt.pad, elbow, 8);
       pad.scale.set(0.55, 1, 1.2);
@@ -1035,7 +1132,7 @@ window.Models = (function () {
       seg.userData.baseX = -0.1;
       const m = new THREE.Mesh(
         new THREE.CapsuleGeometry(0.029 - i * 0.0025, 0.082, 4, 10),
-        i >= TAIL_N - 1 ? mt.belly : mt.fur
+        i >= TAIL_N - 1 ? mt.belly : (i % 2 === 1 ? furDark : mt.fur)
       );
       m.position.y = 0.05;
       m.castShadow = true;
@@ -1103,6 +1200,14 @@ window.Models = (function () {
     collarRing.castShadow = true; upper.add(collarRing);
     const comm = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.07, 0.018), trim);
     comm.position.set(0.135, 1.36, 0.01); comm.rotation.z = -0.35; comm.castShadow = true; upper.add(comm);
+    // пушистая грудка под ошейником
+    [-1, 0, 1].forEach(function (k) {
+      const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.1, 5), mt.belly);
+      tuft.position.set(k * 0.05, 1.3 - Math.abs(k) * 0.015, -0.17);
+      tuft.rotation.x = Math.PI - 0.3;
+      tuft.rotation.z = k * 0.2;
+      upper.add(tuft);
+    });
 
     // позиции для попаданий
     root.userData.parts = {

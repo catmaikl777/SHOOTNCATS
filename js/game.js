@@ -2736,8 +2736,11 @@
 
     const moving = Math.min(1, p.speed2d / 5.35);
     G.vmBob += dt * (6 + moving * 7);
-    const bobX = Math.sin(G.vmBob) * 0.006 * moving;
-    const bobY = Math.abs(Math.cos(G.vmBob)) * 0.006 * moving;
+    const bobX = Math.sin(G.vmBob) * 0.0075 * moving;
+    const bobY = Math.abs(Math.cos(G.vmBob)) * 0.0075 * moving;
+    // в воздухе и после приземления оружие чуть проседает и покачивается
+    G.vmAirK = (G.vmAirK || 0) + ((p.onGround ? 0 : 1) - (G.vmAirK || 0)) * Math.min(1, 9 * dt);
+    const airK = G.vmAirK || 0;
 
     // инерция обзора: оружие чуть отстаёт при повороте камеры
     const dyaw = p.yaw - (G._vmPrevYaw === undefined ? p.yaw : G._vmPrevYaw);
@@ -2747,15 +2750,17 @@
     G.vmLookX = (G.vmLookX || 0) + (Math.max(-1, Math.min(1, -dyaw * 12)) - (G.vmLookX || 0)) * lk;
     G.vmLookY = (G.vmLookY || 0) + (Math.max(-1, Math.min(1, -dpitch * 12)) - (G.vmLookY || 0)) * lk;
 
-    // анимация перезарядки
-    let rl = 0, rr = 0, ry = 0;
+    // анимация перезарядки: оружие уходит вниз, качается в такт и возвращается
+    let rl = 0, rr = 0, ry = 0, rz = 0;
     if (p.reloading > 0) {
       const w = currentWeapon();
       const t = 1 - p.reloading / w.reload;
       const s = Math.sin(Math.PI * Math.min(1, t * 1.05));
-      rl = -s * 0.28;
+      const cyc = Math.sin(Math.PI * 2 * t) * s;
+      rl = -s * 0.28 + cyc * 0.025;
       rr = -s * 0.9;
       ry = Math.sin(Math.PI * t) * 0.5;
+      rz = s * 0.42 + cyc * 0.14;
     }
 
     // плавный переход в прицеливание: ствол не «телепортируется», а доезжает до центра
@@ -2788,15 +2793,17 @@
     const baseY = G.vmBase.y + aimK * 0.082;
     const baseZ = G.vmBase.z + aimK * 0.12 + (1 - port) * 0.2;
 
+    const landDip = Math.min(0.06, (G.landKick || 0) * 0.6);
+    const airDip = airK * (0.03 + Math.max(-0.04, Math.min(0.04, (p.vel.y || 0) * 0.006)));
     G.weaponMesh.position.set(
-      baseX + bobX - G.vmKick * 0.02,
-      baseY + bobY - G.vmKick * 0.014 + rl,
+      baseX + bobX - G.vmKick * 0.02 + airK * 0.012,
+      baseY + bobY - G.vmKick * 0.014 + rl - landDip - airDip,
       baseZ + G.vmKick * 0.055
     );
     G.weaponMesh.rotation.set(
-      G.vmKick * 0.16 + rr,
-      -0.02 + ry * 0.2,
-      ry * 0.5
+      G.vmKick * 0.16 + rr + airK * 0.07 + landDip * 0.6,
+      -0.02 + ry * 0.2 + bobX * 0.8,
+      ry * 0.5 + rz + bobX * 0.9
     );
 
     // лёгкая инерция и дыхание ствола
@@ -2927,51 +2934,71 @@
     if (p.dead) {
       p.deathT += dt;
       const k = Math.min(1, p.deathT / 0.45);
-      p.model.userData.parts.body.rotation.x = -Math.PI / 2.1 * k;
-      p.model.position.y = p.pos.y + Math.max(0, 0.25 * (1 - k));
+      const ke = 1 - Math.pow(1 - k, 3);
+      p.model.userData.parts.body.rotation.x = -Math.PI / 2.1 * ke;
+      p.model.position.y = p.pos.y + Math.max(0, 0.25 * (1 - ke));
       if (p.deathT > 4.5) p.model.visible = false;
       return;
     }
     p.model.position.copy(p.pos);
     p.model.rotation.y = p.yaw;
 
-    // анимация ног
+    // анимация ног и корпуса: бег, шаг, прыжок, присед, дыхание
     const moved = p.pos.distanceTo(p.lastPos);
     p.lastPos.copy(p.pos);
     const spd = moved / Math.max(dt, 0.001);
-    p.walkPhase += Math.min(spd, 6) * dt * 2.2;
+    const vy = (p.pos.y - (p._animY === undefined ? p.pos.y : p._animY)) / Math.max(dt, 0.001);
+    p._animY = p.pos.y;
+    const airTarget = ((p.onGround === false) || Math.abs(vy) > 2.6) ? 1 : 0;
+    p._airK = (p._airK || 0) + (airTarget - (p._airK || 0)) * Math.min(1, 12 * dt);
+    const airK = p._airK || 0;
+
+    p.walkPhase += Math.min(spd, 6) * dt * 2.25;
     const parts = p.model.userData.parts;
-    const swing = Math.sin(p.walkPhase) * Math.min(0.55, spd * 0.12);
+    const runK = Math.min(1, spd / 5.0);
+    const moveK = Math.min(1, spd / 0.45);
+    const ph = p.walkPhase;
+    const swing = Math.sin(ph) * (0.42 + 0.36 * runK) * moveK;
 
     // присед: ноги поджимаются, корпус опускается
     const crouch = p.crouchAmt || 0;
-    const bob = Math.abs(Math.sin(p.walkPhase)) * Math.min(0.045, spd * 0.01);
-    parts.legL.rotation.x = swing + crouch * 0.25;
-    parts.legR.rotation.x = -swing + crouch * 0.25;
+    const bob = Math.abs(Math.cos(ph)) * (0.022 + 0.036 * runK) * moveK * (1 - airK);
+    const idle = Math.sin(G.time * 1.7 + ((p.palette | 0) * 1.3)) * 0.008 * (1 - moveK);
+    parts.legL.rotation.x = swing * (1 - airK) - airK * 0.55 + crouch * 0.25;
+    parts.legR.rotation.x = -swing * (1 - airK) + airK * 0.35 + crouch * 0.25;
     if (parts.legL.scale) {
-      parts.legL.scale.y = 1 - crouch * 0.38;
-      parts.legR.scale.y = 1 - crouch * 0.38;
+      const legS = 1 - crouch * 0.38 - airK * 0.06;
+      parts.legL.scale.y = legS;
+      parts.legR.scale.y = legS;
     }
-    parts.body.position.y = bob - crouch * 0.36;
+    parts.body.position.y = bob - crouch * 0.36 + idle + airK * 0.05;
 
-    // корпус наклоняется по прицелу и при приседе
+    // корпус наклоняется по прицелу, при беге и приседе
     if (parts.upper) {
       parts.upper.position.y = 0.95 - crouch * 0.06;
-      parts.upper.rotation.x = (p.pitch || 0) * 0.55 + crouch * 0.1;
+      parts.upper.rotation.x = (p.pitch || 0) * 0.55 + crouch * 0.1 + runK * 0.10 * moveK * (1 - airK) - airK * 0.05;
+      parts.upper.rotation.z = Math.sin(ph) * 0.05 * runK * moveK;
     }
 
     if (parts.armL && parts.armR) {
-      parts.armL.rotation.x = 0.58 - swing * 0.09;
-      parts.armR.rotation.x = 0.52 + swing * 0.06;
+      parts.armL.rotation.x = 0.58 - swing * 0.12 - crouch * 0.05 - airK * 0.14;
+      parts.armR.rotation.x = 0.52 + swing * 0.08 - crouch * 0.03 - airK * 0.1;
     }
 
-    // хвост живёт своей жизнью
+    // голова: лёгкий кивок на бегу и наклон за прицелом
+    if (parts.head) {
+      parts.head.rotation.x = -(p.pitch || 0) * 0.22 + Math.sin(ph * 2) * 0.022 * runK * moveK - airK * 0.06;
+      parts.head.rotation.y = Math.sin(ph) * 0.045 * runK * moveK;
+    }
+
+    // хвост живёт своей жизнью: на бегу волна бежит быстрее
     if (parts.tailSegs) {
-      const t = G.time * 2.2 + p.walkPhase * 0.5;
+      const t = G.time * (2.2 + runK * 1.8) + ph * 0.5;
+      const amp = 0.07 + runK * 0.045;
       for (let i = 0; i < parts.tailSegs.length; i++) {
         const s = parts.tailSegs[i];
-        s.rotation.z = Math.sin(t - i * 0.5) * (0.07 + i * 0.008);
-        s.rotation.x = s.userData.baseX + Math.sin(t * 0.7 - i * 0.4) * 0.045;
+        s.rotation.z = Math.sin(t - i * 0.5) * (amp + i * 0.008);
+        s.rotation.x = s.userData.baseX + Math.sin(t * 0.7 - i * 0.4) * (0.045 + runK * 0.03);
       }
     }
 
@@ -3058,15 +3085,19 @@
       sw = Math.max(0, Math.min(1, sw));
     }
 
-    // перезарядка: ствол опускается и наклоняется, потом возвращается
-    let rl = 0, rr = 0, ry = 0;
+    // перезарядка: ствол опускается, покачивается в такт магазину и возвращается
+    let rl = 0, rr = 0, ry = 0, rz = 0;
     if (a.reload > 0) {
       a.reload = Math.max(0, a.reload - dt);
       const u = 1 - a.reload / (a.reloadDur || 1.6);
       const s = Math.sin(Math.PI * Math.min(1, u * 1.05));
-      rl = -s * 0.15;
-      rr = -s * 0.62;
-      ry = Math.sin(Math.PI * u) * 0.4;
+      const cyc = Math.sin(Math.PI * 2 * u) * s;
+      rl = -s * 0.16 + cyc * 0.03;
+      rr = -s * 0.66;
+      ry = Math.sin(Math.PI * u) * 0.45;
+      rz = s * 0.38 + cyc * 0.12;
+      if (parts.armL) parts.armL.rotation.x -= s * 0.4;
+      if (parts.armR) parts.armR.rotation.x -= s * 0.12;
     }
 
     // удар ножом: замах → быстрый выпад → возврат
@@ -3086,6 +3117,11 @@
       }
     }
 
+    if (px || py || pz) {
+      if (parts.armR) parts.armR.rotation.x += -py * 0.4 + px * 0.2;
+      if (parts.armL) parts.armL.rotation.x += -py * 0.18;
+    }
+
     // покачивание при ходьбе
     const moving = Math.min(1, (spd || 0) / 5.35);
     a.bobT = (a.bobT || 0) + dt * (5 + moving * 9);
@@ -3101,7 +3137,7 @@
     mount.rotation.set(
       kick * 0.16 + rr + px - sw * 0.55,
       -0.03 + ry * 0.22 + py,
-      ry * 0.5 + pz - sw * 0.22
+      ry * 0.5 + rz + pz - sw * 0.22
     );
   }
 
