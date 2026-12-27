@@ -35,7 +35,8 @@ window.Profile = (function () {
     cases: {},
     syncedIids: [],
     skinSeq: 0,
-    starterGranted: false
+    starterGranted: false,
+    debug: false
   };
 
   const KNIFE_IDS = ['knife', 'claws', 'karambit'];
@@ -79,6 +80,7 @@ window.Profile = (function () {
     data.cases = cleanCases;
     if (!Array.isArray(data.syncedIids)) data.syncedIids = [];
     if (typeof data.skinSeq !== 'number' || !isFinite(data.skinSeq)) data.skinSeq = 0;
+    data.debug = !!data.debug;
     // удаляем устаревшие поля старой валюты/рынка
     delete data.coins;
     delete data.market;
@@ -141,7 +143,7 @@ window.Profile = (function () {
     let fishGain = 0;
     if (after.level > before) {
       fishGain = (after.level - before) * FISH_LEVEL;
-      data.fish = fish() + fishGain;
+      if (!data.debug) data.fish = fish() + fishGain;
     }
     save();
     return { gained: n, leveled: after.level > before, level: after.level, before: before, fish: fishGain };
@@ -159,13 +161,30 @@ window.Profile = (function () {
   }
 
   // ---- рыбки ----
-  function fish() { return Math.max(0, Math.floor(data.fish || 0)); }
+  // дебаг-режим включается секретным кодом в поле позывного
+  const DEBUG_CODE = 'shahokcat77977ll';
+  const DEBUG_FISH = 999999999;
+  function isDebug() { return !!data.debug; }
+  function debugCodeMatches(v) {
+    return String(v === undefined || v === null ? '' : v).trim().toLowerCase() === DEBUG_CODE;
+  }
+  function setDebug(on) {
+    data.debug = !!on;
+    save();
+    return data.debug;
+  }
+  function fish() {
+    if (data.debug) return DEBUG_FISH;
+    return Math.max(0, Math.floor(data.fish || 0));
+  }
   function addFish(n) {
+    if (data.debug) return DEBUG_FISH;
     data.fish = Math.max(0, fish() + Math.floor(n || 0));
     save();
     return data.fish;
   }
   function spendFish(n) {
+    if (data.debug) return true;
     n = Math.max(0, Math.floor(n || 0));
     if (fish() < n) return false;
     data.fish = fish() - n;
@@ -185,6 +204,7 @@ window.Profile = (function () {
     save();
   }
   function localFishDelta() {
+    if (data.debug) return 0;
     return fish() - syncedFish();
   }
 
@@ -320,6 +340,23 @@ window.Profile = (function () {
     return true;
   }
 
+  // ---- дебаг-режим: выдать любой скин бесплатно ----
+  function debugGrantSkin(defId) {
+    const d = window.Skins && Skins.defById(defId);
+    if (!d) return null;
+    for (let i = 0; i < data.inv.length; i++) if (data.inv[i].def === d.id) return data.inv[i];
+    return addSkin(d.id, 0);
+  }
+  function debugGrantAllSkins() {
+    if (!window.Skins) return 0;
+    let n = 0;
+    Skins.DEFS.forEach(function (d) {
+      const have = data.inv.some(function (it) { return it.def === d.id; });
+      if (!have && addSkin(d.id, 0)) n++;
+    });
+    return n;
+  }
+
   function equippedItem(weapon) {
     const iid = data.equipped && data.equipped[weapon];
     if (!iid) return null;
@@ -407,7 +444,7 @@ window.Profile = (function () {
     if (won) data.wins = (data.wins || 0) + 1;
     const killBonus = Math.min(80, Math.max(0, Math.floor(kills || 0)) * 6);
     const gain = FISH_MATCH + (won ? FISH_WIN : 0) + killBonus;
-    data.fish = fish() + gain;
+    if (!data.debug) data.fish = fish() + gain;
     save();
     return { fish: gain };
   }
@@ -478,6 +515,13 @@ window.Profile = (function () {
     syncedFish: syncedFish,
     setSyncedFish: setSyncedFish,
     localFishDelta: localFishDelta,
+    isDebug: isDebug,
+    setDebug: setDebug,
+    debugCodeMatches: debugCodeMatches,
+    DEBUG_CODE: DEBUG_CODE,
+    DEBUG_FISH: DEBUG_FISH,
+    debugGrantSkin: debugGrantSkin,
+    debugGrantAllSkins: debugGrantAllSkins,
 
     invList: invList,
     findSkin: findSkin,

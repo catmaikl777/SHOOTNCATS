@@ -553,13 +553,14 @@ window.Market = (function () {
       if ((buyer.rev || 0) !== myRev) return { ok: false, error: STALE };
       const p = Math.floor(listing.price || 0);
       if (p < 1) return { ok: false, error: 'Некорректная цена' };
-      if ((buyer.fish || 0) < p) return { ok: false, error: 'Не хватает рыбок' };
+      const dbgBuy = !!(window.Profile && Profile.isDebug && Profile.isDebug());
+      if (!dbgBuy && (buyer.fish || 0) < p) return { ok: false, error: 'Не хватает рыбок' };
       const it = cleanItem(listing.item);
       if (!it) return { ok: false, error: 'Повреждённый лот' };
       if (!buyer.inv) buyer.inv = {};
       const newIid = newBuyerIid(buyer.inv);
       const boughtItem = { iid: newIid, def: it.def, st: it.st, kills: it.kills, locked: false };
-      buyer.fish = Math.floor(buyer.fish || 0) - p;
+      buyer.fish = Math.max(0, Math.floor(buyer.fish || 0) - p);
       buyer.inv[newIid] = boughtItem;
       buyer.rev = (buyer.rev || 0) + 1;
       seller.fish = Math.floor(seller.fish || 0) + p;
@@ -651,6 +652,38 @@ window.Market = (function () {
       html += '<button class="chip' + (f.w === g.id ? ' on' : '') + '" data-act="fltw" data-w="' + g.id + '">' + g.name + '</button>';
     });
     html += '</div><div class="mk-count">ПОКАЗАНО ' + shown + ' ИЗ ' + total + '</div></div>';
+    return html;
+  }
+
+  function renderDebugPanel() {
+    if (!(window.Profile && Profile.isDebug && Profile.isDebug())) return '';
+    const defs = (window.Skins && Skins.DEFS) ? Skins.DEFS : [];
+    const owned = {};
+    (Profile.invList ? Profile.invList() : []).forEach(function (it) { owned[it.def] = 1; });
+    const missingAll = defs.filter(function (d) { return !owned[d.id]; });
+    const missing = missingAll.filter(function (d) { return passFilter('inv', d); });
+    let html = '<div class="mk-debug"><div class="mk-debug-head"><b>ДЕБАГ-РЕЖИМ</b>' +
+      '<span>РЫБКИ ∞ · ЛЮБОЙ СКИН БЕСПЛАТНО</span>' +
+      '<button class="btn small primary" data-act="dbgall">ВЫДАТЬ ВСЕ СКИНЫ' +
+      (missingAll.length ? ' · ' + missingAll.length : '') + '</button></div>';
+    if (!missingAll.length) {
+      html += '<div class="mk-hint">Все скины уже в инвентаре — выбирайте и надевайте ниже.</div></div>';
+      return html;
+    }
+    if (!missing.length) {
+      html += '<div class="mk-hint">По фильтру недостающих скинов нет. Нажмите «ВЫДАТЬ ВСЕ СКИНЫ» или сбросьте фильтр.</div></div>';
+      return html;
+    }
+    html += '<div class="mk-dbg-grid">';
+    missing.forEach(function (d) {
+      const rar = Skins.rarityInfo(d.rarity);
+      const img = casePreview(d.id);
+      html += '<button class="mk-dbg-item" data-act="dbgskin" data-def="' + esc(d.id) + '" style="border-color:' + rar.color + '" title="Взять бесплатно">' +
+        '<span class="mk-dbg-img" style="background-image:url(' + img + ')"></span>' +
+        '<span class="mk-dbg-name">' + esc(d.name) + '</span>' +
+        '<span class="mk-dbg-sub" style="color:' + rar.color + '">' + rar.name + '</span></button>';
+    });
+    html += '</div></div>';
     return html;
   }
 
@@ -859,6 +892,7 @@ window.Market = (function () {
     const inv = Profile.invList();
     html += '<p class="mk-hint">Ваши скины. «ПРОДАТЬ» спросит цену и выставит лот на общий рынок; пока лот активен, скин лежит в «Моих лотах».</p>';
     if (!inv.length) {
+      html += renderDebugPanel();
       html += '<div class="mk-empty">Инвентарь пуст. Откройте кейс во вкладке «КЕЙСЫ» или купите скин в «Магазине».</div>';
       return html;
     }
@@ -871,6 +905,7 @@ window.Market = (function () {
     });
     const items = allSkins.filter(function (it) { const d = Skins.defById(it.def); return d && passFilter('inv', d); });
     html += filterBar('inv', items.length, allSkins.length);
+    html += renderDebugPanel();
     if (!items.length) {
       html += '<div class="mk-empty">По фильтру ничего не нашлось. Сбросьте поиск или выберите «ВСЕ».</div>';
       return html;
@@ -884,7 +919,16 @@ window.Market = (function () {
   function buyCase(caseId) {
     const C = casesMod();
     const c = C && C.caseById(caseId);
-    if (!c || busy) return;
+    if (!c) return;
+    if (window.Profile && Profile.isDebug && Profile.isDebug()) {
+      Profile.addCase(c.id, 1);
+      ui();
+      toast('ДЕБАГ: куплено ' + c.name + ' — лежит в инвентаре, вкладка «КЕЙСЫ»');
+      render();
+      if (window.Game && Game._renderProfileBar) Game._renderProfileBar();
+      return;
+    }
+    if (busy) return;
     if (Profile.fish() < c.price) {
       denied(); toast('Не хватает рыбок: нужно ' + c.price, true);
       return;
@@ -1039,7 +1083,8 @@ window.Market = (function () {
   }
 
   function render() {
-    const fish = $('mkFish'); if (fish) fish.textContent = Profile.fish();
+    const fish = $('mkFish');
+    if (fish) fish.textContent = (window.Profile && Profile.isDebug && Profile.isDebug()) ? '∞' : Profile.fish();
     const uidEl = $('mkUid'); if (uidEl) uidEl.textContent = ' · ID ' + uidNum();
     const st = statusText();
     const stEl = $('mkStatus');
@@ -1156,6 +1201,30 @@ window.Market = (function () {
     if (!btn) return;
     if (window.Snd) Snd.resume();
     const act = btn.getAttribute('data-act');
+    if (act === 'dbgskin') {
+      if (!(window.Profile && Profile.isDebug && Profile.isDebug() && Profile.debugGrantSkin)) return;
+      const def = btn.getAttribute('data-def');
+      const it = Profile.debugGrantSkin(def);
+      const d = Skins.defById(def);
+      if (it) {
+        scheduleInventorySync(250);
+        ui();
+        toast('Взято: ' + (d ? d.name : def));
+        render();
+        if (window.Game && Game._renderProfileBar) Game._renderProfileBar();
+      }
+      return;
+    }
+    if (act === 'dbgall') {
+      if (!(window.Profile && Profile.isDebug && Profile.isDebug() && Profile.debugGrantAllSkins)) return;
+      const n = Profile.debugGrantAllSkins();
+      scheduleInventorySync(250);
+      ui();
+      toast('Выдано скинов: ' + n);
+      render();
+      if (window.Game && Game._renderProfileBar) Game._renderProfileBar();
+      return;
+    }
     if (act === 'fltw') {
       if (!flt[tab]) flt[tab] = { q: '', w: 'all' };
       flt[tab].w = btn.getAttribute('data-w') || 'all';

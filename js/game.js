@@ -4729,6 +4729,7 @@
     y.fillStyle = 'rgba(230,220,190,.18)';
     for (let i = 0; i < World.colliders.length; i++) {
       const cd = World.colliders[i];
+      if (cd.invisible) continue;
       if (cd.y1 - cd.y0 < 1.2) continue;
       const w = (cd.x1 - cd.x0) * scale, h = (cd.z1 - cd.z0) * scale;
       if (w * h < 40) continue;
@@ -6973,6 +6974,28 @@
     const nameInput = $('nameInput');
     const roomInput = $('roomInput');
 
+    // ---- дебаг-режим: секретный код в поле позывного ----
+    function checkDebugCode() {
+      if (!window.Profile || !Profile.debugCodeMatches) return;
+      if (!Profile.debugCodeMatches(nameInput.value)) return;
+      Profile.setDebug(true);
+      nameInput.value = 'КОТ';
+      saveSettings();
+      if (window.Snd && Snd.buy) Snd.buy();
+      renderProfileBar();
+      if (window.Market && Market.render) Market.render();
+    }
+    nameInput.addEventListener('input', checkDebugCode);
+    nameInput.addEventListener('change', checkDebugCode);
+    const dbgBadge = $('debugBadge');
+    if (dbgBadge) dbgBadge.addEventListener('click', function () {
+      if (!window.Profile || !Profile.setDebug) return;
+      Profile.setDebug(!Profile.isDebug());
+      if (window.Snd) Snd.ui();
+      renderProfileBar();
+      if (window.Market && Market.render) Market.render();
+    });
+
     $('btnPractice').addEventListener('click', function () {
       Snd.resume(); Snd.ui();
       G.mode = 'practice';
@@ -7304,7 +7327,10 @@
     $('pbFill').style.width = Math.round(li.pct * 100) + '%';
     $('pbXp').textContent = li.inLevel + ' / ' + li.need;
     const pf = $('pbFish');
-    if (pf) pf.textContent = Profile.fish();
+    const dbg = !!(window.Profile && Profile.isDebug && Profile.isDebug());
+    if (pf) pf.textContent = dbg ? '∞' : Profile.fish();
+    const dbb = $('debugBadge');
+    if (dbb) dbb.classList.toggle('hidden', !dbg);
     renderMissionsBadge();
   }
 

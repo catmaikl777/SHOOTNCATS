@@ -1420,3 +1420,36 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
   .mk-tabs .chip{min-width:78px;font-size:8px;padding:9px 6px}
   .mk-body .mk-preview{height:86px}
 }
+
+
+/* ============================================================
+   ДЕБАГ-РЕЖИМ
+   ============================================================ */
+.debug-badge{
+  display:block;width:100%;cursor:pointer;padding:9px 10px;border-radius:7px;
+  background:linear-gradient(180deg,rgba(255,157,46,.22),rgba(120,60,10,.18));
+  border:1px solid rgba(255,157,46,.65);color:#ffd166;
+  font:800 9px/1.2 inherit;letter-spacing:.12em;text-align:center;
+  box-shadow:0 0 18px rgba(255,157,46,.25), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.debug-badge.hidden{display:none}
+.debug-badge:hover{background:rgba(255,157,46,.3);color:#fff}
+.mk-debug{
+  display:flex;flex-direction:column;gap:8px;padding:10px 11px;border-radius:9px;
+  border:1px dashed rgba(255,157,46,.55);background:rgba(255,157,46,.06);
+}
+.mk-debug-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:9px;letter-spacing:.12em;color:#ffd166}
+.mk-debug-head b{font-size:10px;letter-spacing:.16em;color:#ffbd6b}
+.mk-debug-head span{flex:1;min-width:120px;color:#c9b48a;font-size:8px}
+.mk-debug-head .btn{flex:0 0 auto}
+.mk-dbg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px;max-height:320px;overflow-y:auto;padding-right:2px}
+.mk-dbg-item{
+  display:flex;flex-direction:column;align-items:stretch;gap:3px;cursor:pointer;
+  background:linear-gradient(180deg,rgba(24,29,34,.92),rgba(12,15,18,.94));
+  border:1px solid rgba(255,255,255,.14);border-left-width:3px;border-radius:6px;padding:6px;text-align:left;
+  color:#f2ede2;font:800 8px/1.25 inherit;letter-spacing:.04em;transition:transform .12s, border-color .14s;
+}
+.mk-dbg-item:hover{transform:translateY(-1px);border-color:#ffbd6b}
+.mk-dbg-img{display:block;height:44px;border-radius:4px;background-size:cover;background-position:center;background-color:#0a0e12}
+.mk-dbg-name{display:block;text-transform:uppercase}
+.mk-dbg-sub{display:block;font-size:7px;letter-spacing:.1em}
