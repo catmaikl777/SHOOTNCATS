@@ -509,68 +509,99 @@ window.Models = (function () {
         emissive: rimCol, emissiveIntensity: rimI * 0.35
       });
       if (kind === 'knife') {
-        // рукоять и гарда
-        bx(0.036, 0.05, 0.13, 0, -0.012, 0.10, dark, g);
-        bx(0.078, 0.018, 0.032, 0, 0.014, 0.028, steel, g);
-        // клинок и остриё
-        bx(0.014, 0.055, 0.30, 0, 0.034, -0.15, bladeM, g);
-        bx(0.004, 0.012, 0.27, 0, 0.062, -0.15, steel, g);
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.031, 0.085, 4), bladeM);
+        // ---------- КЛАССИЧЕСКИЙ НОЖ: клинок с долом, гарда, ребристая рукоять ----------
+        bx(0.036, 0.052, 0.135, 0, -0.012, 0.102, gripM, g);
+        bx(0.041, 0.058, 0.014, 0, -0.012, 0.055, steel, g);
+        bx(0.041, 0.058, 0.014, 0, -0.012, 0.100, steel, g);
+        bx(0.041, 0.058, 0.014, 0, -0.012, 0.145, steel, g);
+        bx(0.048, 0.064, 0.022, 0, -0.014, 0.180, steel, g);
+        // гарда с упором
+        bx(0.096, 0.022, 0.026, 0, 0.012, 0.030, steel, g);
+        bx(0.026, 0.040, 0.022, 0, -0.012, 0.030, steel, g);
+        // клинок: полотно, светлая режущая кромка, дол и остриё
+        bx(0.016, 0.062, 0.30, 0, 0.036, -0.152, bladeM, g);
+        bx(0.008, 0.018, 0.28, 0, 0.070, -0.150, steel, g);
+        bx(0.006, 0.010, 0.17, 0.0092, 0.038, -0.115, dark, g);
+        bx(0.006, 0.010, 0.17, -0.0092, 0.038, -0.115, dark, g);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.033, 0.105, 4), bladeM);
         tip.rotation.x = -Math.PI / 2;
         tip.rotation.z = Math.PI / 4;
-        tip.position.set(0, 0.034, -0.34);
+        tip.position.set(0, 0.040, -0.352);
         g.add(tip);
-        // лапа на рукояти
+        // лапа на рукояти и предплечье
         paw(0.002, -0.04, 0.10, -0.2, 0.1, 0.12, true);
         forearm(0.03, -0.13, 0.2, 0.5, 0.14);
-        g.userData.muzzle = new THREE.Vector3(0, 0.034, -0.38);
+        g.userData.muzzle = new THREE.Vector3(0, 0.04, -0.42);
         g.userData.kick = 0.45;
         return g;
       }
       if (kind === 'claws') {
-        // «КОГТИ»: три длинных изогнутых лезвия на перекладине-рукояти
-        bx(0.12, 0.032, 0.055, 0, -0.01, 0.06, gripM, g);
-        bx(0.13, 0.02, 0.03, 0, 0.008, 0.02, steel, g);
+        // ---------- «КОГТИ»: три изогнутых лезвия-когтя на перекладине ----------
+        bx(0.150, 0.036, 0.060, 0, -0.012, 0.068, gripM, g);
+        bx(0.156, 0.016, 0.044, 0, 0.013, 0.034, steel, g);
+        bx(0.034, 0.074, 0.052, 0, -0.052, 0.086, gripM, g);
+        bx(0.050, 0.018, 0.040, 0, -0.088, 0.086, steel, g);
         for (let i = 0; i < 3; i++) {
-          const off = (i - 1) * 0.042;
-          const base = bx(0.014, 0.022, 0.15, off, 0.02, -0.06, bladeM, g);
-          base.rotation.y = off * 3.2;
-          const hook = bx(0.012, 0.03, 0.17, off * 1.35, -0.015, -0.19, bladeM, g);
-          hook.rotation.x = 0.42;
-          hook.rotation.y = off * 2.0;
-          const tip = new THREE.Mesh(new THREE.ConeGeometry(0.017, 0.075, 4), bladeM);
-          tip.rotation.x = -Math.PI / 2 + 0.8;
+          const off = (i - 1) * 0.045;
+          // основание когтя на перекладине
+          bx(0.017, 0.028, 0.095, off, 0.024, -0.035, bladeM, g);
+          // средний сегмент — изгибается вниз
+          const mid = bx(0.015, 0.025, 0.135, off, 0.006, -0.118, bladeM, g);
+          mid.rotation.x = 0.36;
+          // кончик когтя
+          const end = bx(0.012, 0.021, 0.125, off, -0.040, -0.214, bladeM, g);
+          end.rotation.x = 0.82;
+          // остриё
+          const tip = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.09, 4), bladeM);
+          tip.rotation.x = -Math.PI / 2 + 1.18;
           tip.rotation.z = Math.PI / 4;
-          tip.position.set(off * 1.6, -0.08, -0.275);
+          tip.position.set(off, -0.086, -0.288);
           g.add(tip);
+          // светлая кромка по внешней дуге
+          const edge = bx(0.007, 0.009, 0.20, off, 0.036, -0.105, steel, g);
+          edge.rotation.x = 0.48;
         }
-        paw(0.002, -0.045, 0.075, -0.15, 0.05, 0.08, true);
+        paw(0.002, -0.045, 0.078, -0.15, 0.05, 0.08, true);
         forearm(0.03, -0.13, 0.19, 0.5, 0.14);
-        g.userData.muzzle = new THREE.Vector3(0, 0.0, -0.3);
+        g.userData.muzzle = new THREE.Vector3(0, 0.0, -0.32);
         g.userData.kick = 0.55;
         return g;
       }
-      // «КЕРАМБИТ»: рукоять с кольцом для пальца и сильно изогнутый клинок
-      const grip = bx(0.034, 0.05, 0.12, 0.01, -0.01, 0.09, gripM, g);
-      grip.rotation.x = -0.1;
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.009, 8, 16), steel);
-      ring.position.set(0.02, -0.02, 0.165);
+      // ---------- «КЕРАМБИТ»: изогнутая рукоять с кольцом и клинок-ястреб ----------
+      const grip = bx(0.034, 0.052, 0.125, 0.010, -0.012, 0.088, gripM, g);
+      grip.rotation.x = -0.12;
+      bx(0.040, 0.058, 0.014, 0.008, -0.014, 0.055, steel, g);
+      bx(0.040, 0.058, 0.014, 0.008, -0.014, 0.115, steel, g);
+      // кольцо для пальца
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.010, 10, 20), steel);
+      ring.position.set(0.020, -0.030, 0.168);
       ring.rotation.y = Math.PI / 2;
       g.add(ring);
-      const fuse = bx(0.02, 0.055, 0.03, 0.0, 0.02, 0.025, steel, g);
-      fuse.rotation.x = 0.2;
-      const b1 = bx(0.014, 0.05, 0.15, -0.004, 0.045, -0.075, bladeM, g);
-      b1.rotation.x = 0.22;
-      const b2 = bx(0.012, 0.06, 0.17, -0.008, 0.08, -0.205, bladeM, g);
+      // гарда-упор
+      const fuse = bx(0.026, 0.062, 0.030, 0.0, 0.022, 0.022, steel, g);
+      fuse.rotation.x = 0.25;
+      // клинок: три сегмента с усилением изгиба + загнутое остриё
+      const b1 = bx(0.016, 0.054, 0.145, -0.002, 0.052, -0.075, bladeM, g);
+      b1.rotation.x = 0.26;
+      const b2 = bx(0.014, 0.058, 0.150, -0.006, 0.098, -0.196, bladeM, g);
       b2.rotation.x = 0.62;
-      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.095, 4), bladeM);
-      tip.rotation.x = -Math.PI / 2 + 1.05;
+      const b3 = bx(0.012, 0.050, 0.105, -0.010, 0.148, -0.290, bladeM, g);
+      b3.rotation.x = 1.02;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.020, 0.085, 4), bladeM);
+      tip.rotation.x = -Math.PI / 2 + 1.58;
       tip.rotation.z = Math.PI / 4;
-      tip.position.set(-0.012, 0.12, -0.3);
+      tip.position.set(-0.012, 0.172, -0.350);
       g.add(tip);
+      // светлая режущая кромка по всей дуге
+      const e1 = bx(0.006, 0.012, 0.15, 0.006, 0.030, -0.080, steel, g);
+      e1.rotation.x = 0.26;
+      const e2 = bx(0.006, 0.012, 0.16, 0.000, 0.070, -0.200, steel, g);
+      e2.rotation.x = 0.62;
+      const e3 = bx(0.006, 0.012, 0.11, -0.006, 0.118, -0.296, steel, g);
+      e3.rotation.x = 1.02;
       paw(0.004, -0.04, 0.09, -0.15, 0.08, 0.1, true);
       forearm(0.035, -0.13, 0.2, 0.5, 0.14);
-      g.userData.muzzle = new THREE.Vector3(0, 0.07, -0.34);
+      g.userData.muzzle = new THREE.Vector3(0, 0.07, -0.38);
       g.userData.kick = 0.5;
       return g;
     }

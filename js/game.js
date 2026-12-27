@@ -2599,13 +2599,33 @@
   // ============================================================
   //  VIEWMODEL
   // ============================================================
-  const VM_INSPECT_DUR = 1.45;
+  const VM_INSPECT_DUR = 1.9;
+  const VM_INSPECT_KNIFE_DUR = 1.65;
+  const VM_DRAW_DUR = 0.28;
+  // ключевые позы показа огнестрела: [доля времени, [смещение xyz, поворот xyz]]
+  const VM_INSPECT_GUN_KEYS = [
+    [0.00, [0, 0, 0, 0, 0, 0]],
+    [0.20, [-0.105, 0.075, 0.060, -0.30, -0.55, 0.30]],
+    [0.46, [0.020, 0.092, 0.090, -0.14, 0.66, -0.36]],
+    [0.72, [-0.060, 0.072, 0.058, -0.46, -0.26, 0.18]],
+    [1.00, [0, 0, 0, 0, 0, 0]]
+  ];
+  function vmKeysAt(keys, t, out) {
+    let i = 1;
+    while (i < keys.length - 1 && t > keys[i][0]) i++;
+    const a = keys[i - 1], b = keys[i];
+    const u = Math.max(0, Math.min(1, (t - a[0]) / Math.max(0.0001, b[0] - a[0])));
+    const e = u * u * (3 - 2 * u);
+    for (let k = 0; k < 6; k++) out[k] = a[1][k] + (b[1][k] - a[1][k]) * e;
+    return out;
+  }
 
   function startInspect() {
     const p = G.me;
     if (!p || p.dead) return;
-    G.vmInspectDur = VM_INSPECT_DUR;
-    G.vmInspectT = VM_INSPECT_DUR;
+    const dur = (WEAPONS[p.weapon] && WEAPONS[p.weapon].melee) ? VM_INSPECT_KNIFE_DUR : VM_INSPECT_DUR;
+    G.vmInspectDur = dur;
+    G.vmInspectT = dur;
   }
 
   function buildViewmodel() {
@@ -2645,6 +2665,8 @@
     G.vmReloadT = 0;
     G.vmInspectT = 0;
     G.vmInspectDur = VM_INSPECT_DUR;
+    G.vmDrawT = VM_DRAW_DUR;
+    G.vmDrawDur = VM_DRAW_DUR;
 
     // вспышка
     const flash = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -2782,37 +2804,48 @@
     G.weaponMesh.rotation.x += ly * 0.036;
     G.weaponMesh.rotation.z += lx * 0.03;
 
-    // осмотр оружия по тапу: подъём, поворот стороной и возврат.
-    // Не трогает p.reloading и input.fire — стрелять можно во время осмотра.
+    // короткий подъём ствола при смене оружия
+    if (G.vmDrawT > 0) {
+      const dd = G.vmDrawDur || VM_DRAW_DUR;
+      G.vmDrawT = Math.max(0, G.vmDrawT - dt);
+      const inv = 1 - G.vmDrawT / dd;
+      const e = inv * inv;
+      G.weaponMesh.position.y -= e * 0.16;
+      G.weaponMesh.position.x += e * 0.05;
+      G.weaponMesh.position.z -= e * 0.04;
+      G.weaponMesh.rotation.x += e * 0.55;
+      G.weaponMesh.rotation.z += e * 0.3;
+    }
+
+    // показ оружия по тапу: подъём, поворот одной стороной, затем другой, и возврат.
+    // У ножей — подъём к центру и оборот в плоскости экрана с показом клинка боком.
+    // Не трогает p.reloading и input.fire — стрелять можно во время показа.
     if (G.vmInspectT > 0) {
       const dur = G.vmInspectDur || VM_INSPECT_DUR;
       G.vmInspectT = Math.max(0, G.vmInspectT - dt);
       const t = 1 - G.vmInspectT / dur;
-      let ik;
-      if (t < 0.22) {
-        const u = t / 0.22;
-        ik = u * u * (3 - 2 * u);
-      } else if (t < 0.72) {
-        ik = 1;
-      } else {
-        const u = Math.min(1, (t - 0.72) / 0.28);
-        ik = 1 - u * u * (3 - 2 * u);
-      }
-      const sway = (t > 0.22 && t < 0.72) ? Math.sin((t - 0.22) / 0.5 * Math.PI) : 0;
       if (G.vmMelee) {
-        G.weaponMesh.position.x += 0.03 * ik + sway * 0.012;
-        G.weaponMesh.position.y += 0.065 * ik;
-        G.weaponMesh.position.z += 0.035 * ik;
-        G.weaponMesh.rotation.x += 0.34 * ik + sway * 0.12;
-        G.weaponMesh.rotation.y += -0.8 * ik + sway * 0.35;
-        G.weaponMesh.rotation.z += -0.5 * ik - sway * 0.25;
+        const li = Math.min(1, t / 0.16), lo = Math.min(1, (1 - t) / 0.22);
+        const lift = (li * li * (3 - 2 * li)) * (lo * lo * (3 - 2 * lo));
+        const sp = Math.max(0, Math.min(1, (t - 0.16) / 0.44));
+        const spin = (sp * sp * (3 - 2 * sp)) * Math.PI * 2;
+        const hold = (t > 0.60 && t < 0.80) ? Math.sin((t - 0.60) / 0.20 * Math.PI) : 0;
+        const sway = (t > 0.16 && t < 0.84) ? Math.sin((t - 0.16) / 0.68 * Math.PI) : 0;
+        G.weaponMesh.position.x += 0.055 * lift + 0.012 * sway;
+        G.weaponMesh.position.y += 0.085 * lift + 0.018 * sway;
+        G.weaponMesh.position.z += 0.035 * lift;
+        G.weaponMesh.rotation.z += spin + (0.55 * hold + 0.22 * sway) * lift;
+        G.weaponMesh.rotation.y += -0.55 * lift - 0.35 * hold + sway * 0.18;
+        G.weaponMesh.rotation.x += 0.22 * lift + 0.30 * hold - 0.10 * sway;
       } else {
-        G.weaponMesh.position.x += -0.08 * ik + sway * 0.012;
-        G.weaponMesh.position.y += 0.06 * ik;
-        G.weaponMesh.position.z += 0.045 * ik;
-        G.weaponMesh.rotation.x += -0.32 * ik + sway * 0.06;
-        G.weaponMesh.rotation.y += -0.82 * ik + sway * 0.28;
-        G.weaponMesh.rotation.z += 0.38 * ik - sway * 0.2;
+        const q = vmKeysAt(VM_INSPECT_GUN_KEYS, t, [0, 0, 0, 0, 0, 0]);
+        const sway = Math.sin(Math.PI * t) * Math.sin(t * Math.PI * 3);
+        G.weaponMesh.position.x += q[0] + sway * 0.008;
+        G.weaponMesh.position.y += q[1] + Math.sin(Math.PI * t * 2) * 0.006;
+        G.weaponMesh.position.z += q[2];
+        G.weaponMesh.rotation.x += q[3] + sway * 0.04;
+        G.weaponMesh.rotation.y += q[4] + sway * 0.16;
+        G.weaponMesh.rotation.z += q[5] + sway * 0.10;
       }
     }
 

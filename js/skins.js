@@ -90,12 +90,17 @@ window.Skins = (function () {
   const BY_WEAPON = {};
   RARITY_ORDER.forEach(function (r) { BY_RARITY[r] = []; });
 
+  const LEGACY_ID = {};
   const WEAPON_IDS = Object.keys(WEAPON_NAMES);
   WEAPON_IDS.forEach(function (weapon, wi) {
     BY_WEAPON[weapon] = [];
     const isKnife = !!KNIFE_TYPES[weapon];
     STYLES.forEach(function (st, si) {
-      const id = st.style === 'camo' ? weapon + '_camo' : weapon + '_' + st.rarity;
+      // Все скины на ножи — самая редкая редкость (БЕЗЫМЯННЫЙ), а id строится
+      // по стилю коллекции, иначе у ножей совпадали бы id разных коллекций.
+      const rarity = isKnife ? 'nameless' : st.rarity;
+      const id = isKnife ? weapon + '_' + st.style
+        : (st.style === 'camo' ? weapon + '_camo' : weapon + '_' + st.rarity);
       const palette = {
         metal: st.metal, steel: st.steel, dark: st.dark, wood: st.wood,
         glow: st.glow, glowI: st.glowI, style: st.style, seed: wi * 17 + si * 29 + 7,
@@ -110,21 +115,24 @@ window.Skins = (function () {
         weaponName: WEAPON_NAMES[weapon],
         name: WEAPON_NAMES[weapon] + ' | ' + st.suffix,
         suffix: st.suffix,
-        rarity: st.rarity,
+        rarity: rarity,
         style: st.style,
-        base: Math.max(5, Math.round(RARITY_PRICE[st.rarity] * (WEAPON_TIER[weapon] || 1))),
+        styleRarity: st.rarity,
+        base: Math.max(5, Math.round(RARITY_PRICE[rarity] * (WEAPON_TIER[weapon] || 1))),
         palette: palette,
         collection: 'КОЛЛЕКЦИЯ «' + st.collection + '»',
         canStatTrak: !isKnife
       };
       DEFS.push(def);
       BY_ID[id] = def;
-      BY_RARITY[st.rarity].push(def);
+      BY_RARITY[rarity].push(def);
       BY_WEAPON[weapon].push(def);
+      // старые id ножей (knife_rare и т.п.) продолжают открываться как скины своего стиля
+      if (isKnife && st.style !== 'camo') LEGACY_ID[weapon + '_' + st.rarity] = id;
     });
   });
 
-  function defById(id) { return BY_ID[id] || null; }
+  function defById(id) { return BY_ID[id] || BY_ID[LEGACY_ID[id]] || null; }
   function rarityInfo(id) { return RARITIES[id] || RARITIES.common; }
   function weaponName(w) { return WEAPON_NAMES[w] || w; }
   function listForWeapon(w) { return BY_WEAPON[w] || []; }

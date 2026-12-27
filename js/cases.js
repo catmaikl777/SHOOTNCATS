@@ -39,6 +39,8 @@ window.Cases = (function () {
   const BY_ID = {};
   CASES.forEach(function (c) { BY_ID[c.id] = c; });
 
+  // Пушки группируются по редкости скина, ножи — по редкости коллекции:
+  // все скины на ножи теперь БЕЗЫМЯННЫЕ, а шансы кейсов остались по коллекциям.
   const GUN_POOL = {};
   const KNIFE_POOL = {};
   if (window.Skins) {
@@ -48,7 +50,8 @@ window.Cases = (function () {
     });
     Skins.DEFS.forEach(function (d) {
       if (KNIFE_IDS.indexOf(d.weapon) >= 0) {
-        if (KNIFE_POOL[d.rarity]) KNIFE_POOL[d.rarity].push(d);
+        const sr = d.styleRarity || d.rarity;
+        if (KNIFE_POOL[sr]) KNIFE_POOL[sr].push(d);
       } else if (GUN_POOL[d.rarity]) {
         GUN_POOL[d.rarity].push(d);
       }
@@ -71,13 +74,19 @@ window.Cases = (function () {
   }
 
   function pickFromPool(rarity, knifeOnly, rand) {
-    const pool = (knifeOnly ? KNIFE_POOL : GUN_POOL)[rarity];
-    if (!pool || !pool.length) {
-      const fallback = knifeOnly ? GUN_POOL[rarity] : KNIFE_POOL[rarity];
-      if (fallback && fallback.length) return fallback[Math.floor((rand || Math.random)() * fallback.length) % fallback.length];
-      return null;
+    const rnd = rand || Math.random;
+    if (knifeOnly) {
+      let pool = KNIFE_POOL[rarity];
+      if (!pool || !pool.length) {
+        pool = [];
+        Object.keys(KNIFE_POOL).forEach(function (k) { pool = pool.concat(KNIFE_POOL[k]); });
+      }
+      if (!pool.length) return null;
+      return pool[Math.floor(rnd() * pool.length) % pool.length];
     }
-    return pool[Math.floor((rand || Math.random)() * pool.length) % pool.length];
+    const pool = GUN_POOL[rarity];
+    if (!pool || !pool.length) return null;
+    return pool[Math.floor(rnd() * pool.length) % pool.length];
   }
 
   // Один прокрут: сначала решаем, нож это или пушка, потом редкость и конкретный скин.
