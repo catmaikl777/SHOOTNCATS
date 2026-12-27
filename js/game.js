@@ -6790,7 +6790,7 @@
     if (window.PostFX) PostFX.setSize(window.innerWidth, window.innerHeight, pr);
   }
 
-  const MAP_NAMES = { yard: 'ПЫЛЬНЫЙ ДВОР', warehouse: 'СКЛАД', docks: 'НОЧНЫЕ ДОКИ' };
+  const MAP_NAMES = { yard: 'ПЫЛЬНЫЙ ДВОР', warehouse: 'СКЛАД', docks: 'НОЧНЫЕ ДОКИ', roofs: 'КРЫШИ' };
 
   function mapForRoom(room) {
     let h = 0;

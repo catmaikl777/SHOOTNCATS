@@ -440,11 +440,17 @@ window.Models = (function () {
     }
 
     if (kind === 'bazooka') {
-      // ---------- базука: длинная труба на плече ----------
-      const tubeMat = new THREE.MeshStandardMaterial({ color: 0x4c5a44, roughness: 0.62, metalness: 0.35, emissive: rimCol, emissiveIntensity: rimI });
+      // ---------- базука: длинная труба на плече (со скинами) ----------
+      const tubeMat = weaponMat(sc.metal, maps && maps.metal,
+        sc.metalRough !== undefined ? sc.metalRough : 0.55,
+        sc.metalMetal !== undefined ? sc.metalMetal : 0.45, 1);
       cyl(0.055, 0.055, 0.95, 0, 0.05, -0.2, tubeMat, g, 12);
       cyl(0.075, 0.055, 0.12, 0, 0.05, -0.72, dark, g, 12);
       cyl(0.075, 0.075, 0.05, 0, 0.05, 0.3, dark, g, 12);
+      // стальные обручи и окантовка — на них тоже ложится текстура скина
+      cyl(0.062, 0.062, 0.055, 0, 0.05, -0.52, steel, g, 12);
+      cyl(0.062, 0.062, 0.05, 0, 0.05, 0.12, steel, g, 12);
+      cyl(0.058, 0.058, 0.04, 0, 0.05, -0.34, steel, g, 12);
       bx(0.03, 0.11, 0.06, 0, -0.06, 0.05, wood, g);
       bx(0.024, 0.09, 0.05, 0, -0.03, -0.26, dark, g);
       bx(0.03, 0.05, 0.05, 0, 0.125, -0.1, dark, g);

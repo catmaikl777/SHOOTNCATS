@@ -181,51 +181,60 @@
 <!-- ============ MENU ============ -->
 <div id="menu" class="screen">
   <div class="menu-bg"></div>
-  <div class="menu-inner">
+  <div class="menu-inner menu-wide">
     <div class="logo">
       <h1>SHOOT'N'<span>CATS</span></h1>
       <p class="sub">КОШАЧИЙ ТАКТИЧЕСКИЙ 3D-ШУТЕР · 2–3 ИГРОКА ПО СЕТИ</p>
     </div>
 
-    <div class="menu-card">
-      <button id="profileBar" class="profile-bar">
-        <span class="pb-lvl">УР. <b id="pbLevel">1</b></span>
-        <span class="pb-track"><i id="pbFill"></i></span>
-        <span class="pb-num" id="pbXp">0 / 400</span>
-      </button>
-      <div class="pb-fish">РЫБКИ: <b id="pbFish">500</b></div>
+    <div class="menu-card menu-layout">
+      <div class="ml-col ml-main">
+        <button id="profileBar" class="profile-bar">
+          <span class="pb-lvl">УР. <b id="pbLevel">1</b></span>
+          <span class="pb-track"><i id="pbFill"></i></span>
+          <span class="pb-num" id="pbXp">0 / 400</span>
+        </button>
+        <div class="pb-fish">РЫБКИ: <b id="pbFish">500</b></div>
 
-      <label class="field">
-        <span>КОТ (ПОЗЫВНОЙ)</span>
-        <input id="nameInput" type="text" maxlength="12" value="КОТ" autocomplete="off" spellcheck="false">
-      </label>
+        <label class="field">
+          <span>КОТ (ПОЗЫВНОЙ)</span>
+          <input id="nameInput" type="text" maxlength="12" value="КОТ" autocomplete="off" spellcheck="false">
+        </label>
 
-      <div class="pick-row">
-        <span class="pick-label">РЕЖИМ</span>
-        <div id="modePick" class="chips"></div>
-      </div>
-      <p class="hint" id="modeHint"></p>
-
-      <div class="pick-row">
-        <span class="pick-label">КАРТА ДЛЯ ТРЕНИРОВКИ</span>
-        <div id="mapPick" class="chips"></div>
+        <div class="ml-play">
+          <button id="btnQuick" class="btn primary big">БЫСТРЫЙ МАТЧ</button>
+          <button id="btnPractice" class="btn">ТРЕНИРОВКА С БОТАМИ</button>
+        </div>
       </div>
 
-      <div class="btn-row">
-        <button id="btnQuick" class="btn primary">БЫСТРЫЙ МАТЧ</button>
-        <button id="btnPractice" class="btn">ТРЕНИРОВКА С БОТАМИ</button>
+      <div class="ml-col ml-side">
+        <div class="pick-row">
+          <span class="pick-label">РЕЖИМ</span>
+          <div id="modePick" class="chips"></div>
+        </div>
+        <p class="hint" id="modeHint"></p>
+
+        <div class="pick-row">
+          <span class="pick-label">КАРТА ДЛЯ ТРЕНИРОВКИ</span>
+          <div id="mapPick" class="chips"></div>
+        </div>
+
+        <div class="pick-row">
+          <span class="pick-label">ИГРАТЬ С ДРУГОМ ПО КОДУ</span>
+          <div class="join-row">
+            <input id="roomInput" type="text" maxlength="6" placeholder="КОД КОМНАТЫ" autocomplete="off" spellcheck="false">
+            <button id="btnJoin" class="btn small">ВОЙТИ</button>
+          </div>
+        </div>
+
+        <div class="ml-links">
+          <button id="btnMarket" class="btn small">РЫНОК И СКИНЫ</button>
+          <button id="btnMissions" class="btn small">ЕЖЕДНЕВНЫЕ ЗАДАНИЯ<i id="missionsDot" class="dot hidden"></i></button>
+          <button id="btnSettings" class="btn small">НАСТРОЙКИ</button>
+        </div>
+
+        <p class="hint">Онлайн: лобби и поиск комнаты работают через Firebase, а игровой трафик идёт напрямую между игроками по P2P (WebRTC).</p>
       </div>
-
-      <div class="join-row">
-        <input id="roomInput" type="text" maxlength="6" placeholder="КОД КОМНАТЫ" autocomplete="off" spellcheck="false">
-        <button id="btnJoin" class="btn small">ВОЙТИ</button>
-      </div>
-
-      <button id="btnMissions" class="btn small">ЕЖЕДНЕВНЫЕ ЗАДАНИЯ<i id="missionsDot" class="dot hidden"></i></button>
-      <button id="btnMarket" class="btn small">РЫНОК И СКИНЫ</button>
-      <button id="btnSettings" class="btn small">НАСТРОЙКИ</button>
-
-      <p class="hint">Онлайн: лобби и поиск комнаты работают через Firebase, а игровой трафик идёт напрямую между игроками по P2P (WebRTC).</p>
     </div>
 
     <div class="menu-footer">УПРАВЛЕНИЕ · левый стик — ход · свайп справа — обзор · огонь — большая кнопка</div>
@@ -381,18 +390,23 @@
 
 <!-- ============ MARKET ============ -->
 <div id="market" class="screen hidden">
-  <div class="menu-inner narrow">
-    <h2 class="screen-title">РЫНОК</h2>
-    <div class="mk-top">
-      <div class="mk-wallet">РЫБКИ: <b id="mkFish">0</b><span id="mkUid"></span></div>
-      <div id="mkTabs" class="chips">
+  <div class="menu-inner mk-shell">
+    <div class="mk-head">
+      <div class="mk-head-l">
+        <button id="btnMarketBack" class="btn small mk-back">‹ НАЗАД</button>
+        <h2 class="screen-title mk-title">РЫНОК И СКИНЫ</h2>
+      </div>
+      <div class="mk-wallet"><span class="mk-wallet-l">РЫБКИ</span><b id="mkFish">0</b><span id="mkUid"></span></div>
+    </div>
+    <div class="mk-bar">
+      <div id="mkTabs" class="mk-tabs">
         <button class="chip on" data-tab="shop">МАГАЗИН</button>
         <button class="chip" data-tab="cases">КЕЙСЫ</button>
-        <button class="chip" data-tab="my">МОИ ЛОТЫ</button>
-        <button class="chip" data-tab="inv">ИНВЕНТАРЬ</button>
+        <button class="chip" data-tab="my">МОИ ЛОТЫ<span class="mk-badge" id="mkNMy"></span></button>
+        <button class="chip" data-tab="inv">ИНВЕНТАРЬ<span class="mk-badge" id="mkNInv"></span></button>
       </div>
+      <div id="mkStatus" class="mk-status wait">ПОДКЛЮЧЕНИЕ К РЫНКУ…</div>
     </div>
-    <div id="mkStatus" class="mk-status wait">ПОДКЛЮЧЕНИЕ К РЫНКУ…</div>
     <div id="mkBody" class="mk-body"></div>
     <div id="mkPriceModal" class="mk-modal hidden">
       <div class="mk-modal-box">
@@ -406,9 +420,6 @@
     </div>
     </div>
     <div id="mkToast" class="mk-toast hidden"></div>
-    <div class="btn-row">
-      <button id="btnMarketBack" class="btn primary">НАЗАД</button>
-    </div>
   </div>
   <!-- ============ CASE ROULETTE ============ -->
   <div id="caseModal" class="hidden">

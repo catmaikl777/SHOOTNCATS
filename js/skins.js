@@ -1,5 +1,5 @@
 /* ============================================================
-   SHOOT'N'CATS — каталог скинов: 7 коллекций в разных стилях,
+   SHOOT'N'CATS — каталог скинов: 8 коллекций в разных стилях,
    процедурные текстуры оружия (CanvasTexture) и превью для рынка.
    ============================================================ */
 window.Skins = (function () {
@@ -19,13 +19,13 @@ window.Skins = (function () {
   const WEAPON_NAMES = {
     pistol: 'ПМ-9', groza: 'ГРОЗА', whirlwind: 'ВИХРЬ', hornet: 'ШЕРШЕНЬ',
     smg: 'ПП-9 «ОСА»', ak: 'АК-74', lynx: '«РЫСЬ» М4', harpoon: '«ГАРПУН»',
-    scythe: '«КОСА»', moloch: '«МОЛОХ»', needle: '«ИГЛА»', shotgun: 'ТОЗ-97',
+    scythe: '«КОСА»', moloch: '«МОЛОХ»', needle: '«ИГЛА»', shotgun: 'ТОЗ-97', bazooka: 'БАЗУКА',
     knife: 'НОЖ', claws: 'КОГТИ', karambit: 'КЕРАМБИТ'
   };
   const WEAPON_TIER = {
     pistol: 1, groza: 1.1, whirlwind: 1.25, hornet: 1.15, smg: 1.35,
     ak: 1.65, lynx: 1.7, harpoon: 1.8, shotgun: 1.55,
-    scythe: 1.95, moloch: 2.15, needle: 2.25,
+    scythe: 1.95, moloch: 2.15, needle: 2.25, bazooka: 2.45,
     knife: 1.8, claws: 2.35, karambit: 2.6
   };
   const KNIFE_TYPES = { knife: 1, claws: 1, karambit: 1 };
@@ -72,6 +72,11 @@ window.Skins = (function () {
       rarity: 'nameless', style: 'gold', suffix: 'ЗОЛОТОЙ ЛЕВИАФАН', collection: 'ЗОЛОТОЙ ЛЕВИАФАН',
       metal: 0x2a2114, steel: 0xffd97a, dark: 0x100d08, wood: 0x241b0f, glow: 0xffc84a, glowI: 0.16,
       metalRough: 0.26, metalMetal: 0.88, steelRough: 0.16, steelMetal: 0.96, darkRough: 0.4, darkMetal: 0.5, woodRough: 0.45, woodMetal: 0.35
+    },
+    {
+      rarity: 'rare', style: 'camo', suffix: 'ЛЕСНОЙ КАМО', collection: 'ЛЕСНОЙ КАМО',
+      metal: 0x3f4a2d, steel: 0x9aa67c, dark: 0x171d12, wood: 0x5e4a2a, glow: 0x000000, glowI: 0,
+      metalRough: 0.66, metalMetal: 0.18, steelRough: 0.42, steelMetal: 0.55, darkRough: 0.74, darkMetal: 0.08, woodRough: 0.78, woodMetal: 0.02
     }
   ];
 
@@ -90,7 +95,7 @@ window.Skins = (function () {
     BY_WEAPON[weapon] = [];
     const isKnife = !!KNIFE_TYPES[weapon];
     STYLES.forEach(function (st, si) {
-      const id = weapon + '_' + st.rarity;
+      const id = st.style === 'camo' ? weapon + '_camo' : weapon + '_' + st.rarity;
       const palette = {
         metal: st.metal, steel: st.steel, dark: st.dark, wood: st.wood,
         glow: st.glow, glowI: st.glowI, style: st.style, seed: wi * 17 + si * 29 + 7,
@@ -574,9 +579,36 @@ window.Skins = (function () {
     }
   }
 
+  function drawCamo(ctx, w, h, part, rnd) {
+    const base = part === 'steel' ? ['#b9c29a', '#6f7a52', '#98a37c'] :
+      part === 'dark' ? ['#262d1c', '#0e120a', '#1b2114'] :
+        part === 'wood' ? ['#6a5631', '#382b16', '#544222'] :
+          ['#4b5a36', '#28331f', '#3d4a2c'];
+    fillGrad(ctx, w, h, base[0], base[1], base[2], true);
+    const blot = ['rgba(38,48,26,.85)', 'rgba(92,74,44,.8)', 'rgba(24,28,18,.8)', 'rgba(132,124,86,.55)', 'rgba(60,78,44,.8)'];
+    for (let i = 0; i < 26; i++) {
+      const cx = rnd() * w, cy = rnd() * h, rx = 10 + rnd() * 26, ry = 6 + rnd() * 16;
+      ctx.fillStyle = blot[i % blot.length];
+      ctx.beginPath();
+      for (let a = 0; a < 10; a++) {
+        const ang = a / 10 * Math.PI * 2;
+        const rr = 1 + (rnd() - 0.5) * 0.55;
+        const px = cx + Math.cos(ang) * rx * rr, py = cy + Math.sin(ang) * ry * rr;
+        if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath(); ctx.fill();
+    }
+    for (let i = 0; i < 70; i++) {
+      ctx.fillStyle = i % 2 ? 'rgba(150,148,104,.22)' : 'rgba(10,14,8,.28)';
+      ctx.fillRect(rnd() * w, rnd() * h, 1.2 + rnd() * 2, 1.2 + rnd() * 2);
+    }
+    if (part === 'steel') streaks(ctx, w, h, rnd, 26, 0.16, 0.1);
+    scratches(ctx, w, h, rnd, 18, 'rgba(210,220,190,.22)');
+  }
+
   const DRAWERS = {
     industrial: drawIndustrial, tide: drawTide, frost: drawFrost,
-    neon: drawNeon, dragon: drawDragon, piranha: drawPiranha, gold: drawGold
+    neon: drawNeon, dragon: drawDragon, piranha: drawPiranha, gold: drawGold, camo: drawCamo
   };
 
   function drawPart(styleId, part, seed) {
@@ -646,6 +678,16 @@ window.Skins = (function () {
       ctx.lineTo(w * 0.44, h * 0.68); ctx.lineTo(w * 0.24, h * 0.70);
       ctx.closePath();
       ctx.moveTo(w * 0.12, h * 0.63); ctx.arc(w * 0.14, h * 0.63, h * 0.13, 0, Math.PI * 2);
+      return;
+    }
+    if (weapon === 'bazooka') {
+      // базука: длинная труба с раструбом, прицелом и рукоятью
+      ctx.moveTo(w * 0.06, h * 0.40); ctx.lineTo(w * 0.80, h * 0.36);
+      ctx.lineTo(w * 0.80, h * 0.50); ctx.lineTo(w * 0.06, h * 0.56); ctx.closePath();
+      ctx.rect(w * 0.78, h * 0.31, w * 0.16, h * 0.27);
+      ctx.rect(w * 0.34, h * 0.23, w * 0.10, h * 0.09);
+      ctx.rect(w * 0.40, h * 0.53, w * 0.07, h * 0.23);
+      ctx.rect(w * 0.20, h * 0.55, w * 0.06, h * 0.14);
       return;
     }
     if (weapon === 'pistol' || weapon === 'groza' || weapon === 'whirlwind' || weapon === 'hornet') {

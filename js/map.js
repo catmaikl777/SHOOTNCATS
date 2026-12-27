@@ -79,6 +79,15 @@ window.World = (function () {
       fog: 0x1a2438, fogNear: 26, fogFar: 115, exposure: 1.28, cloud: 0.55,
       far: 0x0d1524, farWarm: 0x131c2e,
       ground: { tex: 'concrete', repeat: 11, tint: 0xa2a2ad, bump: 0.04, normal: 0.85 }
+    },
+    roofs: {
+      skyTop: 0x2f3d72, skyMid: 0xd8724a, skyBot: 0xf3b26e,
+      sun: 0xffb070, sunPos: [-30, 24, 22], sunInt: 2.3,
+      hemiSky: 0x9a8ad0, hemiGround: 0x6a4638, hemiInt: 1.05,
+      ambient: 0xffc7a0, ambInt: 0.42,
+      fog: 0xc47a5c, fogNear: 40, fogFar: 145, exposure: 1.12, cloud: 0.7,
+      far: 0x4a3b5a, farWarm: 0x64475c,
+      ground: { tex: 'concrete', repeat: 12, tint: 0xb9a69e, bump: 0.04, normal: 0.85 }
     }
   };
 
@@ -1212,6 +1221,114 @@ window.World = (function () {
   }
 
   // ============================================================
+  //  КАРТА 4 — КРЫШИ
+  // ============================================================
+  function buildRoofs() {
+    const W = 22, T = 0.7, PH = 1.7;
+    // парапет по краю крыши
+    boxG(0, -W, 2 * W + T, PH, T, 'concrete');
+    boxG(0, W, 2 * W + T, PH, T, 'concrete');
+    boxG(-W, 0, T, PH, 2 * W, 'concrete');
+    boxG(W, 0, T, PH, 2 * W, 'concrete');
+    // столбики на парапете
+    for (let i = -18; i <= 18; i += 6) {
+      boxG(i, -W, 1.0, PH + 0.45, T * 1.2, 'brick');
+      boxG(i, W, 1.0, PH + 0.45, T * 1.2, 'brick');
+      boxG(-W, i, T * 1.2, PH + 0.45, 1.0, 'brick');
+      boxG(W, i, T * 1.2, PH + 0.45, 1.0, 'brick');
+    }
+
+    // угловые надстройки (выходы на крышу)
+    [[-19, -19], [19, 19]].forEach(function (c) {
+      boxG(c[0], c[1], 4.4, 4.2, 4.4, 'plaster');
+      boxG(c[0], c[1], 4.9, 0.4, 4.9, 'concrete', 4.2);
+      const sy = c[1] < 0 ? c[1] + 2.24 : c[1] - 2.24;
+      glowBox(c[0], 2.5, sy, 1.2, 0.9, 0.06, 0xffd08a);
+    });
+
+    // освещение
+    lamp(-15.5, 4.6, -15.5, 0xffd7a0, 110, 24);
+    lamp(15.5, 4.6, 15.5, 0xffd7a0, 110, 24);
+    lamp(0, 6.5, 8, 0xffb070, 90, 26);
+
+    // центральный световой фонарь (стеклянная крыша)
+    boxG(0, 0, 7.0, 0.95, 4.6, 'concrete');
+    glowBox(0, 1.02, 0, 5.8, 0.06, 3.4, 0x8fd0ff);
+    box(0, 1.05, -2.3, 7.0, 0.12, 0.2, 'steel', { collide: false });
+    box(0, 1.05, 2.3, 7.0, 0.12, 0.2, 'steel', { collide: false });
+
+    // северная галерея — снайперская позиция
+    boxG(0, -18.8, 18.0, 0.35, 3.3, 'steel', 2.25);
+    boxG(0, -20.4, 18.0, 0.6, 0.12, 'steel', 2.6);
+    boxG(-8.95, -18.8, 0.12, 0.6, 3.3, 'steel', 2.6);
+    boxG(8.95, -18.8, 0.12, 0.6, 3.3, 'steel', 2.6);
+    for (let x = -7; x <= 7; x += 3.5) {
+      boxG(x, -18.8, 0.18, 2.25, 0.18, 'steel', 0, { collide: false });
+    }
+    stairs(-6, -13.6, 0, -1, 1.6, 13, 0.2, 0.28, 'steel');
+    nest(-1.5, 2.6, -20.1, 90, 3.4);
+
+    // водонапорный бак на северо-востоке
+    cylinder(15, 1.75, -15, 2.0, 3.5, 'metalBlue', 14);
+    cylinder(15, 3.62, -15, 2.08, 0.24, 'steel', 14, { collide: false });
+    cylinder(15, 0.12, -15, 2.12, 0.24, 'darkMetal', 14, { collide: false });
+
+    // вентиляция и кондиционеры
+    boxG(10.5, -13.5, 1.2, 1.1, 1.2, 'steel');
+    boxG(10.5, -13.5, 0.7, 0.5, 0.7, 'darkMetal', 1.1);
+    acUnit(-14.2, 0.35, -8.0, 90);
+    acUnit(-14.2, 0.35, -6.4, 90);
+    acUnit(11.0, 0.35, 7.6, 0);
+    acUnit(12.4, 0.35, 7.6, 0);
+    pipeRun(-14.2, 0.95, -7.2, 4.4, 90, 0.1);
+    boxG(-12.0, 12.0, 1.4, 1.9, 1.4, 'metalOrange');
+    boxG(-12.0, 12.0, 1.0, 0.5, 1.0, 'darkMetal', 1.9);
+
+    // антенна
+    utilityPole(14.5, 18.5, 5.6);
+    lamp(14.5, 5.2, 18.5, 0xff6a4a, 40, 12);
+
+    // укрытия и реквизит
+    crateStack(-6, 5.5, 2);
+    crateStack(7, -5.5, 1);
+    crateStack(8.2, -4.2, 2);
+    barrels(11.5, 2.5, 4);
+    barrels(-12.5, -9.5, 3);
+    sandbagRow(-4.0, 12.2, 4, 0);
+    sandbagRow(9.6, 9.2, 3, 90);
+    sandbagRow(4.6, -9.8, 3, 0);
+    boxG(-8.0, -9.0, 2.4, 1.0, 0.8, 'concrete');
+    boxG(5.0, 13.5, 0.8, 1.0, 2.6, 'brick');
+    barrier(-2.0, -10.6, 0);
+    pallet(4.2, 16.0, 20, 0, true);
+    pallet(-15.5, 8.0, 70, 0, false);
+    pallet(15.2, 13.0, 15, 0, true);
+    trafficCone(-9.2, 6.2); trafficCone(10.6, -8.4); trafficCone(3.0, 8.4);
+
+    // разметка площадок и вывеска
+    siteMark(7.5, 8.0, 'A', '#ff9d2e');
+    siteMark(-8.5, -7.0, 'B', '#67d4ff');
+    neonSign('КРЫШИ', 0, 3.9, -21.35, 0, '#ffb057', 6.5);
+
+    // лужи после дождя
+    puddle(6.0, 5.4, 2.4, 1.1, 15);
+    puddle(-9.0, 10.6, 2.8, 1.2, 0);
+    puddle(-4.0, -6.6, 2.0, 0.9, 40);
+
+    // дальние дома и огни закатного города
+    for (let i = 0; i < 14; i++) {
+      const x = -66 + i * 10;
+      const h = 11 + ((i * 7) % 14);
+      farBox(x, h / 2, 54 + (i % 3) * 4, 7 + (i % 3) * 2, h, 8, i % 2 ? 'far' : 'farWarm');
+      farBox(x + 4, h / 2 - 4, -56 - (i % 3) * 4, 8 + (i % 4) * 2, h, 8, i % 3 ? 'farWarm' : 'far');
+    }
+    for (let i = 0; i < 14; i++) {
+      const x = -54 + ((i * 23) % 108);
+      neonBox(x, 5 + ((i * 5) % 10), 50.6, 0.35, 0.5, 0.1, i % 3 === 0 ? 'neonWarm' : 'neonBlue');
+    }
+  }
+
+  // ============================================================
   //  СБОРКА
   // ============================================================
   const MAPS = {
@@ -1265,10 +1382,27 @@ window.World = (function () {
         atk: [{ x: -16, z: 16 }, { x: -13, z: 17 }, { x: -17, z: 13 }],
         def: [{ x: 16, z: -16 }, { x: 13, z: -17 }, { x: 16.5, z: -11.5 }]
       }
+    },
+    roofs: {
+      name: 'КРЫШИ',
+      build: buildRoofs,
+      spawns: [
+        { x: -17, y: 0, z: 17 }, { x: -14.5, y: 0, z: 18 }, { x: -18, y: 0, z: 14 },
+        { x: 17, y: 0, z: -17 }, { x: 14.5, y: 0, z: -18 }, { x: 18, y: 0, z: -14 },
+        { x: -17, y: 0, z: -14 }, { x: 17, y: 0, z: 14 }, { x: -4, y: 0, z: 15 }, { x: 6, y: 0, z: -14 }
+      ],
+      sites: [
+        { id: 'A', x: 7.5, z: 8, r: 2.7 },
+        { id: 'B', x: -8.5, z: -7, r: 2.7 }
+      ],
+      teams: {
+        atk: [{ x: -17, z: 17 }, { x: -14.5, z: 18 }, { x: -18, z: 14 }],
+        def: [{ x: 17, z: -17 }, { x: 14.5, z: -18 }, { x: 18, z: -14 }]
+      }
     }
   };
 
-  const MAP_ORDER = ['yard', 'warehouse', 'docks'];
+  const MAP_ORDER = ['yard', 'warehouse', 'docks', 'roofs'];
 
   function buildMaterialsOnce() { buildMaterials(); }
 
@@ -1507,6 +1641,7 @@ window.World = (function () {
     get surface() {
       if (currentMap === 'warehouse') return 'concrete';
       if (currentMap === 'docks') return 'wood';
+      if (currentMap === 'roofs') return 'concrete';
       return 'sand';
     },
     get mapName() { return (MAPS[currentMap] && MAPS[currentMap].name) || ''; },

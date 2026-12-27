@@ -28,6 +28,17 @@ window.Market = (function () {
   let priceIid = null;
   let lastErr = '';
   let invSection = 'skins';
+  let flt = { shop: { q: '', w: 'all' }, my: { q: '', w: 'all' }, inv: { q: '', w: 'all' } };
+  const WGROUPS = [
+    { id: 'all', name: 'ВСЕ' },
+    { id: 'pistol', name: 'ПИСТОЛЕТЫ', list: ['pistol', 'groza', 'whirlwind', 'hornet'] },
+    { id: 'rifle', name: 'АВТОМАТЫ', list: ['smg', 'ak', 'lynx', 'harpoon'] },
+    { id: 'lmg', name: 'ПУЛЕМЁТЫ', list: ['scythe', 'moloch'] },
+    { id: 'sniper', name: 'СНАЙПЕРКИ', list: ['needle'] },
+    { id: 'shotgun', name: 'ДРОБОВИКИ', list: ['shotgun'] },
+    { id: 'heavy', name: 'ТЯЖЁЛОЕ', list: ['bazooka'] },
+    { id: 'knife', name: 'НОЖИ', list: ['knife', 'claws', 'karambit'] }
+  ];
   let caseBusy = false;
   let caseAnim = null;
   let crOpenCase = null;
@@ -615,14 +626,49 @@ window.Market = (function () {
     return arr;
   }
 
+  function weaponGroup(w) {
+    for (let i = 1; i < WGROUPS.length; i++) {
+      if (WGROUPS[i].list.indexOf(w) >= 0) return WGROUPS[i].id;
+    }
+    return 'all';
+  }
+  function passFilter(tabName, def) {
+    const f = flt[tabName] || { q: '', w: 'all' };
+    if (f.w !== 'all' && weaponGroup(def.weapon) !== f.w) return false;
+    const q = String(f.q || '').trim().toLowerCase();
+    if (q) {
+      const hay = (def.name + ' ' + def.suffix + ' ' + def.collection + ' ' + (def.weaponName || '')).toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  }
+  function filterBar(tabName, shown, total) {
+    const f = flt[tabName] || { q: '', w: 'all' };
+    let html = '<div class="mk-filters">' +
+      '<input id="mkSearch" class="mk-input mk-search" type="text" placeholder="ПОИСК ПО НАЗВАНИЮ…" autocomplete="off" spellcheck="false" value="' + esc(f.q) + '">' +
+      '<div class="mk-fchips">';
+    WGROUPS.forEach(function (g) {
+      html += '<button class="chip' + (f.w === g.id ? ' on' : '') + '" data-act="fltw" data-w="' + g.id + '">' + g.name + '</button>';
+    });
+    html += '</div><div class="mk-count">ПОКАЗАНО ' + shown + ' ИЗ ' + total + '</div></div>';
+    return html;
+  }
+
   function renderShopTab() {
     if (!online) {
       return '<p class="mk-hint">' + (connecting ? 'Подключение к общему рынку…' : 'Нет связи с общим рынком. Проверьте интернет — лоты появятся автоматически.') + '</p>';
     }
-    const list = sortedListings(marketData.listings);
-    let html = '<p class="mk-hint">Общий рынок: лоты видят все игроки. Комиссии нет — продавец получает всю цену. Свои объявления серые, их можно снять.</p>';
-    if (!list.length) {
+    const all = sortedListings(marketData.listings);
+    const list = all.filter(function (l) { const def = Skins.defById(l.item.def); return def && passFilter('shop', def); });
+    let html = filterBar('shop', list.length, all.length);
+    html += '<p class="mk-hint">Общий рынок: лоты видят все игроки. Комиссии нет — продавец получает всю цену. Свои объявления серые, их можно снять.</p>';
+    if (!all.length) {
       html += '<div class="mk-empty">Пока никто не выставил скины. Откройте «Инвентарь» → «Продать».</div>';
+      return html;
+    }
+    if (!list.length) {
+      html += '<div class="mk-empty">По фильтру ничего не нашлось. Сбросьте поиск или выберите «ВСЕ».</div>';
+      return html;
     }
     html += '<div class="mk-grid">';
     list.forEach(function (l) {
@@ -652,10 +698,17 @@ window.Market = (function () {
     if (!online) {
       return '<p class="mk-hint">' + (connecting ? 'Подключение к общему рынку…' : 'Нет связи с общим рынком — список ваших лотов появится после подключения.') + '</p>';
     }
-    const list = sortedListings(marketData.listings).filter(function (l) { return l.seller === uid; });
-    let html = '<p class="mk-hint">Только ваши активные объявления. Снятие возвращает скин в инвентарь.</p>';
-    if (!list.length) {
+    const all = sortedListings(marketData.listings).filter(function (l) { return l.seller === uid; });
+    const list = all.filter(function (l) { const def = Skins.defById(l.item.def); return def && passFilter('my', def); });
+    let html = filterBar('my', list.length, all.length);
+    html += '<p class="mk-hint">Только ваши активные объявления. Снятие возвращает скин в инвентарь.</p>';
+    if (!all.length) {
       html += '<div class="mk-empty">У вас нет активных лотов. Выставить скин можно во вкладке «Инвентарь».</div>';
+      return html;
+    }
+    if (!list.length) {
+      html += '<div class="mk-empty">По фильтру ничего не нашлось. Сбросьте поиск или выберите «ВСЕ».</div>';
+      return html;
     }
     html += '<div class="mk-grid">';
     list.forEach(function (l) {
@@ -809,13 +862,19 @@ window.Market = (function () {
       html += '<div class="mk-empty">Инвентарь пуст. Откройте кейс во вкладке «КЕЙСЫ» или купите скин в «Магазине».</div>';
       return html;
     }
-    const items = inv.slice().sort(function (a, b) {
+    const allSkins = inv.slice().sort(function (a, b) {
       const da = Skins.defById(a.def), db = Skins.defById(b.def);
       const oa = da ? Skins.rarityInfo(da.rarity).order : 0;
       const ob = db ? Skins.rarityInfo(db.rarity).order : 0;
       if (oa !== ob) return ob - oa;
       return (b.st ? 1 : 0) - (a.st ? 1 : 0);
     });
+    const items = allSkins.filter(function (it) { const d = Skins.defById(it.def); return d && passFilter('inv', d); });
+    html += filterBar('inv', items.length, allSkins.length);
+    if (!items.length) {
+      html += '<div class="mk-empty">По фильтру ничего не нашлось. Сбросьте поиск или выберите «ВСЕ».</div>';
+      return html;
+    }
     html += '<div class="mk-grid">';
     items.forEach(function (it) { html += itemCardHtml(it); });
     html += '</div>';
@@ -990,6 +1049,14 @@ window.Market = (function () {
       const btns = tabs.querySelectorAll('button[data-tab]');
       for (let i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-tab') === tab);
     }
+    const myN = sortedListings(marketData.listings).filter(function (l) { return l.seller === uid; }).length;
+    const invSkins = (Profile.invList ? Profile.invList().length : 0);
+    const invCases = (window.Cases && window.Cases.CASES ? window.Cases.CASES.reduce(function (n, cc) {
+      return n + (Profile.caseCount ? Profile.caseCount(cc.id) : 0);
+    }, 0) : 0);
+    const bMy = $('mkNMy'), bInv = $('mkNInv');
+    if (bMy) bMy.textContent = myN ? String(myN) : '';
+    if (bInv) bInv.textContent = (invSkins + invCases) ? String(invSkins + invCases) : '';
     const body = $('mkBody');
     if (!body) return;
     if (tab === 'inv') body.innerHTML = renderInvTab();
@@ -1089,6 +1156,11 @@ window.Market = (function () {
     if (!btn) return;
     if (window.Snd) Snd.resume();
     const act = btn.getAttribute('data-act');
+    if (act === 'fltw') {
+      if (!flt[tab]) flt[tab] = { q: '', w: 'all' };
+      flt[tab].w = btn.getAttribute('data-w') || 'all';
+      ui(); render(); return;
+    }
     if (act === 'invsec') {
       invSection = btn.getAttribute('data-invsec') === 'cases' ? 'cases' : 'skins';
       ui(); render(); return;
@@ -1128,7 +1200,20 @@ window.Market = (function () {
 
   function init() {
     const body = $('mkBody');
-    if (body) body.addEventListener('click', onClick);
+    if (body) {
+      body.addEventListener('click', onClick);
+      body.addEventListener('input', function (e) {
+        const t = e.target;
+        if (!t || t.id !== 'mkSearch') return;
+        if (!flt[tab]) flt[tab] = { q: '', w: 'all' };
+        flt[tab].q = String(t.value || '');
+        render();
+        const inp = $('mkSearch');
+        if (inp) {
+          try { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } catch (err) { }
+        }
+      });
+    }
     const tabs = $('mkTabs');
     if (tabs) tabs.addEventListener('click', function (e) {
       const b = e.target.closest ? e.target.closest('button[data-tab]') : null;
