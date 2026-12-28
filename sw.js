@@ -1,5 +1,5 @@
 /* SHOOT'N'CATS — офлайн-кеш оболочки + фоновая часть Firebase Cloud Messaging */
-const CACHE = 'shootncats-v79';
+const CACHE = 'shootncats-v80';
 const ASSETS = [
   './',
   './index.html',
@@ -59,10 +59,10 @@ try {
         body: d.body || '',
         icon: 'icons/icon-192.png',
         badge: 'icons/icon-192.png',
-        tag: d.tag || ('sc-' + (d.from || Date.now())),
+        tag: d.tag || ('sc-' + (d.sender || Date.now())),
         renotify: true,
         vibrate: [180, 90, 180, 90, 260],
-        data: { from: d.from || '', room: d.room || '', kind: kind, ts: d.ts || Date.now() }
+        data: { from: d.sender || '', room: d.room || '', kind: kind, ts: d.ts || Date.now() }
       };
       if (kind === 'invite' && d.room) {
         opts.actions = [

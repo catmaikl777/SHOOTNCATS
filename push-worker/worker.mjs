@@ -106,13 +106,13 @@ export default {
       if (!/^[A-Z0-9_-]{3,12}$/.test(room)) return json({ ok: false, error: 'bad room' }, 400);
       title = 'Приглашение сыграть';
       text = name + ' зовёт в комнату ' + room;
-      data = { kind: 'invite', title: title, body: text, from: from, name: name, room: room, tag: 'invite-' + from };
+      data = { kind: 'invite', title: title, body: text, sender: from, name: name, room: room, tag: 'invite-' + from };
     } else {
       const msg = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
       if (!msg) return json({ ok: false, error: 'empty text' }, 400);
       title = 'Сообщение от ' + name;
       text = msg;
-      data = { kind: 'msg', title: title, body: text, from: from, name: name, room: '', tag: 'msg-' + from };
+      data = { kind: 'msg', title: title, body: text, sender: from, name: name, room: '', tag: 'msg-' + from };
     }
 
     // токены получателя — читаем открытый узел RTDB
