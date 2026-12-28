@@ -3005,6 +3005,29 @@
     return el;
   }
 
+  // Видно ли имя над игроком: между камерой и головой не должно быть стен,
+  // ящиков и дыма. Проверку делаем не каждый кадр, а ~12 раз в секунду,
+  // чтобы на телефоне не гонять рейкасты по всем коллайдерам постоянно.
+  function nameTagVisible(p, tx, ty, tz) {
+    const now = performance.now();
+    if (p._ntVisAt && now - p._ntVisAt < 80) return p._ntVis !== false;
+    let vis = true;
+    if (inSmoke(tx, ty, tz)) {
+      vis = false;
+    } else if (G.camera && G.camera.position) {
+      const ox = G.camera.position.x, oy = G.camera.position.y, oz = G.camera.position.z;
+      const dx = tx - ox, dy = ty - oy, dz = tz - oz;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > 0.3) {
+        const hit = World.raycast(ox, oy, oz, dx / d, dy / d, dz / d, d - 0.22);
+        if (hit) vis = false;
+      }
+    }
+    p._ntVisAt = now;
+    p._ntVis = vis;
+    return vis;
+  }
+
   // подписи имён над котами (проекция мира в экран)
   function updateNameTags() {
     if (!G._nameTags) G._nameTags = new Map();
@@ -3032,11 +3055,14 @@
         if (nEl) nEl.textContent = nm;
       }
       const headH = 1.86 - (p.crouchAmt || 0) * 0.36;
-      v.set(p.pos.x, p.pos.y + headH, p.pos.z).project(G.camera);
+      const tx = p.pos.x, ty = p.pos.y + headH, tz = p.pos.z;
+      v.set(tx, ty, tz).project(G.camera);
       if (v.z < -1 || v.z > 1) { el.style.display = 'none'; return; }
       const sx = (v.x * 0.5 + 0.5) * w;
       const sy = (-v.y * 0.5 + 0.5) * h;
       if (sx < -60 || sx > w + 60 || sy < -30 || sy > h + 30) { el.style.display = 'none'; return; }
+      // стены, крупные ящики, укрытия и дым скрывают имя вместе с игроком
+      if (!nameTagVisible(p, tx, ty, tz)) { el.style.display = 'none'; return; }
       el.style.display = 'block';
       el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px) translate(-50%,-100%)';
       seen[p.id] = 1;
