@@ -6155,8 +6155,9 @@
   }
 
   function hideScreens() {
-    ['menu', 'lobby', 'pause', 'profile', 'summary', 'settings', 'tutorial', 'missions'].forEach(function (id) {
-      $(id).classList.add('hidden');
+    ['menu', 'lobby', 'pause', 'profile', 'summary', 'settings', 'tutorial', 'missions', 'friends'].forEach(function (id) {
+      const el = $(id);
+      if (el) el.classList.add('hidden');
     });
   }
   function showScreen(id) {
@@ -7222,14 +7223,92 @@
       G.state = 'menu';
     });
 
-    $('profileBar').addEventListener('click', function () {
+    function openProfile() {
       Snd.resume(); Snd.ui();
       renderProfileScreen();
       showScreen('profile');
-    });
+    }
+    $('profileBar').addEventListener('click', openProfile);
+    const btnProf = $('btnProfile');
+    if (btnProf) btnProf.addEventListener('click', openProfile);
 
     $('btnProfileBack').addEventListener('click', function () {
       Snd.ui();
+      showScreen('menu');
+      renderProfileBar();
+    });
+
+    // друзья, чат и приглашения (модуль js/social.js)
+    const openFriends = function () {
+      Snd.resume(); Snd.ui();
+      if (window.Social) Social.open();
+    };
+    const btnFriends = $('btnFriends');
+    if (btnFriends) btnFriends.addEventListener('click', openFriends);
+    const btnProfFriends = $('btnProfileFriends');
+    if (btnProfFriends) btnProfFriends.addEventListener('click', openFriends);
+
+    // профиль: позывной и статус
+    const profNameInp = $('profNameInput');
+    if (profNameInp) {
+      const applyProfName = function () {
+        nameInput.value = String(profNameInp.value || '').slice(0, 24);
+        const nm = (profNameInp.value || 'КОТ').trim().slice(0, 12) || 'КОТ';
+        const disp = $('profNameDisp'); if (disp) disp.textContent = nm;
+        const pn = $('pbName'); if (pn) pn.textContent = nm;
+        saveSettings();
+        if (window.Social && Social.syncSoon) Social.syncSoon();
+      };
+      profNameInp.addEventListener('input', applyProfName);
+      profNameInp.addEventListener('change', applyProfName);
+    }
+    const profBioInp = $('profBioInput');
+    if (profBioInp) {
+      const applyBio = function () {
+        if (window.Profile && Profile.setBio) Profile.setBio(profBioInp.value);
+        if (window.Social && Social.syncSoon) Social.syncSoon();
+      };
+      profBioInp.addEventListener('input', applyBio);
+      profBioInp.addEventListener('change', applyBio);
+    }
+    const profCopy = $('profCopyId');
+    if (profCopy) profCopy.addEventListener('click', function () {
+      Snd.ui();
+      const id = (window.Social && Social.uid) || (window.Market && Market.uid) || '';
+      if (id && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(id).then(function () {
+          profCopy.textContent = 'СКОПИРОВАНО';
+          setTimeout(function () { profCopy.textContent = 'КОПИРОВАТЬ'; }, 1500);
+        }).catch(function () { profCopy.textContent = id; });
+      } else if (id) {
+        profCopy.textContent = id;
+      }
+    });
+
+    // синхронизация имени из главного меню с карточкой профиля
+    nameInput.addEventListener('input', function () {
+      const nm = (nameInput.value || 'КОТ').trim().slice(0, 12) || 'КОТ';
+      const disp = $('profNameDisp'); if (disp) disp.textContent = nm;
+      const pn = $('pbName'); if (pn) pn.textContent = nm;
+      const pni = $('profNameInput'); if (pni && document.activeElement !== pni) pni.value = nameInput.value;
+      if (window.Social && Social.syncSoon) Social.syncSoon();
+    });
+
+    // обучение из меню и настроек
+    const openTutorial = function () {
+      Snd.ui();
+      const t = $('tutorial');
+      if (t) t.classList.remove('hidden');
+    };
+    const btnHowTo = $('btnHowTo');
+    if (btnHowTo) btnHowTo.addEventListener('click', openTutorial);
+    const btnTut = $('btnTutorial');
+    if (btnTut) btnTut.addEventListener('click', openTutorial);
+
+    const btnSettingsBack2 = $('btnSettingsBack2');
+    if (btnSettingsBack2) btnSettingsBack2.addEventListener('click', function () {
+      Snd.ui();
+      saveSettings();
       showScreen('menu');
       renderProfileBar();
     });
@@ -7454,6 +7533,11 @@
   // ============================================================
   //  ПРОФИЛЬ, ОРУЖИЕ, ИТОГИ
   // ============================================================
+  function catColorCss(i) {
+    const cols = ['#ff9d2e', '#454b54', '#9aa3ad', '#ece9df'];
+    return cols[((i | 0) % cols.length + cols.length) % cols.length];
+  }
+
   function renderProfileBar() {
     const li = Profile.levelInfo();
     $('pbLevel').textContent = li.level;
@@ -7464,6 +7548,11 @@
     if (pf) pf.textContent = dbg ? '∞' : Profile.fish();
     const dbb = $('debugBadge');
     if (dbb) dbb.classList.toggle('hidden', !dbg);
+    const pn = $('pbName');
+    const inp = $('nameInput');
+    if (pn) pn.textContent = ((inp && inp.value) || 'КОТ').trim().slice(0, 12) || 'КОТ';
+    const pava = $('pbAva');
+    if (pava) pava.style.background = 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 48%), ' + catColorCss(Profile.data.cat);
     renderMissionsBadge();
   }
 
@@ -7534,26 +7623,90 @@
         Profile.setCat(i);
         if (G.me) G.me.palette = i;
         renderCatPick();
+        renderProfileBar();
+        const ava = $('profAva');
+        if (ava) ava.style.background = 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 48%), ' + catColorCss(i);
+        if (window.Social && Social.syncSoon) Social.syncSoon();
         if (G.me && G.state === 'play') buildViewmodel();
       });
       box.appendChild(b);
     });
   }
 
+  function fmtHistDate(ts) {
+    const d = new Date(ts || 0);
+    const dd = d.getDate(), mm = d.getMonth() + 1, hh = d.getHours(), mi = d.getMinutes();
+    return (dd < 10 ? '0' : '') + dd + '.' + (mm < 10 ? '0' : '') + mm + ' ' +
+      (hh < 10 ? '0' : '') + hh + ':' + (mi < 10 ? '0' : '') + mi;
+  }
+
+  const MAP_TITLES = { yard: 'ПЫЛЬНЫЙ ДВОР', warehouse: 'СКЛАД', docks: 'НОЧНЫЕ ДОКИ', roofs: 'КРЫШИ' };
+
   function renderProfileScreen() {
     const li = Profile.levelInfo();
     const d = Profile.data;
+    const inp = $('nameInput');
+    const rawName = inp && inp.value ? inp.value : 'КОТ';
+    const nm = rawName.trim().slice(0, 12) || 'КОТ';
+    const disp = $('profNameDisp'); if (disp) disp.textContent = nm;
+    const pni = $('profNameInput'); if (pni && document.activeElement !== pni) pni.value = rawName;
+    const pbi = $('profBioInput'); if (pbi && document.activeElement !== pbi) pbi.value = d.bio || '';
+    const ava = $('profAva');
+    if (ava) ava.style.background = 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 48%), ' + catColorCss(d.cat);
+    const mid = $('profMyId');
+    if (mid) mid.textContent = (window.Social && Social.uid) || (window.Market && Market.uid) || '—';
+
     $('profLevel').textContent = li.level;
     $('profFill').style.width = Math.round(li.pct * 100) + '%';
     $('profXp').textContent = li.inLevel + ' / ' + li.need + ' XP · всего ' + (d.xp || 0);
+
+    const wr = Math.round((Profile.winrate ? Profile.winrate() : 0) * 100);
     $('profStats').innerHTML =
-      '<div>УБИЙСТВА<b>' + (d.kills || 0) + '</b></div>' +
-      '<div>СМЕРТИ<b>' + (d.deaths || 0) + '</b></div>' +
-      '<div>K/D<b>' + Profile.kd().toFixed(2) + '</b></div>' +
-      '<div>ХЕДШОТЫ<b>' + (d.headshots || 0) + '</b></div>' +
-      '<div>МАТЧИ<b>' + (d.matches || 0) + '</b></div>' +
-      '<div>ПОБЕДЫ<b>' + (d.wins || 0) + '</b></div>' +
-      '<div>РЫБКИ<b>' + Profile.fish() + '</b></div>';
+      '<div><span>УБИЙСТВА</span><b>' + (d.kills || 0) + '</b></div>' +
+      '<div><span>СМЕРТИ</span><b>' + (d.deaths || 0) + '</b></div>' +
+      '<div><span>K/D</span><b>' + Profile.kd().toFixed(2) + '</b></div>' +
+      '<div><span>ХЕДШОТЫ</span><b>' + (d.headshots || 0) + '</b></div>' +
+      '<div><span>МАТЧИ</span><b>' + (d.matches || 0) + '</b></div>' +
+      '<div><span>ПОБЕДЫ</span><b>' + (d.wins || 0) + '</b></div>' +
+      '<div><span>ВИНРЕЙТ</span><b>' + wr + '%</b></div>' +
+      '<div><span>РЕКОРД УБИЙСТВ</span><b>' + (d.bestKills || 0) + '</b></div>' +
+      '<div><span>ЛУЧШАЯ СЕРИЯ</span><b>' + (d.bestStreak || 0) + '</b></div>' +
+      '<div><span>РЫБКИ</span><b>' + (Profile.isDebug() ? '∞' : Profile.fish()) + '</b></div>';
+
+    const ab = $('profAch');
+    if (ab) {
+      const ach = Profile.achievements ? Profile.achievements() : [];
+      const done = ach.filter(function (a) { return a.done; }).length;
+      ab.innerHTML = '<div class="prof-ach-head">ОТКРЫТО ' + done + ' ИЗ ' + ach.length + '</div><div class="prof-ach-grid">' +
+        ach.map(function (a) {
+          return '<div class="ach' + (a.done ? ' done' : '') + '">' +
+            '<span class="ach-ico">' + a.icon + '</span>' +
+            '<span class="ach-main"><span class="ach-name">' + esc(a.name) + '</span>' +
+            '<span class="ach-desc">' + esc(a.desc) + '</span>' +
+            (a.done ? '<span class="ach-done">ВЫПОЛНЕНО</span>' : '<span class="ach-track"><i style="width:' + Math.round(a.pct * 100) + '%"></i></span>') +
+            '</span></div>';
+        }).join('') + '</div>';
+    }
+
+    const hb = $('profHistory');
+    if (hb) {
+      const hist = Array.isArray(d.history) ? d.history : [];
+      if (!hist.length) {
+        hb.innerHTML = '<div class="fr-empty">Пока нет сыгранных матчей. Сыграйте первый бой!</div>';
+      } else {
+        hb.innerHTML = '<div class="prof-hist">' + hist.slice(0, 10).map(function (h) {
+          const kd = (h.deaths || 0) ? ((h.kills || 0) / h.deaths).toFixed(2) : (h.kills || 0);
+          const mapName = MAP_TITLES[h.map] || h.map || '—';
+          return '<div class="hist-row' + (h.won ? ' won' : '') + '">' +
+            '<span class="hist-res">' + (h.won ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ') + '</span>' +
+            '<span class="hist-main"><b>' + (h.kills || 0) + '/' + (h.deaths || 0) + '</b> <em>K/D ' + kd + '</em> · ' + (h.hs || 0) + ' хедшотов</span>' +
+            '<span class="hist-sub">' + esc(mapName) + ' · ' + (h.mode === 'bomb' ? 'РЫБА-БОМБА' : 'БОЙНЯ') + ((h.rw || h.rl) ? ' · ' + (h.rw || 0) + ':' + (h.rl || 0) : '') + '</span>' +
+            '<span class="hist-xp">+' + (h.xp || 0) + ' XP</span>' +
+            '<span class="hist-date">' + fmtHistDate(h.ts) + '</span>' +
+          '</div>';
+        }).join('') + '</div>';
+      }
+    }
     renderCatPick();
   }
 
@@ -7570,7 +7723,17 @@
     const bonus = 200 + (won ? 150 : 0);
     const totalXp = (G.matchXp || 0) + bonus;
     const xpRes = Profile.addXp(bonus);
-    const matchGain = Profile.addMatch(won, G.matchKills || 0);
+    const matchGain = Profile.addMatch(won, G.matchKills || 0, {
+      deaths: G.matchDeaths || 0,
+      headshots: G.matchHeadshots || 0,
+      xp: totalXp,
+      map: World.mapId,
+      mode: G.gameMode,
+      roundsWon: G.roundWins || 0,
+      roundsLose: G.roundLoses || 0,
+      streak: G.streak || 0
+    });
+    if (window.Social && Social.refreshProfile) Social.refreshProfile();
     G._missionDone = 0;
     if (window.Missions) {
       const mdone = Missions.onMatch(!!won);
@@ -7679,6 +7842,49 @@
     lobbyHandlers();
     Net.connect(code, G.me.name);
     startLobbyTicker();
+  }
+
+  // ---------- друзья: комната для приглашения и вход по приглашению ----------
+  function socialPrepareRoom() {
+    // уже в лобби — приглашаем в текущую комнату
+    if (G.mode === 'online' && G.state === 'lobby' && Net.room && G.searchDone) return Net.room;
+    if (G.state === 'play') {
+      G.paused = false;
+      if (G.mode === 'online') Net.stop();
+      endMatch();
+    } else if (G.state === 'lobby') {
+      stopLobbyTicker();
+      cancelAutoStart();
+      Net.stop();
+    }
+    G.me.name = ($('nameInput').value || 'КОТ').trim().slice(0, 12) || 'КОТ';
+    saveSettings();
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    do {
+      code = '';
+      for (let i = 0; i < 5; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    } while (QUICK_ROOMS.indexOf(code) >= 0);
+    openLobby(code);
+    return code;
+  }
+
+  function socialJoinRoom(code) {
+    code = String(code || '').trim().toUpperCase();
+    if (!code) return;
+    if (window.Snd) { Snd.resume(); if (Snd.ui) Snd.ui(); }
+    if (G.state === 'play') {
+      G.paused = false;
+      if (G.mode === 'online') Net.stop();
+      endMatch();
+    } else if (G.state === 'lobby') {
+      stopLobbyTicker();
+      cancelAutoStart();
+      Net.stop();
+    }
+    G.me.name = ($('nameInput').value || 'КОТ').trim().slice(0, 12) || 'КОТ';
+    saveSettings();
+    openLobby(code);
   }
 
   // ---------- быстрый подбор матча ----------
@@ -7866,6 +8072,7 @@
     renderModePick();
     renderMapPick();
     if (window.Market && Market.ensureOnline) Market.ensureOnline();
+    if (window.Social && Social.init) Social.init();
 
     requestAnimationFrame(loop);
 
@@ -7949,6 +8156,9 @@
   G._spawnPoint = spawnPoint;
   G._renderProfileBar = renderProfileBar;
   G._renderProfileScreen = renderProfileScreen;
+  G._showScreen = showScreen;
+  G._socialPrepareRoom = socialPrepareRoom;
+  G._socialJoinRoom = socialJoinRoom;
   G._setRoomMap = setRoomMap;
   G._pickMap = pickMap;
   G._netMessage = handleNetMessage;

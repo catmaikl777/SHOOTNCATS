@@ -196,17 +196,27 @@
   <div class="menu-inner menu-wide">
     <div class="logo">
       <h1>SHOOT'N'<span>CATS</span></h1>
-      <p class="sub">КОШАЧИЙ ТАКТИЧЕСКИЙ 3D-ШУТЕР · 2–3 ИГРОКА ПО СЕТИ</p>
+      <p class="sub">КОШАЧИЙ ТАКТИЧЕСКИЙ 3D-ШУТЕР · 2–4 ИГРОКА ПО СЕТИ</p>
     </div>
 
     <div class="menu-card menu-layout">
       <div class="ml-col ml-main">
         <button id="profileBar" class="profile-bar">
-          <span class="pb-lvl">УР. <b id="pbLevel">1</b></span>
-          <span class="pb-track"><i id="pbFill"></i></span>
+          <span class="pb-ava" id="pbAva">🐱</span>
+          <span class="pb-info">
+            <span class="pb-top">
+              <span class="pb-name" id="pbName">КОТ</span>
+              <span class="pb-lvl">УР. <b id="pbLevel">1</b></span>
+            </span>
+            <span class="pb-track"><i id="pbFill"></i></span>
+          </span>
           <span class="pb-num" id="pbXp">0 / 400</span>
         </button>
-        <div class="pb-fish">РЫБКИ: <b id="pbFish">500</b></div>
+
+        <div class="pb-strip">
+          <div class="pb-fish">РЫБКИ: <b id="pbFish">500</b></div>
+          <button id="btnFriends" class="btn small fr-entry">👥 ДРУЗЬЯ<i id="friendsDot" class="dot hidden"></i></button>
+        </div>
         <button id="debugBadge" class="debug-badge hidden" title="Нажмите, чтобы выключить дебаг-режим">ДЕБАГ-РЕЖИМ · РЫБКИ ∞ · ЛЮБОЙ СКИН</button>
 
         <label class="field">
@@ -215,42 +225,52 @@
         </label>
 
         <div class="ml-play">
-          <button id="btnQuick" class="btn primary big">БЫСТРЫЙ МАТЧ</button>
-          <button id="btnPractice" class="btn">ТРЕНИРОВКА С БОТАМИ</button>
+          <button id="btnQuick" class="btn primary big">▶ БЫСТРЫЙ МАТЧ</button>
+          <div class="ml-play-row">
+            <button id="btnPractice" class="btn">ТРЕНИРОВКА С БОТАМИ</button>
+            <button id="btnHowTo" class="btn">КАК ИГРАТЬ</button>
+          </div>
         </div>
       </div>
 
       <div class="ml-col ml-side">
-        <div class="pick-row">
-          <span class="pick-label">РЕЖИМ</span>
-          <div id="modePick" class="chips"></div>
-        </div>
-        <p class="hint" id="modeHint"></p>
-
-        <div class="pick-row">
-          <span class="pick-label">КАРТА ДЛЯ ТРЕНИРОВКИ</span>
-          <div id="mapPick" class="chips"></div>
+        <div class="side-panel">
+          <div class="pick-row">
+            <span class="pick-label">РЕЖИМ</span>
+            <div id="modePick" class="chips"></div>
+          </div>
+          <p class="hint" id="modeHint"></p>
         </div>
 
-        <div class="pick-row">
-          <span class="pick-label">ИГРАТЬ С ДРУГОМ ПО КОДУ</span>
-          <div class="join-row">
-            <input id="roomInput" type="text" maxlength="6" placeholder="КОД КОМНАТЫ" autocomplete="off" spellcheck="false">
-            <button id="btnJoin" class="btn small">ВОЙТИ</button>
+        <div class="side-panel">
+          <div class="pick-row">
+            <span class="pick-label">КАРТА ДЛЯ ТРЕНИРОВКИ</span>
+            <div id="mapPick" class="chips"></div>
+          </div>
+        </div>
+
+        <div class="side-panel">
+          <div class="pick-row">
+            <span class="pick-label">ИГРАТЬ С ДРУГОМ ПО КОДУ</span>
+            <div class="join-row">
+              <input id="roomInput" type="text" maxlength="6" placeholder="КОД КОМНАТЫ" autocomplete="off" spellcheck="false">
+              <button id="btnJoin" class="btn small">ВОЙТИ</button>
+            </div>
           </div>
         </div>
 
         <div class="ml-links">
+          <button id="btnProfile" class="btn small">ПРОФИЛЬ</button>
           <button id="btnMarket" class="btn small">РЫНОК И СКИНЫ</button>
           <button id="btnMissions" class="btn small">ЕЖЕДНЕВНЫЕ ЗАДАНИЯ<i id="missionsDot" class="dot hidden"></i></button>
           <button id="btnSettings" class="btn small">НАСТРОЙКИ</button>
         </div>
 
-        <p class="hint">Онлайн: лобби и поиск комнаты работают через Firebase, а игровой трафик идёт напрямую между игроками по P2P (WebRTC).</p>
+        <p class="hint">Онлайн: лобби и поиск комнаты работают через Firebase, а игровой трафик идёт напрямую между игроками по P2P (WebRTC). Друзья, чат и приглашения — в разделе «ДРУЗЬЯ».</p>
       </div>
     </div>
 
-    <div class="menu-footer">УПРАВЛЕНИЕ · левый стик — ход · свайп справа — обзор · огонь — большая кнопка</div>
+    <div class="menu-footer">УПРАВЛЕНИЕ · левый стик — ход · свайп справа — обзор · огонь — большая кнопка · B — магазин</div>
   </div>
 </div>
 
@@ -290,48 +310,63 @@
 
 <!-- ============ SETTINGS ============ -->
 <div id="settings" class="screen hidden">
-  <div class="menu-inner narrow">
-    <h2 class="screen-title">НАСТРОЙКИ</h2>
-
-    <div class="menu-card">
-      <label class="range"><span>Чувствительность</span><input id="sensInput" type="range" min="0.3" max="3" step="0.05" value="1"><b id="sensVal">1.00</b></label>
-      <label class="range"><span>Графика</span><input id="qualInput" type="range" min="0" max="3" step="1" value="1"><b id="qualVal">Средняя</b></label>
-      <label class="range"><span>Звук</span><input id="volInput" type="range" min="0" max="1" step="0.05" value="0.9"><b id="volVal">90%</b></label>
-      <label class="range"><span>Обзор (FOV)</span><input id="fovInput" type="range" min="60" max="95" step="1" value="74"><b id="fovVal">74°</b></label>
-
-      <div class="switch-row">
-        <span>Инверсия мыши по Y</span>
-        <button id="invertBtn" class="switch"><i></i></button>
-      </div>
-
-      <div class="switch-row">
-        <span>Числа урона</span>
-        <button id="dmgNumBtn" class="switch on"><i></i></button>
-      </div>
-
-      <div class="pick-row">
-        <span class="pick-label">СЕНСОРНОЕ УПРАВЛЕНИЕ</span>
-        <div id="touchPick" class="chips">
-          <button class="chip on" data-tm="auto">АВТО</button>
-          <button class="chip" data-tm="on">ВКЛ</button>
-          <button class="chip" data-tm="off">ВЫКЛ</button>
-        </div>
-      </div>
-
-      <button id="btnCtlEdit" class="btn small">НАСТРОИТЬ КНОПКИ</button>
-
-      <div class="pick-row">
-        <span class="pick-label">ЦВЕТ ПРИЦЕЛА</span>
-        <div id="chPick" class="chips">
-          <button class="chip on" data-ch="#eafff0" style="color:#eafff0">СВЕТЛЫЙ</button>
-          <button class="chip" data-ch="#7dffb0" style="color:#7dffb0">ЗЕЛЁНЫЙ</button>
-          <button class="chip" data-ch="#ff9d2e" style="color:#ff9d2e">ОРАНЖ</button>
-          <button class="chip" data-ch="#67d4ff" style="color:#67d4ff">ГОЛУБОЙ</button>
-        </div>
-      </div>
-
-      <button id="btnSettingsBack" class="btn primary">НАЗАД</button>
+  <div class="menu-inner set-shell">
+    <div class="screen-head">
+      <button id="btnSettingsBack" class="btn small mk-back">‹ В МЕНЮ</button>
+      <h2 class="screen-title mk-title">НАСТРОЙКИ</h2>
+      <div class="head-spacer"></div>
     </div>
+
+    <div class="set-group">
+      <div class="prof-sec-title left">УПРАВЛЕНИЕ И БОЙ</div>
+      <div class="menu-card set-card">
+        <label class="range"><span>Чувствительность</span><input id="sensInput" type="range" min="0.3" max="3" step="0.05" value="1"><b id="sensVal">1.00</b></label>
+        <label class="range"><span>Обзор (FOV)</span><input id="fovInput" type="range" min="60" max="95" step="1" value="74"><b id="fovVal">74°</b></label>
+        <div class="switch-row">
+          <span>Инверсия мыши по Y</span>
+          <button id="invertBtn" class="switch"><i></i></button>
+        </div>
+        <div class="switch-row">
+          <span>Числа урона</span>
+          <button id="dmgNumBtn" class="switch on"><i></i></button>
+        </div>
+        <button id="btnCtlEdit" class="btn small">НАСТРОИТЬ КНОПКИ</button>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <div class="prof-sec-title left">ГРАФИКА И ЗВУК</div>
+      <div class="menu-card set-card">
+        <label class="range"><span>Графика</span><input id="qualInput" type="range" min="0" max="3" step="1" value="1"><b id="qualVal">Средняя</b></label>
+        <label class="range"><span>Звук</span><input id="volInput" type="range" min="0" max="1" step="0.05" value="0.9"><b id="volVal">90%</b></label>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <div class="prof-sec-title left">СЕНСОР И ПРИЦЕЛ</div>
+      <div class="menu-card set-card">
+        <div class="pick-row">
+          <span class="pick-label">СЕНСОРНОЕ УПРАВЛЕНИЕ</span>
+          <div id="touchPick" class="chips">
+            <button class="chip on" data-tm="auto">АВТО</button>
+            <button class="chip" data-tm="on">ВКЛ</button>
+            <button class="chip" data-tm="off">ВЫКЛ</button>
+          </div>
+        </div>
+        <div class="pick-row">
+          <span class="pick-label">ЦВЕТ ПРИЦЕЛА</span>
+          <div id="chPick" class="chips">
+            <button class="chip on" data-ch="#eafff0" style="color:#eafff0">СВЕТЛЫЙ</button>
+            <button class="chip" data-ch="#7dffb0" style="color:#7dffb0">ЗЕЛЁНЫЙ</button>
+            <button class="chip" data-ch="#ff9d2e" style="color:#ff9d2e">ОРАНЖ</button>
+            <button class="chip" data-ch="#67d4ff" style="color:#67d4ff">ГОЛУБОЙ</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <button id="btnTutorial" class="btn">КАК ИГРАТЬ · ОБУЧЕНИЕ</button>
+    <button id="btnSettingsBack2" class="btn primary">НАЗАД</button>
   </div>
 </div>
 
@@ -376,28 +411,120 @@
 
 <!-- ============ PROFILE ============ -->
 <div id="profile" class="screen hidden">
-  <div class="menu-inner narrow">
-    <h2 class="screen-title">ПРОФИЛЬ</h2>
+  <div class="menu-inner prof-shell">
+    <div class="screen-head">
+      <button id="btnProfileBack" class="btn small mk-back">‹ В МЕНЮ</button>
+      <h2 class="screen-title mk-title">ПРОФИЛЬ</h2>
+      <div class="head-spacer"></div>
+    </div>
 
-    <div class="prof-head">
-      <div class="prof-lvl"><span>УРОВЕНЬ</span><b id="profLevel">1</b></div>
-      <div class="prof-xp">
-        <div class="prof-bar"><i id="profFill"></i></div>
-        <span id="profXp">0 / 400 XP</span>
+    <div class="prof-hero">
+      <div class="prof-ava" id="profAva">🐱</div>
+      <div class="prof-hero-main">
+        <div class="prof-hero-top">
+          <span class="prof-hero-name" id="profNameDisp">КОТ</span>
+          <span class="prof-lvl-badge">УР. <b id="profLevel">1</b></span>
+        </div>
+        <div class="prof-xp-row">
+          <div class="prof-bar"><i id="profFill"></i></div>
+          <span id="profXp">0 / 400 XP</span>
+        </div>
+        <div class="prof-id-row">
+          <span class="prof-id-label">ID ИГРОКА</span>
+          <b id="profMyId">—</b>
+          <button id="profCopyId" class="btn small">КОПИРОВАТЬ</button>
+          <span class="prof-id-note">поделитесь ID, чтобы вас добавили в друзья</span>
+        </div>
       </div>
     </div>
 
-    <div id="profStats" class="stats"></div>
+    <div class="prof-edit">
+      <label class="field">
+        <span>ПОЗЫВНОЙ</span>
+        <input id="profNameInput" type="text" maxlength="24" value="КОТ" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>СТАТУС / О С СЕБЕ</span>
+        <input id="profBioInput" type="text" maxlength="80" placeholder="Например: снайпер с окраины двора" autocomplete="off" spellcheck="false">
+      </label>
+    </div>
 
+    <div class="prof-sec-title">СТАТИСТИКА</div>
+    <div id="profStats" class="stats prof-stats"></div>
+
+    <div class="prof-sec-title">ДОСТИЖЕНИЯ</div>
+    <div id="profAch" class="prof-ach"></div>
+
+    <div class="prof-sec-title">ИСТОРИЯ МАТЧЕЙ</div>
+    <div id="profHistory" class="prof-history"></div>
+
+    <div class="prof-sec-title">ОФОРМЛЕНИЕ</div>
     <div class="pick-row">
       <span class="pick-label">ОКРАС КОТА</span>
       <div id="catPick" class="chips"></div>
     </div>
 
     <div class="btn-row">
+      <button id="btnProfileFriends" class="btn">👥 ДРУЗЬЯ</button>
       <button id="btnProfileMarket" class="btn">РЫНОК И СКИНЫ</button>
-      <button id="btnProfileBack" class="btn primary">НАЗАД</button>
     </div>
+  </div>
+</div>
+
+<!-- ============ FRIENDS ============ -->
+<div id="friends" class="screen hidden">
+  <div class="menu-inner fr-shell">
+    <div class="screen-head">
+      <button id="btnFriendsBack" class="btn small mk-back">‹ В МЕНЮ</button>
+      <h2 class="screen-title mk-title">ДРУЗЬЯ</h2>
+      <div class="fr-me-id">
+        <span class="mk-wallet-l">МОЙ ID</span><b id="frMyId">—</b>
+        <button id="frCopyId" class="btn small">КОПИРОВАТЬ</button>
+      </div>
+    </div>
+    <div id="frStatus" class="mk-status wait">ПОДКЛЮЧЕНИЕ К СЕРВЕРУ ДРУЗЕЙ…</div>
+
+    <div class="fr-grid">
+      <div class="fr-left">
+        <div class="fr-card">
+          <div class="fr-card-title">НАЙТИ ИГРОКА</div>
+          <div class="join-row">
+            <input id="frAddInput" type="text" maxlength="24" placeholder="ID (u12345678) или позывной" autocomplete="off" spellcheck="false">
+            <button id="frAddBtn" class="btn small primary">НАЙТИ</button>
+          </div>
+          <div id="frFound"></div>
+          <div class="fr-sub">ID можно скопировать в профиле игрока или попросить у друга.</div>
+        </div>
+
+        <div class="fr-card">
+          <div class="fr-card-title">ЗАЯВКИ <span id="frReqCount" class="fr-count">0</span></div>
+          <div id="frRequests" class="fr-list"><div class="fr-empty">Заявок нет.</div></div>
+        </div>
+
+        <div class="fr-card fr-card-grow">
+          <div class="fr-card-title">ДРУЗЬЯ <span id="frFriendCount" class="fr-count">0</span> <small id="frFriendsSub" class="fr-count-sub"></small></div>
+          <div id="frFriends" class="fr-list"><div class="fr-empty">Пока нет друзей.</div></div>
+        </div>
+      </div>
+
+      <div class="fr-right">
+        <div class="fr-card fr-chat-card">
+          <div class="fr-chat-head">
+            <div id="frChatWho" class="fr-chat-who">ВЫБЕРИТЕ ДРУГА</div>
+            <div id="frChatState" class="fr-chat-state"></div>
+          </div>
+          <div id="frChatLog" class="fr-chat-log">
+            <div class="fr-empty">Выберите друга слева, чтобы открыть переписку.<br>Кнопка «ПОЗВАТЬ» отправит приглашение сыграть.</div>
+          </div>
+          <div class="fr-chat-form">
+            <input id="frChatInput" type="text" maxlength="300" placeholder="Сообщение…" autocomplete="off" spellcheck="false" disabled>
+            <button id="frChatSend" class="btn small primary" disabled>ОТПРАВИТЬ</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="frToast" class="mk-toast hidden"></div>
   </div>
 </div>
 
@@ -493,6 +620,19 @@
 
 <div id="rotateHint" class="hidden">Поверните устройство горизонтально</div>
 
+<!-- ============ ПРИГЛАШЕНИЕ СЫГРАТЬ ОТ ДРУГА ============ -->
+<div id="inviteBanner" class="hidden">
+  <div class="ib-pulse"></div>
+  <div class="ib-body">
+    <div class="ib-kicker">ПРИГЛАШЕНИЕ СЫГРАТЬ</div>
+    <div class="ib-text"><b id="ibFrom">—</b> зовёт в комнату <span id="ibRoom">—</span></div>
+  </div>
+  <div class="ib-btns">
+    <button id="ibAccept" class="btn small primary">ПРИНЯТЬ</button>
+    <button id="ibDecline" class="btn small">ОТКЛОНИТЬ</button>
+  </div>
+</div>
+
 <script src="vendor/three.min.js"></script>
 <script src="vendor/behavior3.js"></script>
 <script src="js/textures.js"></script>
@@ -507,6 +647,7 @@
 <script src="js/voice.js"></script>
 <script src="js/skins.js"></script>
 <script src="js/profile.js"></script>
+<script src="js/social.js"></script>
 <script src="js/missions.js"></script>
 <script src="js/cases.js"></script>
 <script src="js/game.js"></script>

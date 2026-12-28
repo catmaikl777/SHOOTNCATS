@@ -36,7 +36,11 @@ window.Profile = (function () {
     syncedIids: [],
     skinSeq: 0,
     starterGranted: false,
-    debug: false
+    debug: false,
+    bio: '',
+    history: [],
+    bestKills: 0,
+    bestStreak: 0
   };
 
   const KNIFE_IDS = ['knife', 'claws', 'karambit'];
@@ -81,6 +85,12 @@ window.Profile = (function () {
     if (!Array.isArray(data.syncedIids)) data.syncedIids = [];
     if (typeof data.skinSeq !== 'number' || !isFinite(data.skinSeq)) data.skinSeq = 0;
     data.debug = !!data.debug;
+    // расширенный профиль: статус, история матчей, личные рекорды
+    data.bio = String(data.bio || '').slice(0, 80);
+    if (!Array.isArray(data.history)) data.history = [];
+    data.history = data.history.filter(function (h) { return h && typeof h === 'object' && typeof h.ts === 'number'; }).slice(0, 20);
+    if (typeof data.bestKills !== 'number' || !isFinite(data.bestKills)) data.bestKills = 0;
+    if (typeof data.bestStreak !== 'number' || !isFinite(data.bestStreak)) data.bestStreak = 0;
     // удаляем устаревшие поля старой валюты/рынка
     delete data.coins;
     delete data.market;
@@ -438,11 +448,29 @@ window.Profile = (function () {
     data.deaths = (data.deaths || 0) + 1;
     save();
   }
-  // матч приносит рыбки; победа и убийства — бонус
-  function addMatch(won, kills) {
+  // матч приносит рыбки; победа и убийства — бонус; история последних 20 матчей
+  function addMatch(won, kills, info) {
     data.matches = (data.matches || 0) + 1;
     if (won) data.wins = (data.wins || 0) + 1;
-    const killBonus = Math.min(80, Math.max(0, Math.floor(kills || 0)) * 6);
+    const k = Math.max(0, Math.floor(kills || 0));
+    if (k > (data.bestKills || 0)) data.bestKills = k;
+    const i = info || {};
+    if (typeof i.streak === 'number' && i.streak > (data.bestStreak || 0)) data.bestStreak = Math.floor(i.streak);
+    if (!Array.isArray(data.history)) data.history = [];
+    data.history.unshift({
+      ts: Date.now(),
+      won: !!won,
+      kills: k,
+      deaths: Math.max(0, Math.floor(i.deaths || 0)),
+      hs: Math.max(0, Math.floor(i.headshots || 0)),
+      xp: Math.max(0, Math.floor(i.xp || 0)),
+      map: String(i.map || ''),
+      mode: i.mode === 'bomb' ? 'bomb' : 'dm',
+      rw: Math.max(0, Math.floor(i.roundsWon || 0)),
+      rl: Math.max(0, Math.floor(i.roundsLose || 0))
+    });
+    if (data.history.length > 20) data.history.length = 20;
+    const killBonus = Math.min(80, k * 6);
     const gain = FISH_MATCH + (won ? FISH_WIN : 0) + killBonus;
     if (!data.debug) data.fish = fish() + gain;
     save();
@@ -452,6 +480,42 @@ window.Profile = (function () {
   function kd() {
     const d = data.deaths || 0;
     return d ? (data.kills || 0) / d : (data.kills || 0);
+  }
+
+  function winrate() {
+    const m = data.matches || 0;
+    return m ? (data.wins || 0) / m : 0;
+  }
+
+  function setBio(text) {
+    data.bio = String(text === undefined || text === null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, 80);
+    save();
+    return data.bio;
+  }
+
+  // достижения считаются по статистике профиля
+  function achievements() {
+    const d = data, li = levelInfo();
+    const list = [
+      { id: 'first', icon: '★', name: 'ПЕРВЫЙ ШАГ', desc: 'Сыграть первый матч', cur: d.matches || 0, goal: 1 },
+      { id: 'kills50', icon: '⚔', name: 'ОХОТНИК', desc: '50 убийств', cur: d.kills || 0, goal: 50 },
+      { id: 'kills250', icon: '☠', name: 'ГРОЗА ДВОРА', desc: '250 убийств', cur: d.kills || 0, goal: 250 },
+      { id: 'hs25', icon: '◎', name: 'МЕТКИЙ ГЛАЗ', desc: '25 хедшотов', cur: d.headshots || 0, goal: 25 },
+      { id: 'win5', icon: '⚑', name: 'ПОБЕДИТЕЛЬ', desc: '5 побед', cur: d.wins || 0, goal: 5 },
+      { id: 'match10', icon: '▣', name: 'ВЕТЕРАН', desc: '10 матчей', cur: d.matches || 0, goal: 10 },
+      { id: 'lvl5', icon: '▲', name: 'ОПЫТНЫЙ', desc: 'Достичь 5 уровня', cur: li.level, goal: 5 },
+      { id: 'lvl10', icon: '◆', name: 'ЛЕГЕНДА', desc: 'Достичь 10 уровня', cur: li.level, goal: 10 },
+      { id: 'fish5000', icon: '✦', name: 'БОГАЧ', desc: 'Накопить 5000 рыбок', cur: fish(), goal: 5000 },
+      { id: 'skins10', icon: '❖', name: 'КОЛЛЕКЦИОНЕР', desc: '10 скинов в инвентаре', cur: (d.inv || []).length, goal: 10 },
+      { id: 'best10', icon: '✹', name: 'РЕКОРДСМЕН', desc: '10 убийств за матч', cur: d.bestKills || 0, goal: 10 },
+      { id: 'streak5', icon: '⚡', name: 'НЕУДЕРЖИМЫЙ', desc: 'Серия из 5 убийств', cur: d.bestStreak || 0, goal: 5 }
+    ];
+    list.forEach(function (a) {
+      a.done = a.cur >= a.goal;
+      a.pct = Math.min(1, a.cur / a.goal);
+      a.cur = Math.min(a.cur, a.goal);
+    });
+    return list;
   }
 
   function setPrimary(id) {
@@ -491,6 +555,9 @@ window.Profile = (function () {
     addDeath: addDeath,
     addMatch: addMatch,
     kd: kd,
+    winrate: winrate,
+    setBio: setBio,
+    achievements: achievements,
     isUnlocked: isUnlocked,
     unlockLevel: unlockLevel,
     bestPrimary: bestPrimary,

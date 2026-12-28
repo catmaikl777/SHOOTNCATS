@@ -72,6 +72,11 @@
       ".read": true,
       ".write": true,
 
+      "social": {
+        ".read": true,
+        ".write": true
+      },
+
       "users": {
         "$pid": {
           ".validate": "newData.hasChildren(['pid', 'name', 'fish', 'rev'])",
