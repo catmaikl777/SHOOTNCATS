@@ -131,6 +131,9 @@ window.Profile = (function () {
 
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { }
+    if (window.CloudSync && CloudSync.onProfileChange) {
+      try { CloudSync.onProfileChange(); } catch (e) { }
+    }
   }
 
   // ---- опыт и уровни ----
@@ -544,6 +547,74 @@ window.Profile = (function () {
   function skinById() { return SKINS[0]; }
   function isSkinUnlocked() { return true; }
 
+  // ---- облачное сохранение аккаунта ----
+  // Рыбки и инвентарь синхронизирует рынок (market/users/<uid>), поэтому
+  // в облачный профиль пишем опыт, статистику, кейсы, экипировку и историю.
+  const CLOUD_NUMS = ['xp', 'kills', 'deaths', 'headshots', 'matches', 'wins', 'skin', 'cat', 'skinSeq', 'bestKills', 'bestStreak'];
+  const CLOUD_FIELDS = CLOUD_NUMS.concat(['primary', 'equipped', 'cases', 'bio', 'history', 'seenTutorial', 'map', 'mode', 'starterGranted']);
+
+  function cloneJson(v) {
+    try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; }
+  }
+
+  function exportCloud() {
+    const out = {};
+    CLOUD_FIELDS.forEach(function (k) {
+      if (Object.prototype.hasOwnProperty.call(data, k) && data[k] !== undefined) out[k] = cloneJson(data[k]);
+    });
+    return out;
+  }
+
+  function applyCloud(src) {
+    if (!src || typeof src !== 'object') return false;
+    CLOUD_NUMS.forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(src, k)) return;
+      const n = Number(src[k]);
+      if (isFinite(n)) data[k] = Math.max(0, Math.floor(n));
+    });
+    if (typeof src.primary === 'string' && WEAPON_UNLOCK[src.primary]) data.primary = src.primary;
+    if (typeof src.bio === 'string') data.bio = src.bio.replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (typeof src.seenTutorial === 'boolean') data.seenTutorial = src.seenTutorial;
+    if (typeof src.starterGranted === 'boolean') data.starterGranted = src.starterGranted;
+    if (typeof src.map === 'string') data.map = src.map.slice(0, 24);
+    if (typeof src.mode === 'string') data.mode = src.mode === 'bomb' ? 'bomb' : 'dm';
+    if (src.cases && typeof src.cases === 'object' && !Array.isArray(src.cases)) {
+      const c = {};
+      Object.keys(src.cases).forEach(function (id) {
+        const n = Math.floor(Number(src.cases[id]) || 0);
+        if (n > 0 && /^[A-Za-z0-9_-]{1,40}$/.test(id)) c[id] = n;
+      });
+      data.cases = c;
+    }
+    if (src.equipped && typeof src.equipped === 'object' && !Array.isArray(src.equipped)) {
+      data.equipped = {};
+      Object.keys(src.equipped).forEach(function (w) {
+        if (typeof src.equipped[w] === 'string') data.equipped[w] = src.equipped[w];
+      });
+    }
+    if (Array.isArray(src.history)) {
+      data.history = src.history.slice(0, 20).filter(function (h) {
+        return h && typeof h === 'object';
+      }).map(function (h) { return cloneJson(h); });
+    }
+    data.cat = ((data.cat | 0) % 4 + 4) % 4;
+    if (typeof data.skin !== 'number' || !isFinite(data.skin)) data.skin = 0;
+    data.skin = ((data.skin | 0) % SKINS.length + SKINS.length) % SKINS.length;
+    // экипировка должна ссылаться на предметы, которые есть в инвентаре
+    for (const w in data.equipped) {
+      const it = findSkin(data.equipped[w]);
+      const d = it && window.Skins ? Skins.defById(it.def) : null;
+      if (!d || d.weapon !== w) delete data.equipped[w];
+    }
+    // skinSeq не должен отставать от уже существующих iid
+    data.inv.forEach(function (it) {
+      const m = /^s(\d+)$/.exec(it.iid);
+      if (m) data.skinSeq = Math.max(data.skinSeq || 0, parseInt(m[1], 10) || 0);
+    });
+    save();
+    return true;
+  }
+
   load();
 
   return {
@@ -606,6 +677,8 @@ window.Profile = (function () {
     itemPrice: itemPrice,
     addStatKill: addStatKill,
     applyAccount: applyAccount,
+    exportCloud: exportCloud,
+    applyCloud: applyCloud,
     localOnlyItems: localOnlyItems,
     markSynced: markSynced,
     markAllSynced: markAllSynced,

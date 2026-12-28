@@ -92,7 +92,8 @@ export default {
     let body;
     try { body = await request.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
     const to = String(body.to || '');
-    if (!/^u\d{8}$/.test(to)) return json({ ok: false, error: 'bad to' }, 400);
+    // гостевой ID u12345678 или Firebase Auth uid (28+ символов)
+    if (!/^u\d{8}$/.test(to) && !/^[A-Za-z0-9_-]{20,64}$/.test(to)) return json({ ok: false, error: 'bad to' }, 400);
 
     const kind = body.kind === 'msg' ? 'msg' : 'invite';
     const from = String(body.from || '').slice(0, 40);

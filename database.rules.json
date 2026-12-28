@@ -72,6 +72,46 @@
       ".read": true,
       ".write": true,
 
+      "accounts": {
+        "$uid": {
+          ".validate": "$uid.matches(/^[A-Za-z0-9_-]{6,64}$/)",
+          "profile": {
+            ".validate": "newData.hasChildren(['v', 'updatedAt'])",
+            "v": { ".validate": "newData.isNumber()" },
+            "updatedAt": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "xp": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "kills": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "deaths": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "headshots": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "matches": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "wins": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "skin": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
+            "cat": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
+            "skinSeq": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "bestKills": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "bestStreak": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "primary": { ".validate": "newData.isString() && newData.val().length <= 24" },
+            "bio": { ".validate": "newData.isString() && newData.val().length <= 80" },
+            "seenTutorial": { ".validate": "newData.isBoolean()" },
+            "starterGranted": { ".validate": "newData.isBoolean()" },
+            "map": { ".validate": "newData.isString() && newData.val().length <= 24" },
+            "mode": { ".validate": "newData.isString() && newData.val().length <= 8" },
+            "equipped": {
+              "$w": { ".validate": "newData.isString() && newData.val().length <= 40" }
+            },
+            "cases": {
+              "$id": { ".validate": "newData.isNumber() && newData.val() >= 0" }
+            },
+            "history": {
+              "$i": {
+                "$f": { ".validate": "newData.isString() && newData.val().length <= 64 || newData.isNumber() || newData.isBoolean()" }
+              }
+            },
+            "$other": { ".validate": false }
+          }
+        }
+      },
+
       "social": {
         ".read": true,
         ".write": true

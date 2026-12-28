@@ -218,6 +218,7 @@
 
         <div class="pb-strip">
           <div class="pb-fish">РЫБКИ: <b id="pbFish">500</b></div>
+          <button id="btnAccount" class="btn small acc-entry" title="Войти через Google или по почте">👤 ВОЙТИ</button>
           <button id="btnFriends" class="btn small fr-entry">👥 ДРУЗЬЯ<i id="friendsDot" class="dot hidden"></i></button>
         </div>
         <button id="debugBadge" class="debug-badge hidden" title="Нажмите, чтобы выключить дебаг-режим">ДЕБАГ-РЕЖИМ · РЫБКИ ∞ · ЛЮБОЙ СКИН</button>
@@ -468,6 +469,7 @@
     </div>
 
     <div class="btn-row">
+      <button id="profAccountBtn" class="btn">АККАУНТ · ВОЙТИ</button>
       <button id="btnProfileFriends" class="btn">👥 ДРУЗЬЯ</button>
       <button id="btnProfileMarket" class="btn">РЫНОК И СКИНЫ</button>
     </div>
@@ -497,7 +499,7 @@
         <div class="fr-card">
           <div class="fr-card-title">НАЙТИ ИГРОКА</div>
           <div class="join-row">
-            <input id="frAddInput" type="text" maxlength="24" placeholder="ID (u12345678) или позывной" autocomplete="off" spellcheck="false">
+            <input id="frAddInput" type="text" maxlength="64" placeholder="ID или позывной" autocomplete="off" spellcheck="false">
             <button id="frAddBtn" class="btn small primary">НАЙТИ</button>
           </div>
           <div id="frFound"></div>
@@ -641,6 +643,54 @@
   </div>
 </div>
 
+<!-- ============ ACCOUNT / AUTH ============ -->
+<div id="authModal" class="auth-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <div class="auth-box">
+    <button id="authClose" class="auth-x" aria-label="Закрыть">✕</button>
+    <div class="auth-head">
+      <div class="auth-logo">🐱</div>
+      <div>
+        <div class="auth-title" id="authTitle">АККАУНТ</div>
+        <div class="auth-sub" id="authSub">Войдите, чтобы сохранять прогресс между устройствами</div>
+      </div>
+    </div>
+
+    <div id="authSigned" class="auth-signed hidden">
+      <div class="auth-signed-name" id="authUserName">ИГРОК</div>
+      <div class="auth-signed-email" id="authUserEmail">—</div>
+      <div class="auth-signed-meta" id="authUserMeta">—</div>
+      <div class="auth-sync" id="authSync">ПРОГРЕСС ХРАНИТСЯ В ОБЛАКЕ</div>
+      <button id="authLogout" class="btn small">ВЫЙТИ ИЗ АККАУНТА</button>
+    </div>
+
+    <div id="authForms">
+      <button id="authGoogle" class="btn auth-google"><b>G</b> ВОЙТИ ЧЕРЕЗ GOOGLE</button>
+      <div class="auth-or"><span>или по почте</span></div>
+      <div class="auth-tabs">
+        <button id="authTabLogin" class="auth-tab on" type="button">ВХОД</button>
+        <button id="authTabReg" class="auth-tab" type="button">РЕГИСТРАЦИЯ</button>
+      </div>
+      <label class="field hidden" id="authNameWrap">
+        <span>ПОЗЫВНОЙ</span>
+        <input id="authName" type="text" maxlength="24" placeholder="Например: МУРКА" autocomplete="nickname" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>ПОЧТА</span>
+        <input id="authEmail" type="email" maxlength="120" placeholder="name@example.com" autocomplete="email" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>ПАРОЛЬ</span>
+        <input id="authPassword" type="password" maxlength="128" placeholder="Минимум 6 символов" autocomplete="current-password">
+      </label>
+      <div id="authMsg" class="auth-msg hidden"></div>
+      <button id="authSubmit" class="btn primary">ВОЙТИ</button>
+      <button id="authForgot" class="auth-link" type="button">ЗАБЫЛИ ПАРОЛЬ?</button>
+    </div>
+
+    <button id="authGuest" class="auth-link" type="button">ПРОДОЛЖИТЬ БЕЗ АККАУНТА</button>
+  </div>
+</div>
+
 <script src="vendor/three.min.js"></script>
 <script src="vendor/behavior3.js"></script>
 <script src="js/textures.js"></script>
@@ -655,6 +705,8 @@
 <script src="js/voice.js"></script>
 <script src="js/skins.js"></script>
 <script src="js/profile.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/cloud-sync.js"></script>
 <script src="js/push-config.js"></script>
 <script src="js/push.js"></script>
 <script src="js/social.js"></script>

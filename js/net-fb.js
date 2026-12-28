@@ -119,7 +119,20 @@ window.NetFB = (function () {
   function initApp(cfg) {
     if (!window.firebase) throw new Error('SDK не загружен');
     if (st.app && st.cfgUrl === cfg.databaseURL) return st.app;
-    try { if (window.firebase.apps && window.firebase.apps.length) window.firebase.app().delete(); } catch (e) { }
+    // Приложение могло быть создано раньше другими модулями (Auth/Push):
+    // переиспользуем его, иначе delete() сломает уже выданные auth/messaging.
+    if (window.firebase.apps && window.firebase.apps.length) {
+      try {
+        const cur = window.firebase.app();
+        const o = cur.options || {};
+        if (o.databaseURL === cfg.databaseURL && o.apiKey === cfg.apiKey) {
+          st.app = cur;
+          st.cfgUrl = cfg.databaseURL;
+          return cur;
+        }
+      } catch (e) { }
+      try { window.firebase.app().delete(); } catch (e) { }
+    }
     st.app = window.firebase.initializeApp(cfg);
     st.cfgUrl = cfg.databaseURL;
     return st.app;

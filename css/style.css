@@ -1951,3 +1951,103 @@ html.is-android #settings .menu-card,
 html.is-android #missions .menu-card{
   background:linear-gradient(180deg,rgba(24,30,36,.92),rgba(9,12,16,.95));
 }
+
+/* ================= АККАУНТ / ВХОД ================= */
+.acc-entry{
+  display:inline-flex!important;align-items:center;gap:5px;
+  padding:10px 12px!important;font-size:9px!important;letter-spacing:.1em!important;
+  background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.03))!important;
+  border-color:rgba(255,255,255,.22)!important;color:#eef3f7!important;white-space:nowrap;
+}
+.acc-entry:hover{background:rgba(255,255,255,.17)!important;color:#fff!important}
+.acc-entry.on{background:linear-gradient(180deg,rgba(125,255,176,.2),rgba(125,255,176,.06))!important;border-color:rgba(125,255,176,.45)!important;color:#ccffdf!important}
+.pb-strip .pb-fish{flex:1 1 auto}
+.pb-strip .acc-entry,.pb-strip .fr-entry{flex:0 0 auto}
+
+.auth-overlay{
+  position:fixed;inset:0;z-index:95;display:flex;align-items:center;justify-content:center;
+  padding:16px;background:rgba(4,6,9,.72);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);overflow:auto;
+}
+.auth-overlay.hidden{display:none}
+.auth-box{
+  position:relative;width:min(410px,94vw);max-height:94vh;overflow:auto;box-sizing:border-box;
+  display:flex;flex-direction:column;gap:12px;padding:20px 20px 16px;
+  background:linear-gradient(180deg,rgba(28,35,42,.98),rgba(10,13,17,.99));
+  border:1px solid rgba(255,255,255,.12);border-top:2px solid rgba(255,157,46,.65);
+  border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.65);
+}
+.auth-x{
+  position:absolute;right:10px;top:8px;width:32px;height:32px;border-radius:8px;
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#cfd6dd;
+  font:700 15px/1 inherit;cursor:pointer;
+}
+.auth-x:hover{background:rgba(255,255,255,.14);color:#fff}
+.auth-head{display:flex;align-items:center;gap:12px;padding-right:34px}
+.auth-logo{
+  width:46px;height:46px;flex:0 0 46px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:24px;background:radial-gradient(circle at 35% 30%,#ffc56e,#ff9d2e 60%,#c76814);
+  border:2px solid rgba(255,255,255,.35);box-shadow:0 6px 16px rgba(0,0,0,.4);
+}
+.auth-title{font-size:14px;font-weight:900;letter-spacing:.18em;color:#fff}
+.auth-sub{font-size:9px;line-height:1.45;letter-spacing:.04em;color:var(--muted);margin-top:3px}
+.auth-google{
+  width:100%;display:flex!important;align-items:center;justify-content:center;gap:9px;
+  padding:13px 12px!important;font-size:10px!important;letter-spacing:.1em!important;
+  background:#fff!important;border-color:#e7e7e7!important;color:#1b1b1b!important;font-weight:800!important;
+}
+.auth-google:hover{background:#f1f4f8!important}
+.auth-google b{font-size:15px;font-weight:900;line-height:1;color:#4285f4}
+.auth-or{display:flex;align-items:center;gap:10px;font-size:8px;letter-spacing:.16em;color:#7d858d;text-transform:uppercase}
+.auth-or:before,.auth-or:after{content:'';height:1px;flex:1;background:rgba(255,255,255,.1)}
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07)}
+.auth-tab{
+  padding:9px 6px;border-radius:6px;border:1px solid transparent;background:transparent;
+  color:#9aa3ad;font:800 9px/1 inherit;letter-spacing:.13em;cursor:pointer;
+}
+.auth-tab.on{background:rgba(255,157,46,.2);border-color:rgba(255,157,46,.45);color:#ffd9a0}
+.auth-box .field{gap:5px}
+.auth-box .field input{
+  width:100%;box-sizing:border-box;background:rgba(0,0,0,.48);border:1px solid rgba(255,255,255,.14);
+  color:#fff;font:600 13px/1 inherit;letter-spacing:.04em;padding:11px 11px;border-radius:7px;outline:none;
+  user-select:text;-webkit-user-select:text;
+}
+.auth-box .field input:focus{border-color:rgba(255,157,46,.7);box-shadow:0 0 0 3px rgba(255,157,46,.12)}
+.auth-box .field.hidden{display:none}
+.auth-msg{font-size:10px;line-height:1.45;letter-spacing:.03em;padding:9px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#d7dde3}
+.auth-msg.hidden{display:none}
+.auth-msg.bad{border-color:rgba(255,107,90,.45);background:rgba(255,80,60,.12);color:#ffb3a8}
+.auth-msg.ok{border-color:rgba(125,255,176,.4);background:rgba(80,255,150,.1);color:#c8ffe0}
+.auth-box .btn.primary{width:100%;padding:13px 12px}
+.auth-link{
+  background:none;border:none;padding:4px 2px;color:#7fd4ff;font:700 9px/1.3 inherit;
+  letter-spacing:.08em;text-align:center;cursor:pointer;text-decoration:underline;text-underline-offset:3px;
+}
+.auth-link:hover{color:#fff}
+.auth-link.hidden{display:none}
+.auth-signed{display:flex;flex-direction:column;gap:7px;padding:12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
+.auth-signed.hidden{display:none}
+.auth-signed-name{font-size:18px;font-weight:900;letter-spacing:.08em;color:#fff}
+.auth-signed-email{font-size:11px;color:#cdeeff;word-break:break-all}
+.auth-signed-meta{font-size:8px;letter-spacing:.08em;color:#8e969e;word-break:break-all;font-family:ui-monospace,Consolas,monospace}
+.auth-sync{font-size:9px;font-weight:800;letter-spacing:.08em;color:#c8ffe0}
+.auth-sync.wait{color:#ffd166}
+.auth-sync.bad{color:#ff9d92}
+.auth-signed .btn{width:100%;margin-top:2px}
+
+/* длинные ID аккаунта Firebase не должны ломать вёрстку */
+.prof-id-row b{max-width:100%;word-break:break-all;overflow-wrap:anywhere;text-align:left}
+.fr-me-id b{max-width:100%;word-break:break-all;overflow-wrap:anywhere}
+
+html.is-android .auth-overlay{
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  background:rgba(4,6,9,.86);
+}
+@media (max-width:560px){
+  .auth-box{padding:16px 14px 14px;gap:10px}
+  .auth-head{gap:10px}
+  .auth-logo{width:38px;height:38px;flex-basis:38px;font-size:20px}
+  .auth-title{font-size:12px}
+  .pb-strip{gap:6px}
+  .acc-entry,.fr-entry{padding:9px 10px!important;font-size:8px!important}
+}

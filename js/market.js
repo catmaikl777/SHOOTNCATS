@@ -135,13 +135,24 @@ window.Market = (function () {
   }
 
   function uidNum() {
-    return uid ? String(uid).replace(/^u/, '') : '—';
+    if (!uid) return '—';
+    if (/^u\d{8}$/.test(uid)) return uid.slice(1);
+    return uid.length > 12 ? uid.slice(0, 8) + '…' : uid;
+  }
+
+  // ID аккаунта: Firebase Auth uid (28+ символов) или гостевой u12345678
+  function validUid(id) {
+    return /^u\d{8}$/.test(String(id || '')) || /^[A-Za-z0-9_-]{20,64}$/.test(String(id || ''));
   }
 
   // ============================================================
   //  FIREBASE / АККАУНТ
   // ============================================================
   function resolveUid() {
+    if (window.Auth && Auth.uid) {
+      uid = Auth.uid;
+      return Promise.resolve();
+    }
     let saved = null;
     try { saved = localStorage.getItem(UID_KEY); } catch (e) { }
     if (saved && /^u\d{8}$/.test(saved)) {
@@ -293,7 +304,9 @@ window.Market = (function () {
     connecting = true;
     lastErr = '';
     if (isOpen()) render();
-    connectPromise = NetFB.ensureDb().then(function (database) {
+    connectPromise = Promise.resolve(window.Auth && Auth.whenReady ? Auth.whenReady() : null)
+      .then(function () { return NetFB.ensureDb(); })
+      .then(function (database) {
       db = database;
       return resolveUid();
     }).then(function () {

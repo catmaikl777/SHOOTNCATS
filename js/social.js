@@ -310,16 +310,27 @@ window.Social = (function () {
   //  ИДЕНТИФИКАТОР И ПОДКЛЮЧЕНИЕ
   // ============================================================
   function initUid() {
+    // в аккаунте публичный ID — это Firebase Auth uid; у гостя прежний u12345678
+    if (window.Auth && Auth.uid) { uid = Auth.uid; return uid; }
     let saved = null;
     try { saved = localStorage.getItem(UID_KEY); } catch (e) { }
     if (saved && /^u\d{8}$/.test(saved)) { uid = saved; return uid; }
-    if (window.Market && Market.uid && /^u\d{8}$/.test(Market.uid)) {
+    if (window.Market && Market.uid && /^[A-Za-z0-9_-]{6,64}$/.test(Market.uid)) {
       uid = Market.uid;
     } else {
       uid = 'u' + Math.floor(10000000 + Math.random() * 90000000);
     }
     try { localStorage.setItem(UID_KEY, uid); } catch (e) { }
     return uid;
+  }
+
+  // ID друга: гостевой u12345678 (можно без u) или Firebase uid (20+ символов)
+  function parseSearchId(raw) {
+    const s = String(raw || '').trim();
+    if (/^\d{8}$/.test(s)) return 'u' + s;
+    if (/^u\d{8}$/i.test(s)) return s.toLowerCase();
+    if (/^[A-Za-z0-9_-]{20,64}$/.test(s)) return s;
+    return '';
   }
 
   function buildCard() {
@@ -483,7 +494,8 @@ window.Social = (function () {
     started = true;
     connecting = true;
     setStatus('ПОДКЛЮЧЕНИЕ К СЕРВЕРУ ДРУЗЕЙ…', 'wait');
-    connectPromise = (window.NetFB && NetFB.ensureDb ? NetFB.ensureDb() : Promise.reject(new Error('no fb')))
+    connectPromise = Promise.resolve(window.Auth && Auth.whenReady ? Auth.whenReady() : null)
+      .then(function () { return (window.NetFB && NetFB.ensureDb ? NetFB.ensureDb() : Promise.reject(new Error('no fb'))); })
       .then(function (database) {
         db = database;
         initUid();
@@ -540,9 +552,8 @@ window.Social = (function () {
     const raw = inp ? String(inp.value || '').trim() : '';
     if (!raw) { toast('Введите ID или позывной', true); return; }
     if (!db) { start(); toast('Нет связи с сервером', true); return; }
-    let id = raw.toLowerCase();
-    if (/^\d{8}$/.test(id)) id = 'u' + id;
-    if (/^u\d{8}$/.test(id)) {
+    const id = parseSearchId(raw);
+    if (id) {
       if (id === uid) { toast('Это ваш собственный ID', true); return; }
       if (state.friends[id]) { toast('Этот игрок уже у вас в друзьях'); return; }
       db.ref(BASE + '/users/' + id).once('value').then(function (snap) {

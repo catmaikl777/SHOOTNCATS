@@ -50,7 +50,12 @@ window.Push = (function () {
     cfg.workerUrl = String(p.workerUrl || '').trim().replace(/\/+$/, '');
   }
 
+  function validUid(id) {
+    return /^u\d{8}$/.test(String(id || '')) || /^[A-Za-z0-9_-]{20,64}$/.test(String(id || ''));
+  }
+
   function myUid() {
+    try { if (window.Auth && Auth.uid) return Auth.uid; } catch (e) { }
     try { if (window.Social && Social.uid) return Social.uid; } catch (e) { }
     try { if (window.Market && Market.uid) return Market.uid; } catch (e) { }
     try {
@@ -238,7 +243,9 @@ window.Push = (function () {
   function init() {
     if (initing) return initing;
     loadCodeConfig();
-    initing = ensureDb().then(function () {
+    initing = Promise.resolve(window.Auth && Auth.whenReady ? Auth.whenReady() : null).then(function () {
+      return ensureDb();
+    }).then(function () {
       return ensureSdk();
     }).then(function () {
       ensureApp();
@@ -289,7 +296,7 @@ window.Push = (function () {
   }
 
   function sendTo(toUid, payload) {
-    if (!hasWorker() || !toUid || !/^u\d{8}$/.test(String(toUid))) return Promise.resolve(false);
+    if (!hasWorker() || !toUid || !validUid(toUid)) return Promise.resolve(false);
     if (!payload || typeof payload !== 'object') return Promise.resolve(false);
     const body = Object.assign({ to: String(toUid) }, payload);
     const url = cfg.workerUrl.replace(/\/+$/, '') + '/push';
