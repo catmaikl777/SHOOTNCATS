@@ -15,6 +15,9 @@
     window.__IS_ANDROID__ = /Android/i.test(ua);
     window.__IS_IOS__ = /iPhone|iPad|iPod/i.test(ua) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (window.__IS_ANDROID__) {
+      try { document.documentElement.classList.add('is-android'); } catch (e) { }
+    }
   })();
 </script>
 <title>SHOOT'N'CATS — коты с оружием, мобильный 3D-шутер</title>

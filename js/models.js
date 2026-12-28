@@ -8,16 +8,20 @@ window.Models = (function () {
   const mats = {};
   function M(name, color, rough, metal, emissive) {
     if (!mats[name]) {
-      mats[name] = new THREE.MeshStandardMaterial({
+      const m = new THREE.MeshStandardMaterial({
         color: color,
         roughness: rough === undefined ? 0.6 : rough,
         metalness: metal === undefined ? 0.2 : metal,
         emissive: emissive || 0x000000,
         emissiveIntensity: emissive ? 1.4 : 0
       });
+      // мелкие детали (когти, усы, рот) не рисуем в карту теней и без чтения теней
+      if (name === 'claw' || name === 'whisker' || name === 'mouth') m.userData.noShadow = true;
+      mats[name] = m;
     }
     return mats[name];
   }
+  function noSh(m) { if (m) m.userData.noShadow = true; return m; }
 
   function bx(w, h, d, x, y, z, mat, parent) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -155,15 +159,15 @@ window.Models = (function () {
       c: c,
       fur: furMaterial(c.fur),
       belly: furMaterial(c.belly),
-      ear: new THREE.MeshStandardMaterial({ color: c.ear, roughness: 0.85, metalness: 0 }),
-      eye: new THREE.MeshStandardMaterial({ color: c.eye, emissive: c.eye, emissiveIntensity: 0.55, roughness: 0.22, metalness: 0 }),
-      pupil: new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.2, metalness: 0 }),
-      glint: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      ear: noSh(new THREE.MeshStandardMaterial({ color: c.ear, roughness: 0.85, metalness: 0 })),
+      eye: noSh(new THREE.MeshStandardMaterial({ color: c.eye, emissive: c.eye, emissiveIntensity: 0.55, roughness: 0.22, metalness: 0 })),
+      pupil: noSh(new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.2, metalness: 0 })),
+      glint: noSh(new THREE.MeshBasicMaterial({ color: 0xffffff })),
       vest: new THREE.MeshStandardMaterial({ color: c.vest, roughness: 0.78, metalness: 0.12 }),
-      strap: new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.88, metalness: 0.05 }),
-      accent: new THREE.MeshStandardMaterial({ color: c.accent, roughness: 0.45, metalness: 0.3 }),
-      metal: new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.4, metalness: 0.8 }),
-      pad: new THREE.MeshStandardMaterial({ color: 0xe79a9a, roughness: 0.72, metalness: 0 })
+      strap: noSh(new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.88, metalness: 0.05 })),
+      accent: noSh(new THREE.MeshStandardMaterial({ color: c.accent, roughness: 0.45, metalness: 0.3 })),
+      metal: noSh(new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.4, metalness: 0.8 })),
+      pad: noSh(new THREE.MeshStandardMaterial({ color: 0xe79a9a, roughness: 0.72, metalness: 0 }))
     };
   }
 
@@ -895,11 +899,11 @@ window.Models = (function () {
     const idx = catIndex(paletteIndex);
     const mt = catMats(idx);
     // тёмные полоски и контурные детали меха
-    const furDark = new THREE.MeshStandardMaterial({
+    const furDark = noSh(new THREE.MeshStandardMaterial({
       color: new THREE.Color(CATS[idx].fur).multiplyScalar(0.66).getHex(),
       map: Tex.get('fur'), bumpMap: Tex.bump('fur'), bumpScale: 0.008,
       roughness: 0.94, metalness: 0
-    });
+    }));
     const root = new THREE.Group();
     const body = new THREE.Group();       // для анимации падения
     root.add(body);
@@ -1172,10 +1176,10 @@ window.Models = (function () {
       color: 0x15191f, roughness: 0.62, metalness: 0.55,
       emissive: 0x05070a, emissiveIntensity: 0.3
     });
-    const trim = new THREE.MeshStandardMaterial({
+    const trim = noSh(new THREE.MeshStandardMaterial({
       color: mt.c.accent, roughness: 0.28, metalness: 0.5,
       emissive: mt.c.accent, emissiveIntensity: 0.16
-    });
+    }));
     function plate(w, h, d, x, y, z, mat, parent) {
       const p = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       p.position.set(x, y, z); p.castShadow = true; p.receiveShadow = true;
@@ -1226,6 +1230,21 @@ window.Models = (function () {
     });
     // после склейки частей остаются только группы для анимации
     mergeTree(root);
+    // мелкие детали (глаза, усы, когти, ремешки, пряжки) не рисуем в карту
+    // теней и не заставляем их шейдеры читать теневую карту — силуэт кота
+    // не меняется, а вызовов в проходе теней становится заметно меньше
+    root.traverse(function (o) {
+      if (!o.isMesh) return;
+      const ns = o.material && o.material.userData && o.material.userData.noShadow;
+      if (ns) { o.castShadow = false; o.receiveShadow = false; }
+    });
+    // на Android хвост из 7 сегментов даёт 8 лишних вызовов в карту теней;
+    // его тонкая тень почти не читается, поэтому на мобильных её не рисуем
+    if (window.__IS_ANDROID__ && root.userData.parts && root.userData.parts.tailSegs) {
+      root.userData.parts.tailSegs.forEach(function (g) {
+        g.traverse(function (o) { if (o.isMesh) o.castShadow = false; });
+      });
+    }
 
     return root;
   }

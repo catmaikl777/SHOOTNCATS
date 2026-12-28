@@ -432,6 +432,10 @@
     });
     const sky = new THREE.Mesh(skyGeo, skyMat);
     sky.frustumCulled = false;
+    // небо рисуем последним среди непрозрачных: depth-буфер уже заполнен
+    // домами и землёй, и дорогой шейдер облаков считается только для видимых
+    // участков неба, а не под каждым пикселем сцены
+    sky.renderOrder = 999;
     scene.add(sky);
     G.sky = sky;
 
@@ -2356,8 +2360,15 @@
     G.effects = fx;
 
     // --- вспышка выстрела в мире ---
-    G.muzzleLight = new THREE.PointLight(0xffc070, 0, 12, 2);
-    scene.add(G.muzzleLight);
+    // На Android не держим в сцене точечный источник: он попадает в шейдеры
+    // всех материалов и считается даже с нулевой яркостью. Вспышка остаётся
+    // на спрайте, а лишний PointLight уходит из проходов освещения.
+    if (!G.isAndroid) {
+      G.muzzleLight = new THREE.PointLight(0xffc070, 0, 12, 2);
+      scene.add(G.muzzleLight);
+    } else {
+      G.muzzleLight = null;
+    }
 
     // --- пыль в воздухе ---
     const dustCount = 170;
@@ -6263,7 +6274,7 @@
     // Android: карта теней перерисовывается через кадр — экономим глубинный проход
     if (G.shadowThrottle && r.shadowMap.enabled) {
       G._shTick = (G._shTick || 0) + 1;
-      if (G._shTick % 2 === 0) r.shadowMap.needsUpdate = true;
+      if (G._shTick % (G.shadowEvery || 2) === 0) r.shadowMap.needsUpdate = true;
     }
     // сцена идёт в буфер, затем полноэкранный проход добавляет bloom и грейд
     if (window.PostFX && PostFX.enabled && PostFX.render(G.time)) {
@@ -6280,11 +6291,33 @@
 
   function loop(ts) {
     requestAnimationFrame(loop);
+    // Android-экраны 120+ Гц: после замера частоты рисуем каждый второй кадр
+    // (~60 fps) — нагрузка на GPU вдвое ниже, плавность та же.
+    if (G._halfRate) {
+      G._halfFlip = !G._halfFlip;
+      if (G._halfFlip) return;
+    }
     if (!G.lastFrame) G.lastFrame = ts;
     const rawDt = Math.max(0.0001, (ts - G.lastFrame) / 1000);
     let dt = rawDt;
     G.lastFrame = ts;
     if (dt > 0.06) dt = 0.06;
+    // замер частоты экрана в меню: на 120+ Гц включаем половинную частоту
+    if (G.isAndroid && !G._refreshChecked && G.state === 'menu' && !document.hidden) {
+      if (rawDt < 0.05) {
+        if (!G._refreshSamples) G._refreshSamples = [];
+        G._refreshSamples.push(rawDt);
+        if (G._refreshSamples.length >= 36) {
+          const arr = G._refreshSamples.slice().sort(function (a, b) { return a - b; });
+          const med = arr[arr.length >> 1];
+          G._refreshChecked = true;
+          if (med > 0 && med < 0.0096) G._halfRate = true;
+          G._refreshSamples = null;
+        }
+      } else {
+        G._refreshSamples = [];
+      }
+    }
 
     const tSec = ts * 0.001;
     if (G.sky) G.sky.material.uniforms.uTime.value = tSec;
@@ -6331,6 +6364,12 @@
           } else if (fastK > 0.7 && sc < 1) {
             sc = Math.min(1, sc + 0.05);
             updatePixelRatio(sc);
+          }
+          // если и минимального разрешения не хватает — реже перерисовываем
+          // карту теней (тени остаются включёнными, кадры ровнее)
+          if (G.isAndroid && G.shadowThrottle) {
+            if (slowK > 0.5 && sc <= floorSc + 0.001) G.shadowEvery = 3;
+            else if (fastK > 0.7) G.shadowEvery = 2;
           }
           G.perfT = 0; G.perfN = 0; G.perfSlow = 0; G.perfFast = 0;
         }
@@ -6904,6 +6943,7 @@
     G.renderer.shadowMap.enabled = cfg.shadows;
     G.sun.castShadow = cfg.shadows;
     G.shadowThrottle = android && cfg.shadows;
+    G.shadowEvery = 2;
     G.renderer.shadowMap.type = android ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     G.renderer.shadowMap.autoUpdate = !G.shadowThrottle;
     G.renderer.shadowMap.needsUpdate = true;

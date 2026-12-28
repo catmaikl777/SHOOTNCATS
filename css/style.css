@@ -1913,3 +1913,41 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
   .fr-shell .screen-head .fr-me-id{grid-column:1 / -1;justify-self:stretch;justify-content:center}
   .prof-id-note{display:none}
 }
+
+/* ================= ANDROID / CHROME: без backdrop-filter =================
+   Размытие фона над анимированной WebGL-сценой заставляет Chrome заново
+   композитить blur каждого HUD-элемента на каждом кадре. На Android
+   заменяем его чуть более плотным фоном — вид почти тот же, кадров больше. */
+html.is-android .tb-block,
+html.is-android .tbtn,
+html.is-android #deathScreen,
+html.is-android #shop,
+html.is-android #roundEnd,
+html.is-android #scoreboard,
+html.is-android .mk-modal,
+html.is-android #caseModal,
+html.is-android #menu .menu-card,
+html.is-android #settings .menu-card,
+html.is-android #missions .menu-card,
+html.is-android #profile .menu-card,
+html.is-android #lobby .menu-card,
+html.is-android #pause .menu-card{
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+html.is-android .tb-block{
+  background:linear-gradient(180deg,rgba(12,15,18,.9),rgba(12,15,18,.74));
+}
+html.is-android .tbtn:not(.fire):not(.on){
+  background:rgba(16,20,24,.5);
+}
+html.is-android #deathScreen{
+  background:rgba(34,4,4,.52);
+}
+html.is-android #menu .menu-card{
+  background:linear-gradient(180deg,rgba(22,28,34,.9),rgba(9,12,16,.94));
+}
+html.is-android #settings .menu-card,
+html.is-android #missions .menu-card{
+  background:linear-gradient(180deg,rgba(24,30,36,.92),rgba(9,12,16,.95));
+}
