@@ -9,7 +9,7 @@ window.PostFX = (function () {
   let renderer = null, scene = null, camera = null;
   let rtScene = null, rtA = null, rtB = null;
   let quadScene = null, quadCam = null, quad = null;
-  let matGrade = null, matGradeFast = null, matBright = null, matBlur = null, matComp = null;
+  let matGrade = null, matGradeFast = null, matBright = null, matBlur = null, matComp = null, matCompFast = null;
   let enabled = false, mode = 'off'; // off | grade | bloom
   let msaa = 0, bloomPasses = 2;
   let w = 1, h = 1, dpr = 1;
@@ -204,6 +204,50 @@ window.PostFX = (function () {
     '}'
   ].join('\n');
 
+  // Android: bloom, тонировка и виньетка те же, но без хроматической
+  // аберрации, резкости и длинной анаморфной растяжки: 8 выборок вместо 18
+  // в полноэкранном проходе — на планшете это главная статья заливки Ultra
+  const FRAG_COMP_FAST = [
+    'uniform sampler2D tDiffuse;',
+    'uniform sampler2D tBloom;',
+    'uniform vec2 uRes;',
+    'uniform float uTime;',
+    'uniform float uBloom;',
+    'uniform float uStreak;',
+    'uniform float uVig;',
+    'uniform float uGrain;',
+    'varying vec2 vUv;',
+    'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+    COMMON,
+    'void main(){',
+    '  vec2 uv = vUv;',
+    '  vec2 d = uv - 0.5;',
+    '  float r2 = dot(d, d);',
+    '  vec3 c = texture2D(tDiffuse, uv).rgb;',
+    '  vec3 bl = texture2D(tBloom, uv).rgb;',
+    // три пары отсчётов вместо пяти: ореол чуть короче, но направление и мягкость те же
+    '  vec3 st = vec3(0.0);',
+    '  for (int i = 1; i <= 3; i++) {',
+    '    float o = float(i) * 0.018;',
+    '    float w = 0.9 - float(i - 1) * 0.33;',
+    '    st += texture2D(tBloom, uv + vec2(o, 0.0)).rgb * w;',
+    '    st += texture2D(tBloom, uv - vec2(o, 0.0)).rgb * w;',
+    '  }',
+    '  st /= 3.16;',
+    '  vec3 bloom = bl * uBloom + vec3(0.85, 0.92, 1.0) * st * uStreak;',
+    '  c = max(c, vec3(0.0)) + bloom;',
+    '  c = c * 1.28 / (1.0 + 0.28 * c);',
+    '  c = toSRGB(c);',
+    '  c = gradeColor(c);',
+    '  float vig = smoothstep(0.95, 0.25, r2 * uVig);',
+    '  c *= mix(0.76, 1.0, vig);',
+    '  float l = dot(c, vec3(0.299, 0.587, 0.114));',
+    '  float g = hash(uv * uRes + uTime) - 0.5;',
+    '  c += g * max(uGrain, 1.0 / 255.0) * (1.0 - 0.55 * l);',
+    '  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);',
+    '}'
+  ].join('\n');
+
   function makeTarget(pw, ph, depth, samples) {
     const t = new THREE.WebGLRenderTarget(Math.max(1, pw | 0), Math.max(1, ph | 0), {
       minFilter: THREE.LinearFilter,
@@ -258,6 +302,7 @@ window.PostFX = (function () {
     matBright = makeQuad(FRAG_BRIGHT).material;
     matBlur = makeQuad(FRAG_BLUR).material;
     matComp = makeQuad(FRAG_COMP).material;
+    matCompFast = makeQuad(FRAG_COMP_FAST).material;
 
     quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), matGrade);
     quad.frustumCulled = false;
@@ -280,11 +325,14 @@ window.PostFX = (function () {
     disposeTargets();
     const gl2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
     rtScene = makeTarget(w, h, true, gl2 ? msaa : 0);
-    const hw = Math.max(1, Math.round(w / 2));
-    const hh = Math.max(1, Math.round(h / 2));
+    // на Android буферы bloom в 1/3 разрешения вместо 1/2: размытие и так
+    // мягкое, а на планшете это ещё экономит проходы bright/blur
+    const div = window.__IS_ANDROID__ ? 3 : 2;
+    const hw = Math.max(1, Math.round(w / div));
+    const hh = Math.max(1, Math.round(h / div));
     rtA = makeTarget(hw, hh, false, 0);
     rtB = makeTarget(hw, hh, false, 0);
-    [matGrade, matGradeFast, matBright, matBlur, matComp].forEach(function (m) {
+    [matGrade, matGradeFast, matBright, matBlur, matComp, matCompFast].forEach(function (m) {
       if (m && m.uniforms.uRes) m.uniforms.uRes.value.set(w, h);
     });
     if (matBlur) matBlur.uniforms.uRes.value.set(hw, hh);
@@ -303,7 +351,7 @@ window.PostFX = (function () {
   function setStyle(name) {
     styleName = STYLES[name] ? name : 'default';
     style = STYLES[styleName];
-    [matGrade, matGradeFast, matComp].forEach(function (m) {
+    [matGrade, matGradeFast, matComp, matCompFast].forEach(function (m) {
       if (!m) return;
       m.uniforms.uShadowTint.value.fromArray(style.shadow);
       m.uniforms.uHighTint.value.fromArray(style.high);
@@ -346,14 +394,15 @@ window.PostFX = (function () {
         pass(matBlur, rtA);
       }
 
-      matComp.uniforms.tDiffuse.value = rtScene.texture;
-      matComp.uniforms.tBloom.value = rtA.texture;
-      matComp.uniforms.uBloom.value = style.bloom;
-      matComp.uniforms.uStreak.value = style.streak;
-      matComp.uniforms.uTime.value = t;
-      matComp.uniforms.uVig.value = style.vig;
-      matComp.uniforms.uGrain.value = style.grain;
-      pass(matComp, null);
+      const cm = (window.__IS_ANDROID__ && matCompFast) ? matCompFast : matComp;
+      cm.uniforms.tDiffuse.value = rtScene.texture;
+      cm.uniforms.tBloom.value = rtA.texture;
+      cm.uniforms.uBloom.value = style.bloom;
+      cm.uniforms.uStreak.value = style.streak;
+      cm.uniforms.uTime.value = t;
+      cm.uniforms.uVig.value = style.vig;
+      cm.uniforms.uGrain.value = style.grain;
+      pass(cm, null);
     } else {
       const gm = (window.__IS_ANDROID__ && matGradeFast) ? matGradeFast : matGrade;
       gm.uniforms.tDiffuse.value = rtScene.texture;

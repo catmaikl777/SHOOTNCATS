@@ -6952,12 +6952,20 @@
     const android = !!G.isAndroid;
     // Android-устройства уступают iPhone по пропускной способности пикселей:
     // им — пониженное разрешение и облегчённая постобработка; iPhone/ПК — как раньше
-    const pr = android
+    let pr = android
       ? (q === 0 ? 0.6 : q === 1 ? Math.min(dpr, 0.85) : q === 2 ? Math.min(Math.max(dpr, 0.9), 1.0) : Math.min(Math.max(dpr, 1.0), 1.25))
       : (q === 0 ? 0.6
         : q === 1 ? Math.min(dpr, G.isMobile ? 1.0 : 1.25)
         : q === 2 ? (G.isMobile ? Math.min(Math.max(dpr, 1.0), 1.6) : Math.min(Math.max(dpr, 1.5), 2))
         : (G.isMobile ? Math.min(Math.max(dpr, 1.25), 1.75) : Math.min(Math.max(dpr, 1.75), 2)));
+    if (android) {
+      // планшетный экран (1280×800 CSS и больше) при PR 1.25 даёт 1.6 Мп —
+      // ограничиваем число пикселей кадра по уровню качества: на телефоне
+      // (≈844×390) лимит не срабатывает, на планшете экономит 25–40% заливки
+      const maxPx = q === 0 ? 420000 : q === 1 ? 550000 : q === 2 ? 750000 : 950000;
+      const cap = Math.sqrt(maxPx / Math.max(1, window.innerWidth * window.innerHeight));
+      if (pr > cap) pr = Math.max(0.55, cap);
+    }
 
     G.basePR = pr;
     G.adaptiveScale = 1;
@@ -6968,7 +6976,7 @@
     G.renderer.shadowMap.enabled = cfg.shadows;
     G.sun.castShadow = cfg.shadows;
     G.shadowThrottle = android && cfg.shadows;
-    G.shadowEvery = 2;
+    G.shadowEvery = (android && q >= 3) ? 3 : 2;
     G.renderer.shadowMap.type = android ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     G.renderer.shadowMap.autoUpdate = !G.shadowThrottle;
     G.renderer.shadowMap.needsUpdate = true;
