@@ -60,6 +60,7 @@
   <div id="xpPop" class="hidden">+100 XP</div>
 
   <div id="killfeed"></div>
+  <div id="nameTags"></div>
   <div id="dmgNumbers"></div>
 
   <div id="radar"><canvas id="radarCanvas" width="248" height="248"></canvas></div>
@@ -423,7 +424,13 @@
     </div>
 
     <div class="prof-hero">
-      <div class="prof-ava" id="profAva">🐱</div>
+      <div class="prof-ava-col">
+        <div class="prof-ava" id="profAva">🐱</div>
+        <button id="btnAvatarPick" class="btn small prof-ava-btn" type="button">АВАТАР</button>
+        <button id="btnAvatarClear" class="btn small prof-ava-btn hidden" type="button">УБРАТЬ</button>
+        <input id="profAvatarInput" type="file" accept="image/*" class="hidden">
+        <div id="avatarHint" class="prof-avatar-hint"></div>
+      </div>
       <div class="prof-hero-main">
         <div class="prof-hero-top">
           <span class="prof-hero-name" id="profNameDisp">КОТ</span>
@@ -640,6 +647,24 @@
   <div class="ib-btns">
     <button id="ibAccept" class="btn small primary">ПРИНЯТЬ</button>
     <button id="ibDecline" class="btn small">ОТКЛОНИТЬ</button>
+  </div>
+</div>
+
+<!-- ============ PLAYER PROFILE ============ -->
+<div id="playerProfile" class="pp-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ppName">
+  <div class="pp-box">
+    <button id="ppClose" class="auth-x" aria-label="Закрыть">✕</button>
+    <div class="pp-head">
+      <div class="pp-ava" id="ppAva">🐱</div>
+      <div class="pp-head-main">
+        <div class="pp-name" id="ppName">—</div>
+        <div class="pp-sub" id="ppSub">—</div>
+        <div class="pp-status" id="ppStatus"></div>
+      </div>
+    </div>
+    <div class="pp-bio" id="ppBio"></div>
+    <div class="pp-stats" id="ppStats"></div>
+    <div class="pp-actions" id="ppActions"></div>
   </div>
 </div>
 

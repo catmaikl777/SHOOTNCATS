@@ -2947,8 +2947,127 @@
   // ============================================================
   //  МОДЕЛИ ИГРОКОВ
   // ============================================================
+  function teamMarkMats(team) {
+    if (!G._teamMarkMats) {
+      function basic(c, o) {
+        return new THREE.MeshBasicMaterial({
+          color: c, transparent: true, opacity: o, depthWrite: false,
+          side: THREE.DoubleSide, toneMapped: false
+        });
+      }
+      G._teamMarkMats = {
+        atk: { fill: basic(0xff4a4a, 0.22), ring: basic(0xff5a5a, 0.95) },
+        def: { fill: basic(0x3c9bff, 0.22), ring: basic(0x54acff, 0.95) }
+      };
+    }
+    return G._teamMarkMats[team] || null;
+  }
+
+  // цветной круг команды под котом (красный — атака, синий — защита)
+  function updateTeamMarks(p) {
+    const m = p && p.model;
+    const tm = m && m.userData && m.userData.teamMarks;
+    if (!tm) return;
+    const team = (isBombMode() && p.team) ? p.team : '';
+    const show = !!team && !p.dead && m.visible;
+    if (tm.fill.visible !== show) tm.fill.visible = show;
+    if (tm.ring.visible !== show) tm.ring.visible = show;
+    if (!show) return;
+    const mats = teamMarkMats(team);
+    if (mats) {
+      if (tm.fill.material !== mats.fill) tm.fill.material = mats.fill;
+      if (tm.ring.material !== mats.ring) tm.ring.material = mats.ring;
+    }
+  }
+
+  function removeNameTag(p) {
+    if (!G._nameTags || !p) return;
+    const el = G._nameTags.get(p.id);
+    if (el) {
+      if (el.parentNode) el.parentNode.removeChild(el);
+      G._nameTags.delete(p.id);
+    }
+  }
+
+  function nameTagFor(p) {
+    if (!G._nameTags) G._nameTags = new Map();
+    let el = G._nameTags.get(p.id);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'ntag';
+      el.innerHTML = '<i class="nt-dot"></i><span class="nt-name"></span>';
+      const box = $('nameTags');
+      if (box) box.appendChild(el);
+      G._nameTags.set(p.id, el);
+      el._ntName = '';
+      el._ntCls = '';
+    }
+    return el;
+  }
+
+  // подписи имён над котами (проекция мира в экран)
+  function updateNameTags() {
+    if (!G._nameTags) G._nameTags = new Map();
+    const box = $('nameTags');
+    const show = !!(box && G.state === 'play' && G.me && G.camera && !G.paused && !G.scoped);
+    if (!show) {
+      G._nameTags.forEach(function (el) { el.style.display = 'none'; });
+      return;
+    }
+    const w = window.innerWidth, h = window.innerHeight;
+    const v = G._ntV || (G._ntV = new THREE.Vector3());
+    const seen = {};
+    G.players.forEach(function (p) {
+      if (p.isMe || !p.model) return;
+      const el = nameTagFor(p);
+      if (p.dead || !p.model.visible || !p.pos) { el.style.display = 'none'; return; }
+      const team = (isBombMode() && p.team) ? p.team : '';
+      const myTeam = (isBombMode() && G.me.team) ? G.me.team : '';
+      const cls = 'ntag' + (team ? (team === myTeam ? ' ally' : ' enemy') : '');
+      if (el._ntCls !== cls) { el._ntCls = cls; el.className = cls; }
+      const nm = p.name || 'ИГРОК';
+      if (el._ntName !== nm) {
+        el._ntName = nm;
+        const nEl = el.querySelector('.nt-name');
+        if (nEl) nEl.textContent = nm;
+      }
+      const headH = 1.86 - (p.crouchAmt || 0) * 0.36;
+      v.set(p.pos.x, p.pos.y + headH, p.pos.z).project(G.camera);
+      if (v.z < -1 || v.z > 1) { el.style.display = 'none'; return; }
+      const sx = (v.x * 0.5 + 0.5) * w;
+      const sy = (-v.y * 0.5 + 0.5) * h;
+      if (sx < -60 || sx > w + 60 || sy < -30 || sy > h + 30) { el.style.display = 'none'; return; }
+      el.style.display = 'block';
+      el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px) translate(-50%,-100%)';
+      seen[p.id] = 1;
+    });
+    G._nameTags.forEach(function (el, id) {
+      if (seen[id]) return;
+      el.style.display = 'none';
+      if (!G.players.has(id)) {
+        if (el.parentNode) el.parentNode.removeChild(el);
+        G._nameTags.delete(id);
+      }
+    });
+  }
+
   function createModel(p) {
     const m = Models.buildCharacter(p.palette);
+    // цветной круг команды под ногами (виден в режиме «Рыбабомба»)
+    const tm0 = teamMarkMats('atk');
+    const tFill = new THREE.Mesh(new THREE.CircleGeometry(0.58, 28), tm0.fill);
+    tFill.rotation.x = -Math.PI / 2;
+    tFill.position.y = 0.046;
+    tFill.renderOrder = 2;
+    tFill.visible = false;
+    const tRing = new THREE.Mesh(new THREE.RingGeometry(0.58, 0.72, 32), tm0.ring);
+    tRing.rotation.x = -Math.PI / 2;
+    tRing.position.y = 0.052;
+    tRing.renderOrder = 3;
+    tRing.visible = false;
+    m.add(tFill);
+    m.add(tRing);
+    m.userData.teamMarks = { fill: tFill, ring: tRing };
     // мягкая контактная тень под персонажем: держит его на земле
     if (!G._blobMat && window.Tex && Tex.sprite) {
       G._blobMat = new THREE.MeshBasicMaterial({
@@ -2968,6 +3087,7 @@
     m.userData.lastPos = p.pos.clone();
     G.scene.add(m);
     p.model = m;
+    updateTeamMarks(p);
   }
 
   function removeModel(p) {
@@ -2978,10 +3098,12 @@
       });
       p.model = null;
     }
+    removeNameTag(p);
   }
 
   function updateRemoteModel(p, dt) {
     if (!p.model) return;
+    updateTeamMarks(p);
     // Android LOD: дальше 12 м мелкие детали (глаза, усы, когти, ремешки)
     // меньше пикселя — не тратим на них draw call'ы; вблизи всё на месте
     if (window.__IS_ANDROID__) {
@@ -6312,6 +6434,7 @@
     if (G.weaponMesh && G.state === 'play' && !G.me.dead && !G.scoped) {
       r.render(G.viewScene, G.viewCamera);
     }
+    updateNameTags();
   }
 
   function loop(ts) {
@@ -7344,6 +7467,69 @@
       profBioInp.addEventListener('input', applyBio);
       profBioInp.addEventListener('change', applyBio);
     }
+
+    // загрузка и удаление аватара (сжимаем в квадрат 128×128 JPEG)
+    const avaPick = $('btnAvatarPick');
+    const avaInput = $('profAvatarInput');
+    const avaClearBtn = $('btnAvatarClear');
+    const avaHint = $('avatarHint');
+    const setAvaHint = function (text, bad) {
+      if (!avaHint) return;
+      avaHint.textContent = text || '';
+      avaHint.style.color = bad ? '#ff9d92' : '#8e948d';
+    };
+    if (avaPick && avaInput) {
+      avaPick.addEventListener('click', function () {
+        if (window.Snd && Snd.resume) Snd.resume();
+        avaInput.value = '';
+        avaInput.click();
+      });
+      avaInput.addEventListener('change', function () {
+        const f = avaInput.files && avaInput.files[0];
+        if (!f) return;
+        if (!/^image\//i.test(f.type || '')) { setAvaHint('Нужен файл изображения', true); return; }
+        if (f.size > 8 * 1024 * 1024) { setAvaHint('Файл больше 8 МБ', true); return; }
+        setAvaHint('Обработка…');
+        const reader = new FileReader();
+        reader.onerror = function () { setAvaHint('Не удалось прочитать файл', true); };
+        reader.onload = function () {
+          const img = new Image();
+          img.onerror = function () { setAvaHint('Не удалось открыть картинку', true); };
+          img.onload = function () {
+            try {
+              const S = 128;
+              const cv = document.createElement('canvas');
+              cv.width = S; cv.height = S;
+              const ctx = cv.getContext('2d');
+              ctx.fillStyle = '#14181d';
+              ctx.fillRect(0, 0, S, S);
+              const k = Math.max(S / img.width, S / img.height);
+              const w = img.width * k, h = img.height * k;
+              ctx.drawImage(img, (S - w) / 2, (S - h) / 2, w, h);
+              let url = cv.toDataURL('image/jpeg', 0.82);
+              if (url.length > 60000) url = cv.toDataURL('image/jpeg', 0.62);
+              if (!Profile.setAvatar(url)) { setAvaHint('Не удалось сохранить аватар', true); return; }
+              setAvaHint('Аватар сохранён');
+              renderProfileBar();
+              renderProfileScreen();
+              if (window.Social && Social.syncSoon) Social.syncSoon();
+            } catch (err) {
+              setAvaHint('Ошибка обработки изображения', true);
+            }
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(f);
+      });
+    }
+    if (avaClearBtn) avaClearBtn.addEventListener('click', function () {
+      if (window.Snd && Snd.ui) Snd.ui();
+      if (window.Profile && Profile.clearAvatar) Profile.clearAvatar();
+      setAvaHint('Аватар удалён');
+      renderProfileBar();
+      renderProfileScreen();
+      if (window.Social && Social.syncSoon) Social.syncSoon();
+    });
     const profCopy = $('profCopyId');
     if (profCopy) profCopy.addEventListener('click', function () {
       Snd.ui();
@@ -7611,6 +7797,20 @@
     return cols[((i | 0) % cols.length + cols.length) % cols.length];
   }
 
+  function paintAvatar(el, avatar, fallbackCss, fallbackText) {
+    if (!el) return;
+    const av = (window.Profile && Profile.cleanAvatar) ? Profile.cleanAvatar(avatar) : '';
+    if (av) {
+      el.classList.add('has-avatar');
+      el.textContent = '';
+      el.style.background = 'url(' + av + ') center/cover no-repeat';
+    } else {
+      el.classList.remove('has-avatar');
+      el.textContent = fallbackText || '🐱';
+      el.style.background = 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 48%), ' + fallbackCss;
+    }
+  }
+
   function renderProfileBar() {
     const li = Profile.levelInfo();
     $('pbLevel').textContent = li.level;
@@ -7624,8 +7824,7 @@
     const pn = $('pbName');
     const inp = $('nameInput');
     if (pn) pn.textContent = ((inp && inp.value) || 'КОТ').trim().slice(0, 12) || 'КОТ';
-    const pava = $('pbAva');
-    if (pava) pava.style.background = 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 48%), ' + catColorCss(Profile.data.cat);
+    paintAvatar($('pbAva'), Profile.data.avatar, catColorCss(Profile.data.cat), '🐱');
     renderMissionsBadge();
   }
 
@@ -7697,8 +7896,7 @@
         if (G.me) G.me.palette = i;
         renderCatPick();
         renderProfileBar();
-        const ava = $('profAva');
-        if (ava) ava.style.background = 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 48%), ' + catColorCss(i);
+        paintAvatar($('profAva'), Profile.data.avatar, catColorCss(i), '🐱');
         if (window.Social && Social.syncSoon) Social.syncSoon();
         if (G.me && G.state === 'play') buildViewmodel();
       });
@@ -7724,8 +7922,9 @@
     const disp = $('profNameDisp'); if (disp) disp.textContent = nm;
     const pni = $('profNameInput'); if (pni && document.activeElement !== pni) pni.value = rawName;
     const pbi = $('profBioInput'); if (pbi && document.activeElement !== pbi) pbi.value = d.bio || '';
-    const ava = $('profAva');
-    if (ava) ava.style.background = 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), transparent 48%), ' + catColorCss(d.cat);
+    paintAvatar($('profAva'), d.avatar, catColorCss(d.cat), '🐱');
+    const avaClear = $('btnAvatarClear');
+    if (avaClear) avaClear.classList.toggle('hidden', !d.avatar);
     const mid = $('profMyId');
     if (mid) mid.textContent = (window.Social && Social.uid) || (window.Market && Market.uid) || '—';
 

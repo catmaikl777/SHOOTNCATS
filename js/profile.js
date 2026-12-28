@@ -37,6 +37,7 @@ window.Profile = (function () {
     skinSeq: 0,
     starterGranted: false,
     debug: false,
+    avatar: '',
     bio: '',
     history: [],
     bestKills: 0,
@@ -76,6 +77,7 @@ window.Profile = (function () {
     if (!Array.isArray(data.inv)) data.inv = [];
     if (!data.equipped || typeof data.equipped !== 'object') data.equipped = {};
     if (!data.cases || typeof data.cases !== 'object' || Array.isArray(data.cases)) data.cases = {};
+    data.avatar = cleanAvatar(data.avatar);
     const cleanCases = {};
     Object.keys(data.cases).forEach(function (id) {
       const n = Math.floor(Number(data.cases[id]) || 0);
@@ -134,6 +136,29 @@ window.Profile = (function () {
     if (window.CloudSync && CloudSync.onProfileChange) {
       try { CloudSync.onProfileChange(); } catch (e) { }
     }
+  }
+
+  // Аватар — сжатая картинка data:image/...;base64 (не больше 60 КБ)
+  function cleanAvatar(v) {
+    if (typeof v !== 'string') return '';
+    if (!v || v.length > 60000) return '';
+    if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) return '';
+    return v;
+  }
+
+  function setAvatar(v) {
+    const av = cleanAvatar(v);
+    if (v && !av) return false;
+    data.avatar = av;
+    save();
+    return true;
+  }
+
+  function clearAvatar() {
+    if (!data.avatar) return false;
+    data.avatar = '';
+    save();
+    return true;
   }
 
   // ---- опыт и уровни ----
@@ -551,7 +576,7 @@ window.Profile = (function () {
   // Рыбки и инвентарь синхронизирует рынок (market/users/<uid>), поэтому
   // в облачный профиль пишем опыт, статистику, кейсы, экипировку и историю.
   const CLOUD_NUMS = ['xp', 'kills', 'deaths', 'headshots', 'matches', 'wins', 'skin', 'cat', 'skinSeq', 'bestKills', 'bestStreak'];
-  const CLOUD_FIELDS = CLOUD_NUMS.concat(['primary', 'equipped', 'cases', 'bio', 'history', 'seenTutorial', 'map', 'mode', 'starterGranted']);
+  const CLOUD_FIELDS = CLOUD_NUMS.concat(['primary', 'equipped', 'cases', 'bio', 'avatar', 'history', 'seenTutorial', 'map', 'mode', 'starterGranted']);
 
   function cloneJson(v) {
     try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; }
@@ -574,6 +599,7 @@ window.Profile = (function () {
     });
     if (typeof src.primary === 'string' && WEAPON_UNLOCK[src.primary]) data.primary = src.primary;
     if (typeof src.bio === 'string') data.bio = src.bio.replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (typeof src.avatar === 'string') data.avatar = cleanAvatar(src.avatar);
     if (typeof src.seenTutorial === 'boolean') data.seenTutorial = src.seenTutorial;
     if (typeof src.starterGranted === 'boolean') data.starterGranted = src.starterGranted;
     if (typeof src.map === 'string') data.map = src.map.slice(0, 24);
@@ -679,6 +705,9 @@ window.Profile = (function () {
     applyAccount: applyAccount,
     exportCloud: exportCloud,
     applyCloud: applyCloud,
+    cleanAvatar: cleanAvatar,
+    setAvatar: setAvatar,
+    clearAvatar: clearAvatar,
     localOnlyItems: localOnlyItems,
     markSynced: markSynced,
     markAllSynced: markAllSynced,

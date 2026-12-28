@@ -28,6 +28,9 @@ window.Social = (function () {
   let inviteT = null;
   let activeChatOff = null;
   let lastInviteKey = '';
+  let ppUid = null;
+  let ppCard = null;
+  let ppPresence = null;
 
   const state = {
     friends: {},       // fid -> { id, since }
@@ -333,6 +336,20 @@ window.Social = (function () {
     return '';
   }
 
+  function safeAvatar(c) {
+    const v = c && c.avatar;
+    if (window.Profile && Profile.cleanAvatar) return Profile.cleanAvatar(v);
+    if (typeof v !== 'string' || v.length > 60000) return '';
+    return /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : '';
+  }
+
+  function favaHtml(c) {
+    const av = safeAvatar(c);
+    const tint = catTint(c && c.cat);
+    if (av) return '<span class="fr-fava has-avatar" style="--ac:' + tint + ';background-image:url(' + av + ')"></span>';
+    return '<span class="fr-fava" style="--ac:' + tint + '">' + (((c && c.cat) | 0)) + '</span>';
+  }
+
   function buildCard() {
     const li = window.Profile ? Profile.levelInfo() : { level: 1, total: 0 };
     const d = window.Profile ? Profile.data : {};
@@ -343,6 +360,7 @@ window.Social = (function () {
       lvl: li.level || 1,
       xp: li.total || 0,
       cat: myCat(),
+      avatar: safeAvatar(d),
       bio: String(d.bio || '').slice(0, 80),
       kills: d.kills || 0,
       deaths: d.deaths || 0,
@@ -812,7 +830,7 @@ window.Social = (function () {
       const chat = state.chats[fid];
       const lastTxt = chat && chat.last ? (chat.last.f === uid ? 'Вы: ' : '') + chat.last.t : '';
       return '<div class="fr-friend' + (state.active === fid ? ' on' : '') + (on ? ' online' : '') + '" data-act="chat" data-id="' + esc(fid) + '">' +
-        '<span class="fr-fava" style="--ac:' + catTint(c.cat) + '">' + (c.cat | 0) + '</span>' +
+        favaHtml(c) +
         '<span class="fr-fmain">' +
           '<span class="fr-fname">' + esc(c.name || fid) + '<em>ур. ' + (c.lvl || 1) + '</em>' +
             '<span class="fr-fdot' + (on ? ' on' : '') + '"></span>' +
@@ -822,6 +840,7 @@ window.Social = (function () {
         '</span>' +
         (un ? '<span class="fr-unread">' + un + '</span>' : '') +
         '<span class="fr-fbtns">' +
+          '<button class="fr-mini" data-act="profile" data-id="' + esc(fid) + '" title="Открыть профиль">ПРОФИЛЬ</button>' +
           '<button class="fr-mini" data-act="invite" data-id="' + esc(fid) + '" title="Позвать сыграть">ПОЗВАТЬ</button>' +
           '<button class="fr-mini fr-del" data-act="remove" data-id="' + esc(fid) + '" title="Удалить из друзей">✕</button>' +
         '</span>' +
@@ -842,6 +861,7 @@ window.Social = (function () {
       html += '<div class="fr-req">' +
         '<span class="fr-reqname">' + esc(r.name || from) + ' <em>хочет добавить в друзья</em></span>' +
         '<span class="fr-reqbtns">' +
+          '<button class="fr-mini" data-act="profile" data-id="' + esc(from) + '">ПРОФИЛЬ</button>' +
           '<button class="fr-mini ok" data-act="accept" data-id="' + esc(from) + '">ПРИНЯТЬ</button>' +
           '<button class="fr-mini" data-act="decline" data-id="' + esc(from) + '">ОТКЛОНИТЬ</button>' +
         '</span></div>';
@@ -873,11 +893,15 @@ window.Social = (function () {
     else if (isIn) btn = '<button class="fr-mini ok" data-act="accept" data-id="' + esc(c.uid) + '">ПРИНЯТЬ ЗАЯВКУ</button>';
     else btn = '<button class="fr-mini ok" data-act="addreq" data-id="' + esc(c.uid) + '">ДОБАВИТЬ В ДРУЗЬЯ</button>';
     fbox.innerHTML = '<div class="fr-found">' +
-      '<span class="fr-fava" style="--ac:' + catTint(c.cat) + '">' + ((c.cat | 0)) + '</span>' +
+      favaHtml(c) +
       '<span class="fr-fmain">' +
         '<span class="fr-fname">' + esc(c.name || c.uid) + '<em>ID ' + esc(c.uid) + ' · ур. ' + (c.lvl || 1) + '</em></span>' +
         '<span class="fr-flast">' + (c.bio ? esc(c.bio) : ('Убийств: ' + (c.kills || 0) + ' · Побед: ' + (c.wins || 0))) + '</span>' +
-      '</span>' + btn + '</div>';
+      '</span>' +
+      '<span class="fr-fbtns">' +
+        '<button class="fr-mini" data-act="profile" data-id="' + esc(c.uid) + '">ПРОФИЛЬ</button>' +
+        btn +
+      '</span></div>';
   }
 
   function renderChat() {
@@ -920,6 +944,124 @@ window.Social = (function () {
     if (inp) { inp.disabled = false; }
     if (send) send.disabled = false;
     log.scrollTop = log.scrollHeight;
+  }
+
+  // ============================================================
+  //  ПРОФИЛЬ ДРУГОГО ИГРОКА
+  // ============================================================
+  function ppActionsHtml(id) {
+    const eid = esc(id);
+    if (id === uid) return '<button class="fr-mini" data-pp-act="close">ЗАКРЫТЬ</button>';
+    if (state.friends && state.friends[id]) {
+      return '<button class="fr-mini ok" data-pp-act="chat" data-id="' + eid + '">НАПИСАТЬ</button>' +
+        '<button class="fr-mini" data-pp-act="invite" data-id="' + eid + '">ПОЗВАТЬ СЫГРАТЬ</button>';
+    }
+    if (state.requests && state.requests[id]) {
+      return '<button class="fr-mini ok" data-pp-act="accept" data-id="' + eid + '">ПРИНЯТЬ ЗАЯВКУ</button>' +
+        '<button class="fr-mini" data-pp-act="decline" data-id="' + eid + '">ОТКЛОНИТЬ</button>';
+    }
+    if (state.outgoing && state.outgoing[id]) {
+      return '<span class="fr-mini" style="opacity:.6;cursor:default">ЗАЯВКА ОТПРАВЛЕНА</span>';
+    }
+    return '<button class="fr-mini ok" data-pp-act="addreq" data-id="' + eid + '">ДОБАВИТЬ В ДРУЗЬЯ</button>';
+  }
+
+  function renderPlayerProfile(c, pres, loading) {
+    const box = $('playerProfile');
+    if (!box || !c) return;
+    const id = c.uid || ppUid || '';
+    const ava = $('ppAva'), nm = $('ppName'), sub = $('ppSub'), st = $('ppStatus');
+    const bio = $('ppBio'), stats = $('ppStats'), actions = $('ppActions');
+    if (ava) {
+      const av = safeAvatar(c);
+      ava.className = 'pp-ava' + (av ? ' has-avatar' : '');
+      ava.textContent = av ? '' : String((c.cat | 0));
+      ava.style.setProperty('--ac', catTint(c.cat));
+      ava.style.backgroundImage = av ? 'url(' + av + ')' : '';
+    }
+    if (nm) nm.textContent = c.name || id || 'ИГРОК';
+    if (sub) sub.textContent = 'ID ' + id + ' · УР. ' + (c.lvl || 1) + ' · ' + (c.xp || 0) + ' XP';
+    if (st) {
+      const online = isOnline(id) || !!(pres && pres.t && (Date.now() - pres.t < ONLINE_MS));
+      st.textContent = loading ? 'ЗАГРУЗКА…' : (online ? ((pres && pres.st) || 'В сети') : 'Не в сети');
+      st.className = 'pp-status' + (online ? '' : ' off');
+    }
+    if (bio) {
+      if (c.bio) { bio.textContent = c.bio; bio.className = 'pp-bio'; }
+      else { bio.textContent = loading ? 'Загружаем профиль игрока…' : 'Без статуса'; bio.className = 'pp-bio empty'; }
+    }
+    if (stats) {
+      const kills = c.kills || 0, deaths = c.deaths || 0, matches = c.matches || 0, wins = c.wins || 0;
+      const kd = (typeof c.kd === 'number' && isFinite(c.kd)) ? c.kd : (deaths ? kills / deaths : kills);
+      const wr = matches ? Math.round(wins / matches * 100) : 0;
+      stats.innerHTML = loading ? '' :
+        '<div><span>УБИЙСТВА</span><b>' + kills + '</b></div>' +
+        '<div><span>СМЕРТИ</span><b>' + deaths + '</b></div>' +
+        '<div><span>K/D</span><b>' + Number(kd).toFixed(2) + '</b></div>' +
+        '<div><span>ХЕДШОТЫ</span><b>' + (c.hs || 0) + '</b></div>' +
+        '<div><span>МАТЧИ</span><b>' + matches + '</b></div>' +
+        '<div><span>ПОБЕДЫ</span><b>' + wins + '</b></div>' +
+        '<div><span>ВИНРЕЙТ</span><b>' + wr + '%</b></div>' +
+        '<div><span>УРОВЕНЬ</span><b>' + (c.lvl || 1) + '</b></div>' +
+        '<div><span>ОПЫТ</span><b>' + (c.xp || 0) + '</b></div>';
+    }
+    if (actions) actions.innerHTML = loading ? '' : ppActionsHtml(id);
+  }
+
+  function showPlayerProfile(id) {
+    if (!id) return;
+    const box = $('playerProfile');
+    if (!box) return;
+    ppUid = id;
+    ppCard = (state.cards && state.cards[id]) || null;
+    ppPresence = (state.presence && state.presence[id]) || null;
+    if (window.Snd && Snd.resume) Snd.resume();
+    box.classList.remove('hidden');
+    if (ppCard) {
+      renderPlayerProfile(Object.assign({ uid: id }, ppCard), ppPresence, false);
+    } else {
+      renderPlayerProfile({ uid: id, name: 'ЗАГРУЗКА…', cat: 0, lvl: 1, xp: 0, kills: 0, deaths: 0, hs: 0, wins: 0, matches: 0, bio: '' }, ppPresence, true);
+    }
+
+    function load() {
+      if (!db) {
+        renderPlayerProfile({ uid: id, name: 'НЕТ СВЯЗИ', cat: 0, lvl: 1, xp: 0, kills: 0, deaths: 0, hs: 0, wins: 0, matches: 0, bio: 'Не удалось подключиться к серверу' }, null, false);
+        return;
+      }
+      Promise.all([
+        db.ref(BASE + '/users/' + id).once('value').catch(function () { return null; }),
+        db.ref(BASE + '/presence/' + id).once('value').catch(function () { return null; }),
+        db.ref('market/users/' + id).once('value').catch(function () { return null; })
+      ]).then(function (res) {
+        if (ppUid !== id) return;
+        const c = res[0] && res[0].val();
+        const pres = res[1] && res[1].val();
+        const mu = res[2] && res[2].val();
+        if (c) {
+          ppCard = Object.assign({ uid: id }, c);
+          ppPresence = pres || null;
+          renderPlayerProfile(ppCard, ppPresence, false);
+        } else {
+          renderPlayerProfile({
+            uid: id, name: (mu && mu.name) || 'ИГРОК', cat: 0, lvl: 1, xp: 0,
+            kills: 0, deaths: 0, hs: 0, wins: 0, matches: 0, bio: '', avatar: ''
+          }, pres || null, false);
+        }
+      }).catch(function () {
+        if (ppUid !== id) return;
+        renderPlayerProfile({ uid: id, name: (ppCard && ppCard.name) || 'ИГРОК', cat: 0, lvl: 1, xp: 0, kills: 0, deaths: 0, hs: 0, wins: 0, matches: 0, bio: 'Профиль сейчас недоступен' }, null, false);
+      });
+    }
+    if (db) load();
+    else { start().then(load, load); }
+  }
+
+  function closePlayerProfile() {
+    const box = $('playerProfile');
+    if (box) box.classList.add('hidden');
+    ppUid = null;
+    ppCard = null;
+    ppPresence = null;
   }
 
   function renderAll() {
@@ -969,8 +1111,9 @@ window.Social = (function () {
         if (!b) return;
         const act = b.getAttribute('data-act');
         const id = b.getAttribute('data-id');
-        if (act !== 'chat' && act !== 'invite' && act !== 'remove') ui();
+        if (act !== 'chat' && act !== 'invite' && act !== 'remove' && act !== 'profile') ui();
         if (act === 'chat') openChat(id);
+        else if (act === 'profile') showPlayerProfile(id);
         else if (act === 'invite') { sendInvite(id); }
         else if (act === 'remove') removeFriend(id);
         else if (act === 'accept') acceptRequest(id);
@@ -979,6 +1122,35 @@ window.Social = (function () {
         else if (act === 'addreq') sendRequest(id);
       });
     }
+
+    // модальное окно профиля другого игрока
+    const ppBox = $('playerProfile');
+    if (ppBox) {
+      ppBox.addEventListener('click', function (e) {
+        if (e.target === ppBox) { closePlayerProfile(); return; }
+        const b = e.target && e.target.closest ? e.target.closest('[data-pp-act]') : null;
+        if (!b) return;
+        const act = b.getAttribute('data-pp-act');
+        const id = b.getAttribute('data-id') || ppUid;
+        if (window.Snd && Snd.ui) Snd.ui();
+        if (act === 'close') { closePlayerProfile(); return; }
+        closePlayerProfile();
+        if (act === 'chat') openChat(id);
+        else if (act === 'invite') sendInvite(id);
+        else if (act === 'addreq') sendRequest(id);
+        else if (act === 'accept') acceptRequest(id);
+        else if (act === 'decline') declineRequest(id);
+      });
+    }
+    const ppClose = $('ppClose');
+    if (ppClose) ppClose.addEventListener('click', function () { if (window.Snd && Snd.ui) Snd.ui(); closePlayerProfile(); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && ppBox && !ppBox.classList.contains('hidden')) closePlayerProfile();
+    });
+    const chatWho = $('frChatWho');
+    if (chatWho) chatWho.addEventListener('click', function () {
+      if (state.active) { if (window.Snd && Snd.resume) Snd.resume(); showPlayerProfile(state.active); }
+    });
     const back = $('btnFriendsBack');
     if (back) back.addEventListener('click', function () { ui(); close(); });
     const addBtn = $('frAddBtn');
@@ -1056,6 +1228,7 @@ window.Social = (function () {
     close: close,
     start: start,
     refreshProfile: publishProfile,
+    openProfile: showPlayerProfile,
     syncSoon: syncSoon,
     refreshNotifyUi: updateNotifyUi,
     get uid() { return uid; },
