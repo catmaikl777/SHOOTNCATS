@@ -365,6 +365,22 @@
       </div>
     </div>
 
+    <div class="set-group">
+      <div class="prof-sec-title left">УВЕДОМЛЕНИЯ НА ТЕЛЕФОН (FCM)</div>
+      <div class="menu-card set-card">
+        <label class="field">
+          <span>VAPID-КЛЮЧ · ПУБЛИЧНЫЙ (FIREBASE CONSOLE → CLOUD MESSAGING)</span>
+          <input id="pushVapidInput" type="text" placeholder="B…" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>URL PUSH-WORKER (CLOUDFLARE WORKER ИЗ ПАПКИ push-worker/)</span>
+          <input id="pushWorkerInput" type="text" placeholder="https://shootncats-push.…workers.dev" autocomplete="off" spellcheck="false">
+        </label>
+        <button id="pushSaveBtn" class="btn small">СОХРАНИТЬ НАСТРОЙКИ PUSH</button>
+        <div id="pushStatus" class="fb-status">FCM: не настроено</div>
+      </div>
+    </div>
+
     <button id="btnTutorial" class="btn">КАК ИГРАТЬ · ОБУЧЕНИЕ</button>
     <button id="btnSettingsBack2" class="btn primary">НАЗАД</button>
   </div>
@@ -487,6 +503,7 @@
       <button id="frNotifyBtn" class="btn small">🔔 ВКЛЮЧИТЬ УВЕДОМЛЕНИЯ</button>
       <span id="frNotifyHint" class="fr-sub">Придут на телефон, когда друг позовёт сыграть</span>
     </div>
+    <div id="frPushStatus" class="fr-sub"></div>
 
     <div class="fr-grid">
       <div class="fr-left">
@@ -651,6 +668,8 @@
 <script src="js/voice.js"></script>
 <script src="js/skins.js"></script>
 <script src="js/profile.js"></script>
+<script src="js/push-config.js"></script>
+<script src="js/push.js"></script>
 <script src="js/social.js"></script>
 <script src="js/missions.js"></script>
 <script src="js/cases.js"></script>

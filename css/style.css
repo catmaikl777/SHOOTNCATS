@@ -1723,6 +1723,9 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 }
 .fr-count-sub{font-size:8px;letter-spacing:.06em;color:var(--muted);font-weight:600;margin-left:auto}
 .fr-sub{font-size:8px;color:#7e837d;line-height:1.5;letter-spacing:.03em}
+.fr-sub.ok{color:#7fe3b0}
+.fr-sub.bad{color:#ff9a8f}
+#frPushStatus{padding-left:2px}
 .fr-left input,#frAddInput,#frChatInput{
   width:100%;background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.14);
   color:#fff;font:600 11px/1 inherit;letter-spacing:.06em;

@@ -181,9 +181,21 @@ window.Social = (function () {
     b.classList.toggle('on', on);
     b.textContent = on ? '🔔 УВЕДОМЛЕНИЯ ВКЛ' : '🔔 ВКЛЮЧИТЬ УВЕДОМЛЕНИЯ';
     if (h) {
+      const fcmOn = !!(window.Push && Push.isActive && Push.isActive());
+      const fcmCfg = !!(window.Push && Push.isConfigured && Push.isConfigured());
       h.textContent = perm === 'granted'
-        ? (on ? 'Придут на телефон, когда друг позовёт сыграть' : 'Выключены — нажмите, чтобы включить снова')
+        ? (on
+          ? (fcmOn ? 'FCM активен: push придут, даже когда браузер закрыт'
+            : (fcmCfg ? 'Подключаю FCM…' : 'Придут, пока игра открыта в фоне. Для push при закрытом браузере укажите VAPID-ключ и Worker в настройках'))
+          : 'Выключены — нажмите, чтобы включить снова')
         : 'Нажмите, чтобы разрешить уведомления о приглашениях сыграть';
+    }
+  }
+
+  // синхронизировать подписку FCM с текущим состоянием уведомлений
+  function syncPush() {
+    if (window.Push && Push.sync) {
+      try { Push.sync(state.notify !== false && notifyPerm() === 'granted'); } catch (e) { }
     }
   }
 
@@ -195,6 +207,7 @@ window.Social = (function () {
       state.notify = state.notify === false;
       saveLocal();
       updateNotifyUi();
+      syncPush();
       ui();
       toast(state.notify ? 'Уведомления включены' : 'Уведомления выключены');
       return;
@@ -203,6 +216,7 @@ window.Social = (function () {
       state.notify = res === 'granted';
       saveLocal();
       updateNotifyUi();
+      syncPush();
       if (res === 'granted') {
         ui();
         toast('Уведомления включены');
@@ -489,6 +503,8 @@ window.Social = (function () {
         }, 3000);
         renderAll();
         setStatus('НА СВЯЗИ · ВАШ ID: ' + uid, 'ok');
+        // если уведомления разрешены — синхронизируем подписку FCM
+        syncPush();
         return true;
       })
       .catch(function () {
@@ -662,6 +678,10 @@ window.Social = (function () {
     inp.value = '';
     db.ref(BASE + '/chats/' + pairKey(uid, fid) + '/m').push(msg).then(function () {
       ui();
+      // push получателю, если приложение у него закрыто (через бесплатный воркер)
+      if (window.Push && Push.sendTo) {
+        Push.sendTo(fid, { kind: 'msg', from: uid, name: myName(), text: text.slice(0, 120) });
+      }
     }).catch(function () { toast('Не удалось отправить сообщение', true); });
   }
 
@@ -675,6 +695,10 @@ window.Social = (function () {
     const iv = { from: uid, name: myName(), room: room, ts: Date.now() };
     db.ref(BASE + '/invites/' + fid + '/' + uid).set(iv).then(function () {
       toast('Приглашение отправлено · комната ' + room);
+      // push получателю через бесплатный воркер (FCM)
+      if (window.Push && Push.sendTo) {
+        Push.sendTo(fid, { kind: 'invite', from: uid, name: iv.name, room: room });
+      }
     }).catch(function () { toast('Не удалось отправить приглашение', true); });
   }
 
@@ -997,12 +1021,21 @@ window.Social = (function () {
         if (!d || d.t !== 'invite') return;
         if (d.action === 'accept' && d.room) acceptInviteRoom(d.from || '', d.room);
         else if (d.action === 'decline' && d.from) declineInvite(d.from);
+        else if ((d.action === 'open' || !d.action) && d.kind === 'msg' && d.from) {
+          open();
+          setTimeout(function () {
+            if (state.friends && state.friends[d.from]) openChat(d.from);
+          }, 700);
+        }
       });
     }
     document.addEventListener('visibilitychange', function () { updateNotifyUi(); });
 
     // подключаемся в фоне, чтобы ловить приглашения и сообщения с любого экрана
     updateNotifyUi();
+    if (window.Push && Push.init) {
+      try { Push.init(); } catch (e) { }
+    }
     setTimeout(function () { start(); }, 900);
   }
 
@@ -1013,6 +1046,7 @@ window.Social = (function () {
     start: start,
     refreshProfile: publishProfile,
     syncSoon: syncSoon,
+    refreshNotifyUi: updateNotifyUi,
     get uid() { return uid; },
     get online() { return connected; },
     _debug: function () {
