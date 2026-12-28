@@ -1,5 +1,5 @@
 /* SHOOT'N'CATS — офлайн-кеш оболочки + фоновая часть Firebase Cloud Messaging */
-const CACHE = 'shootncats-v86';
+const CACHE = 'shootncats-v87';
 const ASSETS = [
   './',
   './index.html',
@@ -25,6 +25,7 @@ const ASSETS = [
   './js/cases.js',
   './js/game.js',
   './js/market.js',
+  './js/update.js',
   './vendor/three.min.js',
   './vendor/behavior3.js',
   './manifest.webmanifest',
@@ -89,13 +90,27 @@ self.addEventListener('install', function (e) {
 });
 
 self.addEventListener('activate', function (e) {
+  let replaced = false;
   e.waitUntil(
     caches.keys().then(function (keys) {
-      return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) {
-        return caches.delete(k);
-      }));
-    }).then(function () { return self.clients.claim(); })
+      const old = keys.filter(function (k) { return k !== CACHE; });
+      replaced = old.some(function (k) { return k.indexOf('shootncats-') === 0; });
+      return Promise.all(old.map(function (k) { return caches.delete(k); }));
+    }).then(function () { return self.clients.claim(); }).then(function () {
+      if (!replaced) return;
+      // сообщаем открытым вкладкам, что оболочка в кэше уже обновлена
+      return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+        list.forEach(function (c) {
+          try { c.postMessage({ t: 'sw-update' }); } catch (err) { }
+        });
+      });
+    })
   );
+});
+
+/* страница может попросить немедленно активировать ожидающий воркер */
+self.addEventListener('message', function (e) {
+  if (e.data && e.data.t === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('fetch', function (e) {
@@ -119,12 +134,14 @@ self.addEventListener('fetch', function (e) {
   );
 });
 
-/* клик по системному уведомлению о приглашении сыграть:
-   фокусируем открытую вкладку и передаём ей действие, либо открываем игру */
+/* клик по системному уведомлению:
+   для приглашения — фокусируем вкладку и передаём действие;
+   для обновления — перезагружаем игру на актуальную версию. */
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
   const data = e.notification.data || {};
   const action = e.action || 'open';
+  const isUpdate = data.kind === 'update' || data.t === 'update' || action === 'update';
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
       let target = null;
@@ -132,10 +149,26 @@ self.addEventListener('notificationclick', function (e) {
         if (list[i].url && list[i].url.indexOf(self.location.origin) === 0) { target = list[i]; break; }
       }
       if (target) {
-        return target.focus().then(function () {
+        // фокус окна может быть запрещён (например, фоновой вкладке) —
+        // действие всё равно доставляем странице
+        const focused = (typeof target.focus === 'function')
+          ? target.focus().catch(function () { })
+          : Promise.resolve();
+        if (isUpdate) {
+          return focused.then(function () {
+            // navigate обновляет даже старую вкладку, где ещё нет модуля Update
+            if (typeof target.navigate === 'function') {
+              return target.navigate(target.url).catch(function () {
+                try { target.postMessage({ t: 'update', action: 'update', kind: 'update' }); } catch (err) { }
+              });
+            }
+            try { target.postMessage({ t: 'update', action: 'update', kind: 'update' }); } catch (err) { }
+          });
+        }
+        return focused.then(function () {
           try {
             target.postMessage({
-              t: 'invite', action: action, from: data.from || '',
+              t: data.t || 'invite', action: action, from: data.from || '',
               room: data.room || '', kind: data.kind || ''
             });
           } catch (err) { }

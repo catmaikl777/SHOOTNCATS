@@ -1845,6 +1845,30 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 .ib-btns{display:flex;gap:6px;flex:none}
 .ib-btns .btn{padding:9px 12px!important;font-size:9px!important}
 
+/* --- баннер доступного обновления --- */
+#updateBanner{
+  position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top,0px));transform:translateX(-50%);
+  z-index:120;display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;
+  width:min(620px,94vw);padding:10px 14px;border-radius:12px;
+  background:linear-gradient(180deg,rgba(22,40,52,.97),rgba(10,15,20,.98));
+  border:1px solid rgba(127,212,255,.65);
+  box-shadow:0 18px 50px rgba(0,0,0,.65), 0 0 26px rgba(127,212,255,.18), inset 0 1px 0 rgba(255,255,255,.08);
+  animation:ubIn .22s ease-out both;
+}
+@keyframes ubIn{from{opacity:0;transform:translate(-50%,-12px) scale(.97)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+#updateBanner.hidden{display:none!important}
+.ub-icon{
+  width:30px;height:30px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:18px;line-height:1;font-weight:900;color:#0b1b24;
+  background:linear-gradient(180deg,#9fe4ff,#5fb8e8);
+  box-shadow:0 0 14px rgba(127,212,255,.55);
+}
+.ub-body{flex:1;min-width:190px;display:flex;flex-direction:column;gap:2px}
+.ub-kicker{font-size:7.5px;font-weight:900;letter-spacing:.22em;color:#9fe4ff}
+.ub-text{font-size:10.5px;line-height:1.35;color:#eaf5fb;letter-spacing:.03em}
+.ub-btns{display:flex;gap:6px;flex:none}
+.ub-btns .btn{padding:9px 12px!important;font-size:9px!important}
+
 /* --- настройки: группы --- */
 .set-shell{width:min(560px,94vw);gap:10px;padding-top:14px;padding-bottom:24px}
 .set-group{display:flex;flex-direction:column;gap:6px}

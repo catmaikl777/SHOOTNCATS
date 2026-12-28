@@ -650,6 +650,19 @@
   </div>
 </div>
 
+<!-- ============ ДОСТУПНО ОБНОВЛЕНИЕ ИГРЫ ============ -->
+<div id="updateBanner" class="hidden" role="status" aria-live="polite">
+  <div class="ub-icon" aria-hidden="true">↻</div>
+  <div class="ub-body">
+    <div class="ub-kicker">ДОСТУПНО ОБНОВЛЕНИЕ</div>
+    <div class="ub-text">Вышла новая версия игры. Обновите её, чтобы играть в актуальной сборке.</div>
+  </div>
+  <div class="ub-btns">
+    <button id="ubApply" class="btn small primary">ОБНОВИТЬ</button>
+    <button id="ubLater" class="btn small">ПОЗЖЕ</button>
+  </div>
+</div>
+
 <!-- ============ PLAYER PROFILE ============ -->
 <div id="playerProfile" class="pp-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ppName">
   <div class="pp-box">
@@ -739,12 +752,6 @@
 <script src="js/cases.js"></script>
 <script src="js/game.js"></script>
 <script src="js/market.js"></script>
-<script>
-  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () { });
-    });
-  }
-</script>
+<script src="js/update.js"></script>
 </body>
 </html>

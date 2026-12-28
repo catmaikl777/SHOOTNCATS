@@ -117,8 +117,13 @@ window.Social = (function () {
         { action: 'accept', title: 'ПРИНЯТЬ' },
         { action: 'decline', title: 'ОТКЛОНИТЬ' }
       ];
+    } else if (data.kind === 'update') {
+      opts.actions = [{ action: 'update', title: 'ОБНОВИТЬ' }];
     }
-    try { if (navigator.vibrate) navigator.vibrate(opts.vibrate); } catch (e) { }
+    try {
+      const canVibrate = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+      if (navigator.vibrate && canVibrate) navigator.vibrate(opts.vibrate);
+    } catch (e) { }
     function fallback() {
       try {
         const n = new Notification(title, { body: opts.body, icon: opts.icon, tag: opts.tag, vibrate: opts.vibrate, data: data });
@@ -1230,6 +1235,7 @@ window.Social = (function () {
     refreshProfile: publishProfile,
     openProfile: showPlayerProfile,
     syncSoon: syncSoon,
+    systemNotify: systemNotify,
     refreshNotifyUi: updateNotifyUi,
     get uid() { return uid; },
     get online() { return connected; },
