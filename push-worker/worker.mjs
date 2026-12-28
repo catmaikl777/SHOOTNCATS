@@ -6,12 +6,13 @@
        (Firebase Console → Project settings → Service accounts → Generate new private key)
      DATABASE_URL — необязательно (по умолчанию проект shootncats)
    Клиент шлёт POST /push { to, kind:'invite'|'msg', from, name, room|text }.
-   Воркер читает токены получателя из RTDB market/social/push/<to>,
+   Воркер читает токены получателя из RTDB push/<to> (ветка закрыта
+   правилами, поэтому запрос идёт с OAuth-токеном сервисного аккаунта),
    отправляет data-only сообщение FCM и чистит недействительные токены.
    ============================================================ */
 
 const DEFAULT_DB = 'https://shootncats-default-rtdb.europe-west1.firebasedatabase.app';
-const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
+const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email';
 let cachedToken = '';
 let cachedExp = 0;
 
@@ -116,11 +117,20 @@ export default {
       data = { kind: 'msg', title: title, body: text, sender: from, name: name, room: '', tag: 'msg-' + from };
     }
 
-    // токены получателя — читаем открытый узел RTDB
+    // OAuth-токен с доступом и к FCM, и к Realtime Database (ветка push закрыта правилами)
+    let access;
+    try { access = await getAccessToken(env); } catch (e) { return json({ ok: false, error: e.message }, 500); }
+    const authHeaders = { Authorization: 'Bearer ' + access };
+
+    // токены получателя — читаем закрытый узел RTDB от имени сервисного аккаунта
     let tokens = {};
     try {
-      const r = await fetch(dbUrl + '/market/social/push/' + to + '.json');
+      const r = await fetch(dbUrl + '/push/' + to + '.json', { headers: authHeaders });
       if (r.ok) tokens = (await r.json()) || {};
+      else {
+        const t = await r.text().catch(function () { return ''; });
+        return json({ ok: false, error: 'rtdb read ' + r.status + ' ' + t.slice(0, 120) }, 502);
+      }
     } catch (e) {
       return json({ ok: false, error: 'rtdb unreachable' }, 502);
     }
@@ -129,8 +139,6 @@ export default {
       .filter(function (t) { return typeof t.token === 'string' && t.token.length > 20; });
     if (!list.length) return json({ ok: true, sent: 0, reason: 'no tokens' });
 
-    let access;
-    try { access = await getAccessToken(env); } catch (e) { return json({ ok: false, error: e.message }, 500); }
     let sa = {};
     try { sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT || '{}'); } catch (e) { }
     const projectId = env.FIREBASE_PROJECT_ID || sa.project_id || 'shootncats';
@@ -157,7 +165,7 @@ export default {
       // протухший токен — удаляем из базы
       if (r.status === 404 || /UNREGISTERED|INVALID_ARGUMENT/i.test(err)) {
         try {
-          await fetch(dbUrl + '/market/social/push/' + to + '/' + item.key + '.json', { method: 'DELETE' });
+          await fetch(dbUrl + '/push/' + to + '/' + item.key + '.json', { method: 'DELETE', headers: authHeaders });
         } catch (e) { }
       }
     }

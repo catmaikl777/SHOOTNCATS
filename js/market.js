@@ -164,10 +164,12 @@ window.Market = (function () {
       attempts++;
       if (attempts > 20) return Promise.reject(new Error('Не удалось получить номер игрока'));
       const cand = 'u' + Math.floor(10000000 + Math.random() * 90000000);
+      // сохраняем ID сразу, до асинхронной проверки занятости: Social.initUid
+      // стартует параллельно и должен увидеть тот же uNNNNNNNN
+      uid = cand;
+      try { localStorage.setItem(UID_KEY, uid); } catch (e) { }
       return db.ref('market/users/' + cand).once('value').then(function (snap) {
         if (snap.exists()) return pick();
-        uid = cand;
-        try { localStorage.setItem(UID_KEY, uid); } catch (e) { }
       });
     }
     return pick();

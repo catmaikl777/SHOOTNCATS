@@ -1,15 +1,15 @@
 /* ============================================================
    SHOOT'N'CATS — друзья, переписка и приглашения сыграть.
-   Работает поверх Firebase Realtime Database в ветке market/social
-   (она открыта действующими правилами вместе с остальным market).
-   У игрока постоянный ID вида u12345678 — общий с рынком.
+   Работает поверх Firebase Realtime Database в ветке social.
+   Личные ветки закрыты правилами: аккаунт пишет только свои данные
+   (auth.uid == uid), гостевые ID u12345678 сохранены для гостевого режима.
    ============================================================ */
 window.Social = (function () {
   'use strict';
 
   const UID_KEY = 'dustyard.market.uid.v1';
   const LOCAL_KEY = 'dustyard.social.v1';
-  const BASE = 'market/social';
+  const BASE = 'social';
   const ONLINE_MS = 45000;
   const HEART_MS = 12000;
   const INVITE_TTL = 120000;

@@ -72,46 +72,6 @@
       ".read": true,
       ".write": true,
 
-      "accounts": {
-        "$uid": {
-          ".validate": "$uid.matches(/^[A-Za-z0-9_-]{6,64}$/)",
-          "profile": {
-            ".validate": "newData.hasChildren(['v', 'updatedAt'])",
-            "v": { ".validate": "newData.isNumber()" },
-            "updatedAt": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-            "xp": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-            "kills": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-            "deaths": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-            "headshots": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-            "matches": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-            "wins": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-            "skin": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
-            "cat": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
-            "skinSeq": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-            "bestKills": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-            "bestStreak": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-            "primary": { ".validate": "newData.isString() && newData.val().length <= 24" },
-            "bio": { ".validate": "newData.isString() && newData.val().length <= 80" },
-            "seenTutorial": { ".validate": "newData.isBoolean()" },
-            "starterGranted": { ".validate": "newData.isBoolean()" },
-            "map": { ".validate": "newData.isString() && newData.val().length <= 24" },
-            "mode": { ".validate": "newData.isString() && newData.val().length <= 8" },
-            "equipped": {
-              "$w": { ".validate": "newData.isString() && newData.val().length <= 40" }
-            },
-            "cases": {
-              "$id": { ".validate": "newData.isNumber() && newData.val() >= 0" }
-            },
-            "history": {
-              "$i": {
-                "$f": { ".validate": "newData.isString() && newData.val().length <= 64 || newData.isNumber() || newData.isBoolean()" }
-              }
-            },
-            "$other": { ".validate": false }
-          }
-        }
-      },
-
       "social": {
         ".read": true,
         ".write": true
@@ -183,6 +143,143 @@
       }
     },
 
+    "accounts": {
+      "$uid": {
+        ".validate": "$uid.matches(/^[A-Za-z0-9_-]{6,64}$/)",
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid",
+        "profile": {
+          ".validate": "newData.hasChildren(['v', 'updatedAt'])",
+          "v": { ".validate": "newData.isNumber()" },
+          "updatedAt": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "xp": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "kills": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "deaths": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "headshots": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "matches": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "wins": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "skin": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
+          "cat": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
+          "skinSeq": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "bestKills": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "bestStreak": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "primary": { ".validate": "newData.isString() && newData.val().length <= 24" },
+          "bio": { ".validate": "newData.isString() && newData.val().length <= 80" },
+          "seenTutorial": { ".validate": "newData.isBoolean()" },
+          "starterGranted": { ".validate": "newData.isBoolean()" },
+          "map": { ".validate": "newData.isString() && newData.val().length <= 24" },
+          "mode": { ".validate": "newData.isString() && newData.val().length <= 8" },
+          "equipped": {
+            "$w": { ".validate": "newData.isString() && newData.val().length <= 40" }
+          },
+          "cases": {
+            "$id": { ".validate": "newData.isNumber() && newData.val() >= 0" }
+          },
+          "history": {
+            "$i": {
+              "$f": { ".validate": "newData.isString() && newData.val().length <= 64 || newData.isNumber() || newData.isBoolean()" }
+            }
+          },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "social": {
+      "users": {
+        ".read": true,
+        "$uid": {
+          ".write": "(auth != null && auth.uid == $uid) || $uid.matches(/^u\\d{8}$/)",
+          ".validate": "newData.hasChildren(['uid', 'name', 'lvl', 'xp', 'cat', 'kills', 'deaths', 'hs', 'wins', 'matches', 'updatedAt'])",
+          "uid": { ".validate": "newData.isString() && newData.val() == $uid && newData.val().length <= 64" },
+          "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24" },
+          "lvl": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999" },
+          "xp": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "cat": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 15" },
+          "bio": { ".validate": "newData.isString() && newData.val().length <= 80" },
+          "kills": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "deaths": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "hs": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "wins": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "matches": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "kd": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "updatedAt": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "$other": { ".validate": false }
+        }
+      },
+
+      "presence": {
+        ".read": true,
+        "$uid": {
+          ".write": "(auth != null && auth.uid == $uid) || $uid.matches(/^u\\d{8}$/)",
+          ".validate": "newData.hasChildren(['t', 'n']) && newData.child('t').isNumber() && newData.child('n').isString() && newData.child('n').val().length <= 24"
+        }
+      },
+
+      "friends": {
+        "$owner": {
+          ".read": "(auth != null && auth.uid == $owner) || $owner.matches(/^u\\d{8}$/)",
+          "$fid": {
+            ".write": "(auth != null && (auth.uid == $owner || auth.uid == $fid)) || $owner.matches(/^u\\d{8}$/) || $fid.matches(/^u\\d{8}$/)",
+            ".validate": "newData.hasChildren(['id', 'since']) && newData.child('id').isString() && newData.child('id').val() == $fid && newData.child('since').isNumber() && newData.child('since').val() >= 0"
+          }
+        }
+      },
+
+      "requests": {
+        "$to": {
+          ".read": "(auth != null && auth.uid == $to) || $to.matches(/^u\\d{8}$/)",
+          "$from": {
+            ".write": "(auth != null && (auth.uid == $to || auth.uid == $from)) || $to.matches(/^u\\d{8}$/) || $from.matches(/^u\\d{8}$/)",
+            ".validate": "newData.hasChildren(['from', 'name', 'ts']) && newData.child('from').isString() && newData.child('from').val() == $from && newData.child('name').isString() && newData.child('name').val().length <= 24 && newData.child('ts').isNumber() && newData.child('ts').val() >= 0"
+          }
+        }
+      },
+
+      "outgoing": {
+        "$from": {
+          ".read": "(auth != null && auth.uid == $from) || $from.matches(/^u\\d{8}$/)",
+          "$to": {
+            ".write": "(auth != null && (auth.uid == $from || auth.uid == $to)) || $from.matches(/^u\\d{8}$/) || $to.matches(/^u\\d{8}$/)",
+            ".validate": "newData.hasChildren(['to', 'name', 'ts']) && newData.child('to').isString() && newData.child('to').val() == $to && newData.child('name').isString() && newData.child('name').val().length <= 24 && newData.child('ts').isNumber() && newData.child('ts').val() >= 0"
+          }
+        }
+      },
+
+      "invites": {
+        "$to": {
+          ".read": "(auth != null && auth.uid == $to) || $to.matches(/^u\\d{8}$/)",
+          "$from": {
+            ".write": "(auth != null && (auth.uid == $to || auth.uid == $from)) || $to.matches(/^u\\d{8}$/) || $from.matches(/^u\\d{8}$/)",
+            ".validate": "newData.hasChildren(['from', 'name', 'room', 'ts']) && newData.child('from').isString() && newData.child('from').val() == $from && newData.child('name').isString() && newData.child('name').val().length <= 24 && newData.child('room').isString() && newData.child('room').val().length <= 12 && newData.child('ts').isNumber() && newData.child('ts').val() >= 0"
+          }
+        }
+      },
+
+      "chats": {
+        "$pair": {
+          ".validate": "$pair.matches(/^[A-Za-z0-9_-]+_[A-Za-z0-9_-]+$/)",
+          ".read": "(auth != null && ($pair.beginsWith(auth.uid + '_') || $pair.endsWith('_' + auth.uid))) || $pair.matches(/^u\\d{8}_/) || $pair.matches(/_u\\d{8}$/)",
+          "m": {
+            "$mid": {
+              ".write": "!data.exists() && ((auth != null && ($pair.beginsWith(auth.uid + '_') || $pair.endsWith('_' + auth.uid))) || $pair.matches(/^u\\d{8}_/) || $pair.matches(/_u\\d{8}$/))",
+              ".validate": "newData.hasChildren(['f', 't', 'ts']) && newData.child('f').isString() && newData.child('f').val().length <= 64 && newData.child('t').isString() && newData.child('t').val().length > 0 && newData.child('t').val().length <= 300 && newData.child('ts').isNumber() && newData.child('ts').val() >= 0 && ((auth == null) || newData.child('f').val() == auth.uid) && (!newData.hasChild('n') || (newData.child('n').isString() && newData.child('n').val().length <= 24))"
+            }
+          }
+        }
+      }
+    },
+
+    "push": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "(auth != null && auth.uid == $uid) || $uid.matches(/^u\\d{8}$/)",
+        "$key": {
+          ".validate": "$key.matches(/^t_[A-Za-z0-9_-]{1,60}$/) && newData.hasChildren(['token', 'ts']) && newData.child('token').isString() && newData.child('token').val().length > 20 && newData.child('token').val().length <= 4096 && newData.child('ts').isNumber() && newData.child('ts').val() >= 0"
+        }
+      }
+    },
+
     "__selftest__": {
       "probe": {
         ".read": true,
@@ -195,4 +292,3 @@
     }
   }
 }
-

@@ -162,6 +162,13 @@ window.Auth = (function () {
       if (!window.firebase || !window.firebase.auth) throw new Error('auth sdk не загружен');
       auth = window.firebase.auth();
       initError = '';
+      // локальный эмулятор Auth (как и ?emulator= у NetFB) — только для разработки
+      try {
+        const ahost = new URLSearchParams(location.search).get('authemulator');
+        if (ahost && auth.useEmulator) {
+          auth.useEmulator(/^https?:\/\//.test(ahost) ? ahost : 'http://' + ahost);
+        }
+      } catch (e) { }
       try {
         const sp = auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
         if (sp && sp.catch) sp.catch(function () { });

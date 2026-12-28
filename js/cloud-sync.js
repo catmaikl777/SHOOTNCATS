@@ -2,12 +2,13 @@
    SHOOT'N'CATS — облачное сохранение профиля аккаунта.
    Рыбки и инвентарь уже хранятся в market/users/<uid> (рынок),
    а здесь — опыт, статистика, кейсы, экипировка, история матчей
-   в market/accounts/<uid>/profile (ветка market открыта правилами).
+   в accounts/<uid>/profile. Ветка accounts закрыта правилами:
+   читать и писать её может только владелец (auth.uid == $uid).
    ============================================================ */
 window.CloudSync = (function () {
   'use strict';
 
-  const BASE = 'market/accounts';
+  const BASE = 'accounts';
   const KEY_PREFIX = 'dustyard.cloudsync.v1.';
   const PUSH_DELAY = 1400;
 
@@ -139,24 +140,52 @@ window.CloudSync = (function () {
     starting = (window.NetFB && NetFB.ensureDb ? NetFB.ensureDb() : Promise.reject(new Error('Firebase недоступен')))
       .then(function (database) {
         db = database;
-        return db.ref(BASE + '/' + u + '/profile').once('value');
+        const refNew = db.ref(BASE + '/' + u + '/profile');
+        return refNew.once('value').then(function (snap) {
+          if (snap.exists()) return { snap: snap, legacy: false };
+          // старый путь market/accounts (до закрытия правил) — переносим один раз
+          return db.ref('market/accounts/' + u + '/profile').once('value').then(function (old) {
+            if (old.exists()) return { snap: old, legacy: true };
+            return { snap: snap, legacy: false };
+          }).catch(function () { return { snap: snap, legacy: false }; });
+        });
       })
-      .then(function (snap) {
+      .then(function (res) {
         if (uid !== u) return false;
         starting = null;
         ready = true;
-        const remote = snap.val();
+        const snap = res && res.snap;
+        const legacy = !!(res && res.legacy);
+        const remote = snap && snap.val();
+        const cleanupLegacy = function () {
+          if (!legacy) return Promise.resolve();
+          return db.ref('market/accounts/' + u).remove().catch(function () { });
+        };
+        const migrateNew = function () {
+          if (!legacy) return Promise.resolve(true);
+          return db.ref(BASE + '/' + u + '/profile').set(remote).then(cleanupLegacy).catch(function () {
+            setStatus('НЕ УДАЛОСЬ ПЕРЕНЕСТИ ПРОФИЛЬ', 'bad');
+            return false;
+          });
+        };
         if (remote && typeof remote === 'object') {
           const rAt = Number(remote.updatedAt) || 0;
           if (dirty && metaTs >= rAt) {
             // на этом устройстве есть несохранённые изменения — они новее облака
-            return pushNow();
+            return pushNow().then(function (ok) {
+              if (ok) return cleanupLegacy().then(function () { return true; });
+              return ok;
+            });
           }
           if (!dirty && rAt <= metaTs) {
-            setStatus('ПРОГРЕСС В ОБЛАКЕ АКТУАЛЕН', 'ok');
-            return true;
+            return migrateNew().then(function (ok) {
+              if (ok) setStatus('ПРОГРЕСС В ОБЛАКЕ АКТУАЛЕН', 'ok');
+              return ok;
+            });
           }
-          return applyRemote(remote);
+          const applied = applyRemote(remote);
+          if (legacy && applied) return migrateNew();
+          return applied;
         }
         // первого облачного сохранения ещё нет — переносим текущий прогресс
         return pushNow();

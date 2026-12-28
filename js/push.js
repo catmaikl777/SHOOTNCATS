@@ -2,7 +2,8 @@
    SHOOT'N'CATS — Firebase Cloud Messaging (push на телефон).
    FCM бесплатен; отправку приглашений делает бесплатный
    Cloudflare Worker из папки push-worker/ (см. README).
-   Клиент получает FCM-токен, хранит его в market/social/push/<uid>
+   Клиент получает FCM-токен, хранит его в push/<uid> (ветка закрыта:
+   владелец пишет/читает только свой узел, воркер читает через сервисный аккаунт)
    и просит воркер отправить push другу при приглашении/сообщении.
    Настройки (VAPID-ключ и URL воркера) задаются ТОЛЬКО в коде —
    в js/push-config.js; игроки ничего не настраивают и не меняют.
@@ -10,7 +11,7 @@
 window.Push = (function () {
   'use strict';
 
-  const BASE = 'market/social';
+  const BASE = 'push';
   const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   const UID_KEY = 'dustyard.market.uid.v1';
 
@@ -155,7 +156,7 @@ window.Push = (function () {
     const u = myUid();
     if (!db || !u || !t) return Promise.resolve(false);
     const data = { token: t, ts: Date.now(), ua: String(navigator.userAgent || '').slice(0, 160) };
-    return db.ref(BASE + '/push/' + u + '/' + tokenKey(t)).set(data).then(function () {
+    return db.ref(BASE + '/' + u + '/' + tokenKey(t)).set(data).then(function () {
       return true;
     }).catch(function (e) {
       lastErr = String(e && e.message || e);
@@ -166,7 +167,7 @@ window.Push = (function () {
   function removeTokenEntry(t) {
     const u = myUid();
     if (!db || !u || !t) return Promise.resolve();
-    return db.ref(BASE + '/push/' + u + '/' + tokenKey(t)).remove().catch(function () { });
+    return db.ref(BASE + '/' + u + '/' + tokenKey(t)).remove().catch(function () { });
   }
 
   function doSubscribe() {
