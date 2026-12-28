@@ -1207,6 +1207,28 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 }
 #hud.scoped #reloadBar{top:62%}
 
+/* --- полоса силы броска гранаты --- */
+#nadeCharge{
+  position:absolute;left:50%;top:57%;transform:translateX(-50%);
+  width:min(210px,34vw);height:16px;border-radius:9px;
+  background:rgba(8,11,14,.72);
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 6px 18px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06);
+  overflow:hidden;
+}
+#nadeCharge i{
+  position:absolute;left:0;top:0;bottom:0;width:0%;
+  background:linear-gradient(90deg,#4fb36a,#ffd166 65%,#ff5a2e);
+  box-shadow:0 0 14px rgba(255,157,46,.65);
+  transition:width .04s linear;
+}
+#nadeCharge span{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-size:8px;font-weight:900;letter-spacing:.28em;color:#fff;
+  text-shadow:0 1px 3px rgba(0,0,0,.95);
+}
+#hud.scoped #nadeCharge{top:62%}
+
 /* --- числа урона --- */
 #dmgNumbers{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .dmg-num{

@@ -188,6 +188,7 @@
   const ROUNDS_TOTAL = 5;
   const ROUND_TIME = 240;        // 4 минуты на раунд
   const BUY_TIME = 15;           // закупка в начале раунда
+  const NADE_CHARGE_MAX = 3.0;   // держим кнопку броска до 3 сек — сила броска растёт
   const ROUNDS_TO_WIN = 3;       // best of 5
   const START_MONEY = 800;
   const KILL_MONEY = 300;
@@ -245,6 +246,7 @@
     bomb: null,
     teamWins: { atk: 0, def: 0 },
     scoped: false,
+    nadeCharge: -1,
     shopOpen: false,
     shopCat: 'pistol',
     quality: 1,
@@ -790,6 +792,7 @@
       G._vmPrevYaw = p.yaw;
       G._vmPrevPitch = p.pitch;
       G.vmLookX = 0; G.vmLookY = 0;
+      G.nadeCharge = -1;
       G.camY = p.pos.y + eyeHeight(p);
       G.camera.position.set(p.pos.x, G.camY, p.pos.z);
       hideDeathScreen();
@@ -1396,6 +1399,7 @@
     p.nextShot = 0;
     p.reloading = 0;
     p.fireLatch = false;
+    G.nadeCharge = -1;
     buildViewmodel();
     updateAmmoHud();
     if (changed) netWeaponChanged(id);
@@ -1452,7 +1456,7 @@
   }
   function updateWeapon(dt) {
     const p = G.me;
-    if (!p || p.dead) return;
+    if (!p || p.dead) { G.nadeCharge = -1; return; }
     // активный тип ножа мог смениться после экипировки скина когтей/керамбита
     const kk = activeKnifeId(p);
     if (p.knife !== kk) {
@@ -1476,6 +1480,7 @@
     // в закупке и на итогах раунда стрелять нельзя
     if (G.matchActive && G.phase !== 'live') {
       input.fire = false;
+      G.nadeCharge = -1;
       p.fireLatch = false;
       if (p.reloading > 0) p.reloading = Math.max(0, p.reloading - dt);
       updateScope(dt);
@@ -1498,13 +1503,21 @@
 
     const wNow = currentWeapon();
     if (wNow.throwable) {
-      if (input.fire && G.time >= p.nextShot) {
-        throwGrenade(p);
-        input.fire = false;
+      // заряд броска: пока держим кнопку — сила растёт до максимума за NADE_CHARGE_MAX сек;
+      // отпустили (или тап) — бросок, короткое нажатие летит почти под ноги
+      if (input.fire) {
+        if (G.nadeCharge < 0) G.nadeCharge = 0;
+        G.nadeCharge = Math.min(NADE_CHARGE_MAX, G.nadeCharge + dt);
+      } else if (G.nadeCharge >= 0) {
+        const ch = G.nadeCharge;
+        G.nadeCharge = -1;
+        if (G.time >= p.nextShot) throwGrenade(p, ch);
       }
       updateViewmodel(dt);
       updateScope(dt);
       return;
+    } else {
+      G.nadeCharge = -1;
     }
     if (wNow.melee) {
       if (input.fire && G.time >= p.nextShot) {
@@ -1542,7 +1555,7 @@
     const w = currentWeapon();
     const st = p.weapons[p.weapon];
     if (G.time < p.nextShot) return;
-    if (w.throwable) { throwGrenade(p); return; }
+    if (w.throwable) { throwGrenade(p, 0); return; }
     if (st.ammo <= 0) {
       p.nextShot = G.time + 0.25;
       Snd.empty();
@@ -1745,18 +1758,24 @@
     return group;
   }
 
-  function throwGrenade(p) {
+  function throwGrenade(p, charge) {
     const type = p.nadeType || 'he';
     const g = GRENADES[type];
     if (!g || !p.nadeCount) return;
     p.nadeCount--;
     p.nextShot = G.time + 0.6;
+    // сила броска растёт от времени удержания: тап — почти перед собой, 3 сек — далеко
+    const ch = Math.max(0, Math.min(NADE_CHARGE_MAX, charge || 0));
+    const pw = ch / NADE_CHARGE_MAX;
+    const speed = 4.3 + (20.5 - 4.3) * pw;
+    const lift = 1.1 + (4.6 - 1.1) * pw;
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(G.camera.quaternion);
     const pos = G.camera.position.clone().addScaledVector(dir, 0.45);
     pos.y -= 0.1;
-    const vel = dir.clone().multiplyScalar(13.5);
-    vel.y += 3.4;
+    const vel = dir.clone().multiplyScalar(speed);
+    vel.y += lift;
     vel.x += p.vel.x * 0.5; vel.z += p.vel.z * 0.5;
+    G.nadeCharge = -1;
     const mesh = makeNadeMesh(type);
     mesh.position.copy(pos);
     G.scene.add(mesh);
@@ -2813,6 +2832,17 @@
     G.weaponMesh.rotation.y += lx * 0.045;
     G.weaponMesh.rotation.x += ly * 0.036;
     G.weaponMesh.rotation.z += lx * 0.03;
+
+    // замах гранатой: чем дольше держим, тем сильнее отводим руку для броска
+    if (p.weapon === 'grenade' && G.nadeCharge >= 0) {
+      const ck = Math.max(0, Math.min(1, G.nadeCharge / NADE_CHARGE_MAX));
+      const e = ck * ck * (3 - 2 * ck);
+      G.weaponMesh.position.x += 0.03 * e + Math.sin(G.time * 26) * 0.004 * e;
+      G.weaponMesh.position.y -= 0.05 * e;
+      G.weaponMesh.position.z += 0.08 * e;
+      G.weaponMesh.rotation.x -= 0.4 * e;
+      G.weaponMesh.rotation.z += 0.18 * e;
+    }
 
     // короткий подъём ствола при смене оружия
     if (G.vmDrawT > 0) {
@@ -3890,6 +3920,9 @@
       return;
     }
     if (msg.t === 'ready') {
+      // готовность из другой фазы (лобби / прошлый раунд) не засчитываем
+      const scopeNow = G.state === 'lobby' ? 'lobby' : G.phase;
+      if (msg.sc && msg.sc !== scopeNow) return;
       if (!G.ready) G.ready = {};
       G.ready[msg.f] = !!msg.on;
       const rp = G.players.get(msg.f);
@@ -3897,11 +3930,8 @@
       renderStartButton();
       updateShopReadyLabel();
       if (G.state === 'lobby' && Net.peers) renderLobbyPlayers(Net.peers());
-      // хост может начать бой досрочно, когда готовы все
-      if (isHost() && G.phase === 'buy' && G.matchActive) {
-        const c = readyCount();
-        if (c.total > 0 && c.ready >= c.total) beginLive();
-      }
+      // бой в закупке начинается только когда «В БОЙ» нажали все игроки
+      checkBuyReady();
       return;
     }
     if (msg.t === 'dropReq') {
@@ -4189,6 +4219,10 @@
   function openShop(force) {
     if (!G.me || G.state !== 'play') return;
     if (G.matchActive && G.phase !== 'buy' && !force) return;
+    // снова открыли магазин во время закупки — значит ещё покупаем, снимаем готовность
+    if (G.mode === 'online' && G.matchActive && G.phase === 'buy' && G.ready && G.ready[Net.id]) {
+      setReady(false);
+    }
     G.shopOpen = true;
     const box = $('shop');
     if (box) box.classList.remove('hidden');
@@ -4660,6 +4694,22 @@
         const rf = $('reloadFill');
         const k = Math.max(0, Math.min(1, 1 - p.reloading / w.reload));
         if (rf) rf.style.width = (k * 100).toFixed(1) + '%';
+      }
+    }
+    // полоса силы броска гранаты (пока держим кнопку)
+    const ncb = $('nadeCharge');
+    if (ncb) {
+      const nc = !p.dead && w && w.throwable && G.nadeCharge >= 0;
+      setCls(ncb, 'hidden', !nc);
+      if (nc) {
+        const ncf = $('nadeChargeFill');
+        const k = Math.max(0, Math.min(1, G.nadeCharge / NADE_CHARGE_MAX));
+        if (ncf) {
+          ncf.style.width = (k * 100).toFixed(1) + '%';
+          ncf.style.background = k < 0.34 ? 'linear-gradient(90deg,#4fb36a,#8fd16a)'
+            : k < 0.67 ? 'linear-gradient(90deg,#b9c24f,#ffd166)'
+              : 'linear-gradient(90deg,#ff9d2e,#ff5a2e)';
+        }
       }
     }
     // прицел слегка растворяется при прицеливании
@@ -5924,19 +5974,35 @@
     Net.send({ t: 'ready', f: id, on: on ? 1 : 0, sc: scope || G.phase });
     renderStartButton();
     updateShopReadyLabel();
+    // хост запускает бой, когда готовы все (включая его самого)
+    checkBuyReady();
   }
 
-  // подпись кнопки «В БОЙ» в магазине: у хоста — сколько готовы, у остальных — ждём
+  // готовность в закупке: считаем всех участников комнаты, включая себя и хоста
+  function buyReadyCount() {
+    const out = { ready: 0, total: 0 };
+    const ids = onlineRoster();
+    out.total = ids.length;
+    ids.forEach(function (id) { if (G.ready && G.ready[id]) out.ready++; });
+    return out;
+  }
+
+  // досрочный старт боя в закупке — только когда «В БОЙ» нажали все игроки
+  function checkBuyReady() {
+    if (!isHost() || !G.matchActive || G.phase !== 'buy') return;
+    const c = buyReadyCount();
+    if (c.total > 0 && c.ready >= c.total) beginLive();
+  }
+
+  // подпись кнопки «В БОЙ» в магазине: сколько игроков уже готовы (считая себя)
   function updateShopReadyLabel() {
     const sb = $('shopClose');
     if (!sb) return;
     if (G.mode !== 'online' || G.phase !== 'buy') { sb.textContent = 'В БОЙ'; return; }
-    if (isHost()) {
-      const c = readyCount();
-      sb.textContent = c.total ? 'В БОЙ · ' + c.ready + '/' + c.total : 'В БОЙ';
-    } else {
-      sb.textContent = (G.ready && G.ready[Net.id]) ? 'ЖДЁМ…' : 'В БОЙ';
-    }
+    const c = buyReadyCount();
+    const mine = !!(G.ready && G.ready[Net.id]);
+    const cnt = c.total > 1 ? ' · ' + c.ready + '/' + c.total : '';
+    sb.textContent = mine ? ('ЖДЁМ' + cnt) : ('В БОЙ' + cnt);
   }
 
   function readyCount() {
@@ -6558,6 +6624,7 @@
     window.addEventListener('blur', function () {
       for (const k in keys) delete keys[k];
       input.mz = 0; input.mx = 0; input.fire = false;
+      G.nadeCharge = -1;
       if (G._sbHeld) { G._sbHeld = false; if (!G.sbPinned && G.state === 'play') setScoreboard(false); }
     });
 
@@ -7125,10 +7192,10 @@
     const shopBtn = $('shopClose');
     if (shopBtn) shopBtn.addEventListener('click', function () {
       Snd.ui();
-      // бой начинается одновременно у всех: раннее начало решает только хост,
-      // остальные просто отмечаются готовыми
+      // бой начинается одновременно у всех и только когда «В БОЙ» нажали все:
+      // каждый (включая хоста) отмечается готовым, хост стартует при полном составе
       if (G.mode === 'online') {
-        if (G.phase === 'buy' && !isHost()) {
+        if (G.phase === 'buy') {
           const mine = !!(G.ready && G.ready[Net.id]);
           setReady(!mine);
         } else if (isHost()) beginLive();
