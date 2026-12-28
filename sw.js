@@ -1,5 +1,5 @@
 /* SHOOT'N'CATS — офлайн-кеш оболочки */
-const CACHE = 'shootncats-v76';
+const CACHE = 'shootncats-v77';
 const ASSETS = [
   './',
   './index.html',
@@ -63,6 +63,31 @@ self.addEventListener('fetch', function (e) {
       }).catch(function () {
         return caches.match('./index.html');
       });
+    })
+  );
+});
+
+/* клик по системному уведомлению о приглашении сыграть:
+   фокусируем открытую вкладку и передаём ей действие, либо открываем игру */
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  const data = e.notification.data || {};
+  const action = e.action || 'open';
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      let target = null;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].url && list[i].url.indexOf(self.location.origin) === 0) { target = list[i]; break; }
+      }
+      if (target) {
+        return target.focus().then(function () {
+          try { target.postMessage({ t: 'invite', action: action, from: data.from || '', room: data.room || '' }); } catch (err) { }
+        });
+      }
+      const url = (action === 'accept' && data.room)
+        ? ('./?room=' + encodeURIComponent(data.room))
+        : './';
+      if (self.clients.openWindow) return self.clients.openWindow(url);
     })
   );
 });

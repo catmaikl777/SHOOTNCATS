@@ -39,8 +39,11 @@ window.Social = (function () {
     active: null,
     invites: {},       // from -> { from, name, room, ts }
     found: null,
-    lastRead: {}
+    lastRead: {},
+    notify: true       // системные уведомления на телефон (при разрешении браузера)
   };
+  // уже показанные приглашения, чтобы не уведомлять повторно об одном и том же
+  const notifiedInvites = {};
 
   // подписки на друзей: fid -> { cardOff, presOff, chatOff }
   const friendSubs = {};
@@ -61,11 +64,170 @@ window.Social = (function () {
       if (raw) {
         const s = JSON.parse(raw);
         if (s && s.lastRead && typeof s.lastRead === 'object') state.lastRead = s.lastRead;
+        if (s && s.notify === false) state.notify = false;
       }
     } catch (e) { }
   }
   function saveLocal() {
-    try { localStorage.setItem(LOCAL_KEY, JSON.stringify({ lastRead: state.lastRead })); } catch (e) { }
+    try {
+      localStorage.setItem(LOCAL_KEY, JSON.stringify({ lastRead: state.lastRead, notify: state.notify !== false }));
+    } catch (e) { }
+  }
+
+  // ============================================================
+  //  СИСТЕМНЫЕ УВЕДОМЛЕНИЯ НА ТЕЛЕФОН
+  // ============================================================
+  function notifyPerm() {
+    try {
+      if (typeof Notification === 'undefined') return 'unsupported';
+      return Notification.permission || 'default';
+    } catch (e) { return 'unsupported'; }
+  }
+
+  function askNotifyPerm() {
+    return new Promise(function (resolve) {
+      try {
+        if (typeof Notification === 'undefined' || !Notification.requestPermission) { resolve('unsupported'); return; }
+        const r = Notification.requestPermission(function (res) { resolve(res || Notification.permission); });
+        if (r && typeof r.then === 'function') {
+          r.then(function (res) { resolve(res || Notification.permission); }, function () { resolve(Notification.permission); });
+        }
+      } catch (e) { resolve(notifyPerm()); }
+    });
+  }
+
+  // показать системное уведомление (через service worker, иначе обычным Notification)
+  function systemNotify(title, body, data) {
+    if (notifyPerm() !== 'granted' || state.notify === false) return false;
+    data = data || {};
+    const opts = {
+      body: body || '',
+      icon: 'icons/icon-192.png',
+      badge: 'icons/icon-192.png',
+      tag: data.tag || ('sc-' + (data.from || Date.now())),
+      renotify: true,
+      vibrate: [180, 90, 180, 90, 260],
+      data: data
+    };
+    if (data.room) {
+      opts.actions = [
+        { action: 'accept', title: 'ПРИНЯТЬ' },
+        { action: 'decline', title: 'ОТКЛОНИТЬ' }
+      ];
+    }
+    try { if (navigator.vibrate) navigator.vibrate(opts.vibrate); } catch (e) { }
+    function fallback() {
+      try {
+        const n = new Notification(title, { body: opts.body, icon: opts.icon, tag: opts.tag, vibrate: opts.vibrate, data: data });
+        n.onclick = function () {
+          try { window.focus(); } catch (e) { }
+          try { n.close(); } catch (e) { }
+        };
+      } catch (e) { }
+    }
+    function viaSw(reg) {
+      const o1 = Object.assign({}, opts);
+      try {
+        const p = reg.showNotification(title, o1);
+        if (p && typeof p.catch === 'function') {
+          p.catch(function () {
+            // некоторые браузеры не понимают actions — пробуем без них
+            try {
+              const o2 = Object.assign({}, opts);
+              delete o2.actions;
+              reg.showNotification(title, o2).catch(fallback);
+            } catch (e) { fallback(); }
+          });
+        }
+      } catch (e) {
+        try {
+          const o2 = Object.assign({}, opts);
+          delete o2.actions;
+          reg.showNotification(title, o2).catch(fallback);
+        } catch (e2) { fallback(); }
+      }
+    }
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+        navigator.serviceWorker.getRegistration().then(function (reg) {
+          if (reg && reg.showNotification) viaSw(reg);
+          else fallback();
+        }).catch(fallback);
+      } else fallback();
+    } catch (e) { fallback(); }
+    return true;
+  }
+
+  function updateNotifyUi() {
+    const b = $('frNotifyBtn');
+    const h = $('frNotifyHint');
+    if (!b) return;
+    const perm = notifyPerm();
+    if (perm === 'unsupported') {
+      b.disabled = true;
+      b.classList.remove('on');
+      b.textContent = '🔔 УВЕДОМЛЕНИЯ НЕДОСТУПНЫ';
+      if (h) h.textContent = 'Браузер не поддерживает системные уведомления';
+      return;
+    }
+    b.disabled = false;
+    if (perm === 'denied') {
+      b.classList.remove('on');
+      b.textContent = '🔔 УВЕДОМЛЕНИЯ ЗАПРЕЩЕНЫ';
+      if (h) h.textContent = 'Разрешите уведомления для сайта в настройках браузера';
+      return;
+    }
+    const on = perm === 'granted' && state.notify !== false;
+    b.classList.toggle('on', on);
+    b.textContent = on ? '🔔 УВЕДОМЛЕНИЯ ВКЛ' : '🔔 ВКЛЮЧИТЬ УВЕДОМЛЕНИЯ';
+    if (h) {
+      h.textContent = perm === 'granted'
+        ? (on ? 'Придут на телефон, когда друг позовёт сыграть' : 'Выключены — нажмите, чтобы включить снова')
+        : 'Нажмите, чтобы разрешить уведомления о приглашениях сыграть';
+    }
+  }
+
+  function toggleNotify() {
+    const perm = notifyPerm();
+    if (perm === 'unsupported') { toast('Браузер не поддерживает уведомления', true); updateNotifyUi(); return; }
+    if (perm === 'denied') { toast('Уведомления запрещены в настройках браузера', true); updateNotifyUi(); return; }
+    if (perm === 'granted') {
+      state.notify = state.notify === false;
+      saveLocal();
+      updateNotifyUi();
+      ui();
+      toast(state.notify ? 'Уведомления включены' : 'Уведомления выключены');
+      return;
+    }
+    askNotifyPerm().then(function (res) {
+      state.notify = res === 'granted';
+      saveLocal();
+      updateNotifyUi();
+      if (res === 'granted') {
+        ui();
+        toast('Уведомления включены');
+        systemNotify('SHOOT\'N\'CATS', 'Уведомления включены — сюда придёт приглашение сыграть от друга', { tag: 'sc-test' });
+      } else {
+        toast('Уведомления не разрешены', true);
+      }
+    });
+  }
+
+  function notifyNewInvites() {
+    const list = validInvites();
+    const now = Date.now();
+    Object.keys(notifiedInvites).forEach(function (k) {
+      if (now - notifiedInvites[k] > INVITE_TTL * 2) delete notifiedInvites[k];
+    });
+    list.forEach(function (iv) {
+      const key = iv.from + '|' + iv.ts + '|' + iv.room;
+      if (notifiedInvites[key]) return;
+      notifiedInvites[key] = now;
+      const name = iv.name || cardOf(iv.from).name || 'ДРУГ';
+      systemNotify('Приглашение сыграть', name + ' зовёт в комнату ' + iv.room, {
+        from: iv.from, room: iv.room, ts: iv.ts, tag: 'invite-' + iv.from
+      });
+    });
   }
 
   function pairKey(a, b) {
@@ -230,6 +392,7 @@ window.Social = (function () {
     // приглашения сыграть
     on(db.ref(BASE + '/invites/' + uid), 'value', function (snap) {
       state.invites = snap.val() || {};
+      notifyNewInvites();
       refreshInviteBanner();
       updateBadge();
     });
@@ -287,6 +450,13 @@ window.Social = (function () {
             (!prevLast || (chat.last.ts || 0) > (prevLast.ts || 0)) &&
             (chat.last.ts || 0) > lr && ready) {
           ui();
+          // если вкладка свёрнута/экран телефона погашен — показать системное уведомление
+          if (document.hidden) {
+            const nm = cardOf(fid).name || 'ДРУГ';
+            systemNotify('Сообщение от ' + nm, String(chat.last.t || '').slice(0, 120), {
+              from: fid, tag: 'msg-' + fid, kind: 'msg'
+            });
+          }
         }
         renderFriends();
         updateBadge();
@@ -508,12 +678,10 @@ window.Social = (function () {
     }).catch(function () { toast('Не удалось отправить приглашение', true); });
   }
 
-  function acceptInvite(from) {
-    const iv = state.invites && state.invites[from];
-    if (!iv || !iv.room) return;
-    const room = iv.room;
-    if (db) db.ref(BASE + '/invites/' + uid + '/' + from).remove().catch(function () { });
-    state.invites[from] = null;
+  function acceptInviteRoom(from, room) {
+    if (!room) return;
+    if (from && db) db.ref(BASE + '/invites/' + uid + '/' + from).remove().catch(function () { });
+    if (from && state.invites) state.invites[from] = null;
     refreshInviteBanner();
     updateBadge();
     if (window.Game && Game._socialJoinRoom) {
@@ -521,6 +689,12 @@ window.Social = (function () {
     } else {
       toast('Комната: ' + room);
     }
+  }
+
+  function acceptInvite(from) {
+    const iv = state.invites && state.invites[from];
+    if (!iv || !iv.room) return;
+    acceptInviteRoom(from, iv.room);
   }
 
   function declineInvite(from) {
@@ -720,6 +894,7 @@ window.Social = (function () {
     renderChat();
     updateBadge();
     refreshInviteBanner();
+    updateNotifyUi();
   }
 
   function open() {
@@ -811,7 +986,23 @@ window.Social = (function () {
       if (from) declineInvite(from);
     });
 
+    // кнопка системных уведомлений на телефон
+    const notifyBtn = $('frNotifyBtn');
+    if (notifyBtn) notifyBtn.addEventListener('click', function () { toggleNotify(); });
+
+    // действия из системного уведомления (service worker -> страница)
+    if (navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+      navigator.serviceWorker.addEventListener('message', function (ev) {
+        const d = ev && ev.data;
+        if (!d || d.t !== 'invite') return;
+        if (d.action === 'accept' && d.room) acceptInviteRoom(d.from || '', d.room);
+        else if (d.action === 'decline' && d.from) declineInvite(d.from);
+      });
+    }
+    document.addEventListener('visibilitychange', function () { updateNotifyUi(); });
+
     // подключаемся в фоне, чтобы ловить приглашения и сообщения с любого экрана
+    updateNotifyUi();
     setTimeout(function () { start(); }, 900);
   }
 
