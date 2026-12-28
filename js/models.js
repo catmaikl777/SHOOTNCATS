@@ -158,7 +158,7 @@ window.Models = (function () {
     return {
       c: c,
       fur: furMaterial(c.fur),
-      belly: furMaterial(c.belly),
+      belly: noSh(furMaterial(c.belly)),
       ear: noSh(new THREE.MeshStandardMaterial({ color: c.ear, roughness: 0.85, metalness: 0 })),
       eye: noSh(new THREE.MeshStandardMaterial({ color: c.eye, emissive: c.eye, emissiveIntensity: 0.55, roughness: 0.22, metalness: 0 })),
       pupil: noSh(new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.2, metalness: 0 })),
@@ -1233,11 +1233,13 @@ window.Models = (function () {
     // мелкие детали (глаза, усы, когти, ремешки, пряжки) не рисуем в карту
     // теней и не заставляем их шейдеры читать теневую карту — силуэт кота
     // не меняется, а вызовов в проходе теней становится заметно меньше
+    const detailMeshes = [];
     root.traverse(function (o) {
       if (!o.isMesh) return;
       const ns = o.material && o.material.userData && o.material.userData.noShadow;
-      if (ns) { o.castShadow = false; o.receiveShadow = false; }
+      if (ns) { o.castShadow = false; o.receiveShadow = false; detailMeshes.push(o); }
     });
+    root.userData.detailMeshes = detailMeshes;
     // на Android хвост из 7 сегментов даёт 8 лишних вызовов в карту теней;
     // его тонкая тень почти не читается, поэтому на мобильных её не рисуем
     if (window.__IS_ANDROID__ && root.userData.parts && root.userData.parts.tailSegs) {
@@ -1269,7 +1271,7 @@ window.Models = (function () {
     if (w) {
       w.scale.setScalar(k === 'claws' ? 1.16 : k === 'karambit' ? 1.1 : isKnife ? 1.08 : 0.95);
       w.position.set(0, isKnife ? 0.05 : 0, isKnife ? 0.07 : -0.06);
-      w.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
+      w.traverse(function (o) { if (o.isMesh) o.castShadow = !window.__IS_ANDROID__; });
       mount.add(w);
       parts.weaponModel = w;
     }

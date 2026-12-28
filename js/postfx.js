@@ -9,7 +9,7 @@ window.PostFX = (function () {
   let renderer = null, scene = null, camera = null;
   let rtScene = null, rtA = null, rtB = null;
   let quadScene = null, quadCam = null, quad = null;
-  let matGrade = null, matBright = null, matBlur = null, matComp = null;
+  let matGrade = null, matGradeFast = null, matBright = null, matBlur = null, matComp = null;
   let enabled = false, mode = 'off'; // off | grade | bloom
   let msaa = 0, bloomPasses = 2;
   let w = 1, h = 1, dpr = 1;
@@ -82,6 +82,38 @@ window.PostFX = (function () {
     '  float vig = smoothstep(0.95, 0.25, r2 * uVig);',
     '  c *= mix(0.74, 1.0, vig);',
     // зерно: в светах слабее, в тенях заметнее; оно же служит дизерингом
+    '  float l = dot(c, vec3(0.299, 0.587, 0.114));',
+    '  float g = hash(uv * uRes + uTime) - 0.5;',
+    '  c += g * max(uGrain, 1.0 / 255.0) * (1.0 - 0.55 * l);',
+    '  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);',
+    '}'
+  ].join('\n');
+
+  // Android: тот же грейд, виньетка, зерно и резкость, но без трёх отсчётов
+  // хроматической аберрации — на телефоне она почти не видна, зато это
+  // 5 выборок текстуры на пиксель вместо 7 в полноэкранном проходе
+  const FRAG_GRADE_FAST = [
+    'uniform sampler2D tDiffuse;',
+    'uniform vec2 uRes;',
+    'uniform float uTime;',
+    'uniform float uVig;',
+    'uniform float uGrain;',
+    'varying vec2 vUv;',
+    'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+    COMMON,
+    'void main(){',
+    '  vec2 uv = vUv;',
+    '  vec2 px = 1.0 / uRes;',
+    '  vec2 d = uv - 0.5;',
+    '  float r2 = dot(d, d);',
+    '  vec3 c = texture2D(tDiffuse, uv).rgb;',
+    '  vec3 n = texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb',
+    '         + texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb;',
+    '  c += (c - n * 0.25) * 0.22;',
+    '  c = toSRGB(max(c, vec3(0.0)));',
+    '  c = gradeColor(c);',
+    '  float vig = smoothstep(0.95, 0.25, r2 * uVig);',
+    '  c *= mix(0.74, 1.0, vig);',
     '  float l = dot(c, vec3(0.299, 0.587, 0.114));',
     '  float g = hash(uv * uRes + uTime) - 0.5;',
     '  c += g * max(uGrain, 1.0 / 255.0) * (1.0 - 0.55 * l);',
@@ -222,6 +254,7 @@ window.PostFX = (function () {
     quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
     matGrade = makeQuad(FRAG_GRADE).material;
+    matGradeFast = makeQuad(FRAG_GRADE_FAST).material;
     matBright = makeQuad(FRAG_BRIGHT).material;
     matBlur = makeQuad(FRAG_BLUR).material;
     matComp = makeQuad(FRAG_COMP).material;
@@ -251,7 +284,7 @@ window.PostFX = (function () {
     const hh = Math.max(1, Math.round(h / 2));
     rtA = makeTarget(hw, hh, false, 0);
     rtB = makeTarget(hw, hh, false, 0);
-    [matGrade, matBright, matBlur, matComp].forEach(function (m) {
+    [matGrade, matGradeFast, matBright, matBlur, matComp].forEach(function (m) {
       if (m && m.uniforms.uRes) m.uniforms.uRes.value.set(w, h);
     });
     if (matBlur) matBlur.uniforms.uRes.value.set(hw, hh);
@@ -270,7 +303,7 @@ window.PostFX = (function () {
   function setStyle(name) {
     styleName = STYLES[name] ? name : 'default';
     style = STYLES[styleName];
-    [matGrade, matComp].forEach(function (m) {
+    [matGrade, matGradeFast, matComp].forEach(function (m) {
       if (!m) return;
       m.uniforms.uShadowTint.value.fromArray(style.shadow);
       m.uniforms.uHighTint.value.fromArray(style.high);
@@ -322,11 +355,12 @@ window.PostFX = (function () {
       matComp.uniforms.uGrain.value = style.grain;
       pass(matComp, null);
     } else {
-      matGrade.uniforms.tDiffuse.value = rtScene.texture;
-      matGrade.uniforms.uTime.value = t;
-      matGrade.uniforms.uVig.value = style.vig;
-      matGrade.uniforms.uGrain.value = style.grain + 0.004;
-      pass(matGrade, null);
+      const gm = (window.__IS_ANDROID__ && matGradeFast) ? matGradeFast : matGrade;
+      gm.uniforms.tDiffuse.value = rtScene.texture;
+      gm.uniforms.uTime.value = t;
+      gm.uniforms.uVig.value = style.vig;
+      gm.uniforms.uGrain.value = style.grain + 0.004;
+      pass(gm, null);
     }
     r.setRenderTarget(null);
     return true;

@@ -367,6 +367,7 @@
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
+      defines: G.isAndroid ? { ANDROID_SKY: 1 } : {},
       uniforms: {
         top: { value: new THREE.Color(0x79a6d8) },
         mid: { value: new THREE.Color(0xe7d3aa) },
@@ -398,6 +399,11 @@
         '  for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + vec2(17.1, 3.7); a *= 0.5; }',
         '  return v;',
         '}',
+        'float fbmLow(vec2 p){',
+        '  float v = 0.0, a = 0.5;',
+        '  for (int i = 0; i < 2; i++) { v += a * noise(p); p = p * 2.03 + vec2(17.1, 3.7); a *= 0.5; }',
+        '  return v;',
+        '}',
         'void main(){',
         '  vec3 dir = normalize(vDir);',
         '  float h = clamp(dir.y, -1.0, 1.0);',
@@ -419,7 +425,11 @@
         '    vec2 p = dir.xz / (dir.y + 0.28) * 1.55;',
         '    p += vec2(uTime * 0.006, uTime * 0.0022);',
         '    float f = fbm(p);',
+        '#ifdef ANDROID_SKY',
+        '    float f2 = fbmLow(p * 2.25 + 4.0);',
+        '#else',
         '    float f2 = fbm(p * 2.25 + 4.0);',
+        '#endif',
         '    float cl = smoothstep(0.48, 0.82, f * 0.72 + f2 * 0.28);',
         '    cl *= smoothstep(0.015, 0.16, dir.y);',
         '    vec3 cloudCol = mix(mid * 0.82, sunCol, 0.32 + 0.34 * sd);',
@@ -2972,6 +2982,21 @@
 
   function updateRemoteModel(p, dt) {
     if (!p.model) return;
+    // Android LOD: дальше 12 м мелкие детали (глаза, усы, когти, ремешки)
+    // меньше пикселя — не тратим на них draw call'ы; вблизи всё на месте
+    if (window.__IS_ANDROID__) {
+      const dm = p.model.userData && p.model.userData.detailMeshes;
+      if (dm && dm.length) {
+        const dx = p.pos.x - G.camera.position.x;
+        const dy = p.pos.y - G.camera.position.y;
+        const dz = p.pos.z - G.camera.position.z;
+        const hide = (dx * dx + dy * dy + dz * dz) > 144;
+        if (p._detailHidden !== hide) {
+          p._detailHidden = hide;
+          for (let i = 0; i < dm.length; i++) dm[i].visible = !hide;
+        }
+      }
+    }
     if (p.dead) {
       p.deathT += dt;
       const k = Math.min(1, p.deathT / 0.45);
@@ -6348,10 +6373,10 @@
       // (в фоновой вкладке rAF тормозится браузером — не штрафуем разрешение)
       if (G.state === 'play' && G.quality >= 1 && !G.paused && !document.hidden) {
         G.perfT = (G.perfT || 0) + G.fpsAcc;
-        G.perfSlow = (G.perfSlow || 0) + (fps < 42 ? 1 : 0);
+        G.perfSlow = (G.perfSlow || 0) + (fps < 50 ? 1 : 0);
         G.perfFast = (G.perfFast || 0) + (fps > 56 ? 1 : 0);
         G.perfN = (G.perfN || 0) + 1;
-        if (G.perfT >= 2.2) {
+        if (G.perfT >= 1.6) {
           const slowK = G.perfSlow / Math.max(1, G.perfN);
           const fastK = G.perfFast / Math.max(1, G.perfN);
           let sc = G.adaptiveScale || 1;
@@ -6359,16 +6384,16 @@
           // адаптация только разрешением: постобработка, bloom и тени остаются
           // включёнными весь бой (их набор задаёт выбранное качество в настройках)
           if (slowK > 0.5 && sc > floorSc) {
-            sc = Math.max(floorSc, sc - 0.1);
+            sc = Math.max(floorSc, sc - 0.12);
             updatePixelRatio(sc);
           } else if (fastK > 0.7 && sc < 1) {
             sc = Math.min(1, sc + 0.05);
             updatePixelRatio(sc);
           }
-          // если и минимального разрешения не хватает — реже перерисовываем
-          // карту теней (тени остаются включёнными, кадры ровнее)
+          // при просадке реже перерисовываем карту теней (тени остаются
+          // включёнными, а кадры идут ровнее); при запасе возвращаем частоту
           if (G.isAndroid && G.shadowThrottle) {
-            if (slowK > 0.5 && sc <= floorSc + 0.001) G.shadowEvery = 3;
+            if (slowK > 0.5) G.shadowEvery = 3;
             else if (fastK > 0.7) G.shadowEvery = 2;
           }
           G.perfT = 0; G.perfN = 0; G.perfSlow = 0; G.perfFast = 0;
@@ -6928,7 +6953,7 @@
     // Android-устройства уступают iPhone по пропускной способности пикселей:
     // им — пониженное разрешение и облегчённая постобработка; iPhone/ПК — как раньше
     const pr = android
-      ? (q === 0 ? 0.6 : q === 1 ? Math.min(dpr, 0.85) : q === 2 ? Math.min(Math.max(dpr, 0.9), 1.15) : Math.min(Math.max(dpr, 1.0), 1.35))
+      ? (q === 0 ? 0.6 : q === 1 ? Math.min(dpr, 0.85) : q === 2 ? Math.min(Math.max(dpr, 0.9), 1.0) : Math.min(Math.max(dpr, 1.0), 1.25))
       : (q === 0 ? 0.6
         : q === 1 ? Math.min(dpr, G.isMobile ? 1.0 : 1.25)
         : q === 2 ? (G.isMobile ? Math.min(Math.max(dpr, 1.0), 1.6) : Math.min(Math.max(dpr, 1.5), 2))
@@ -6951,7 +6976,7 @@
     // на телефоне высокое качество сохраняет тени, но карта теней меньше десктопной;
     // Android — ещё компактнее, чтобы тень не съедала кадры
     const shadowSize = android
-      ? (q >= 2 ? 1024 : q >= 1 ? 512 : cfg.shadowSize)
+      ? (q >= 3 ? 1024 : q >= 2 ? 768 : q >= 1 ? 512 : cfg.shadowSize)
       : (G.isMobile ? (q >= 3 ? 1536 : q >= 2 ? 1024 : cfg.shadowSize) : cfg.shadowSize);
     G.sun.shadow.mapSize.set(shadowSize, shadowSize);
     if (G.sun.shadow.map) {
