@@ -4,11 +4,12 @@
    Cloudflare Worker из папки push-worker/ (см. README).
    Клиент получает FCM-токен, хранит его в market/social/push/<uid>
    и просит воркер отправить push другу при приглашении/сообщении.
+   Настройки (VAPID-ключ и URL воркера) задаются ТОЛЬКО в коде —
+   в js/push-config.js; игроки ничего не настраивают и не меняют.
    ============================================================ */
 window.Push = (function () {
   'use strict';
 
-  const LOCAL_KEY = 'dustyard.push.v1';
   const BASE = 'market/social';
   const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   const UID_KEY = 'dustyard.market.uid.v1';
@@ -23,7 +24,6 @@ window.Push = (function () {
   let subPromise = null;
   let enabledPref = false;
   let lastErr = '';
-  let bound = false;
 
   function $(id) { return document.getElementById(id); }
 
@@ -43,22 +43,11 @@ window.Push = (function () {
   function hasWorker() { return !!cfg.workerUrl; }
   function isActive() { return !!(token && hasVapid() && notifyPerm() === 'granted'); }
 
-  function loadDefaults() {
+  // единственный источник настроек — код (js/push-config.js)
+  function loadCodeConfig() {
     const p = window.PUSH_CONFIG || {};
-    if (p.vapidKey) cfg.vapidKey = String(p.vapidKey).trim();
-    if (p.workerUrl) cfg.workerUrl = String(p.workerUrl).trim().replace(/\/+$/, '');
-  }
-  function loadLocal() {
-    try {
-      const raw = localStorage.getItem(LOCAL_KEY);
-      if (!raw) return;
-      const s = JSON.parse(raw);
-      if (s && typeof s.vapidKey === 'string' && s.vapidKey.trim()) cfg.vapidKey = s.vapidKey.trim();
-      if (s && typeof s.workerUrl === 'string' && s.workerUrl.trim()) cfg.workerUrl = s.workerUrl.trim().replace(/\/+$/, '');
-    } catch (e) { }
-  }
-  function saveLocal() {
-    try { localStorage.setItem(LOCAL_KEY, JSON.stringify({ vapidKey: cfg.vapidKey, workerUrl: cfg.workerUrl })); } catch (e) { }
+    cfg.vapidKey = String(p.vapidKey || '').trim();
+    cfg.workerUrl = String(p.workerUrl || '').trim().replace(/\/+$/, '');
   }
 
   function myUid() {
@@ -127,52 +116,26 @@ window.Push = (function () {
     });
   }
 
-  function loadRemoteCfg() {
-    if (!db) return Promise.resolve();
-    return db.ref(BASE + '/config/push').once('value').then(function (snap) {
-      const v = snap.val();
-      if (!v || typeof v !== 'object') return;
-      let changed = false;
-      if (typeof v.vapidKey === 'string' && v.vapidKey.trim() && v.vapidKey.trim() !== cfg.vapidKey) {
-        cfg.vapidKey = v.vapidKey.trim(); changed = true;
-      }
-      if (typeof v.workerUrl === 'string' && v.workerUrl.trim().replace(/\/+$/, '') !== cfg.workerUrl) {
-        cfg.workerUrl = v.workerUrl.trim().replace(/\/+$/, ''); changed = true;
-      }
-      if (changed) saveLocal();
-    }).catch(function () { });
-  }
-
-  function syncInputs() {
-    const a = $('pushVapidInput');
-    if (a && document.activeElement !== a) a.value = cfg.vapidKey || '';
-    const b = $('pushWorkerInput');
-    if (b && document.activeElement !== b) b.value = cfg.workerUrl || '';
-  }
-
   function statusLine() {
-    if (!isSupported()) return { text: 'FCM: браузер не поддерживает push', kind: 'bad' };
+    if (!isSupported()) return { text: 'Push-уведомления: не поддерживаются браузером', kind: 'bad' };
     const perm = notifyPerm();
     if (!hasVapid()) {
-      return { text: 'FCM: не настроено — нужен публичный VAPID-ключ (и URL push-воркера) из инструкции README', kind: '' };
+      return { text: 'Push-уведомления (FCM): не подключены в этой сборке', kind: '' };
     }
-    if (perm === 'denied') return { text: 'FCM: уведомления запрещены в настройках браузера', kind: 'bad' };
-    if (perm !== 'granted') return { text: 'FCM: настроено — нажмите «ВКЛЮЧИТЬ УВЕДОМЛЕНИЯ» во вкладке «Друзья»', kind: 'wait' };
+    if (perm === 'denied') return { text: 'Уведомления запрещены в настройках браузера', kind: 'bad' };
+    if (perm !== 'granted') return { text: 'Нажмите «ВКЛЮЧИТЬ УВЕДОМЛЕНИЯ», чтобы подключить push', kind: 'wait' };
     if (token) {
       return {
-        text: 'FCM активен · push придут, даже если браузер закрыт' + (hasWorker() ? '' : ' (для отправки укажите URL push-воркера)'),
+        text: 'FCM активен · push придут, даже если браузер закрыт' + (hasWorker() ? '' : ' (отправка пока не настроена)'),
         kind: hasWorker() ? 'ok' : 'wait'
       };
     }
-    if (lastErr) return { text: 'FCM: ошибка — ' + lastErr, kind: 'bad' };
+    if (lastErr) return { text: 'FCM: ошибка подключения — ' + lastErr, kind: 'bad' };
     return { text: 'FCM: подключение…', kind: 'wait' };
   }
 
   function updateUi() {
-    syncInputs();
     const st = statusLine();
-    const a = $('pushStatus');
-    if (a) { a.textContent = st.text; a.className = 'fb-status ' + st.kind; }
     const b = $('frPushStatus');
     if (b) {
       b.textContent = st.text;
@@ -274,14 +237,8 @@ window.Push = (function () {
 
   function init() {
     if (initing) return initing;
-    cfg.vapidKey = '';
-    cfg.workerUrl = '';
-    loadDefaults();
-    loadLocal();
-    bindUi();
+    loadCodeConfig();
     initing = ensureDb().then(function () {
-      return loadRemoteCfg();
-    }).then(function () {
       return ensureSdk();
     }).then(function () {
       ensureApp();
@@ -331,56 +288,6 @@ window.Push = (function () {
     } catch (e) { }
   }
 
-  function bindUi() {
-    if (bound) return;
-    bound = true;
-    const btn = $('pushSaveBtn');
-    if (btn) btn.addEventListener('click', function () {
-      if (window.Snd && Snd.ui) Snd.ui();
-      const v = $('pushVapidInput') ? $('pushVapidInput').value : '';
-      const w = $('pushWorkerInput') ? $('pushWorkerInput').value : '';
-      saveConfig(v, w).then(function () {
-        const st = statusLine();
-        if ($('pushStatus')) { $('pushStatus').textContent = st.text; $('pushStatus').className = 'fb-status ' + st.kind; }
-      });
-    });
-    const va = $('pushVapidInput');
-    if (va) va.addEventListener('change', function () {
-      cfg.vapidKey = String(va.value || '').trim();
-      saveLocal();
-      updateUi();
-    });
-    const wa = $('pushWorkerInput');
-    if (wa) wa.addEventListener('change', function () {
-      cfg.workerUrl = String(wa.value || '').trim().replace(/\/+$/, '');
-      saveLocal();
-      updateUi();
-    });
-  }
-
-  function saveConfig(vapidKey, workerUrl) {
-    cfg.vapidKey = String(vapidKey || '').trim();
-    cfg.workerUrl = String(workerUrl || '').trim().replace(/\/+$/, '');
-    saveLocal();
-    syncInputs();
-    updateUi();
-    const jobs = [];
-    if (db) {
-      jobs.push(db.ref(BASE + '/config/push').set({
-        vapidKey: cfg.vapidKey,
-        workerUrl: cfg.workerUrl,
-        updatedAt: Date.now()
-      }).catch(function () { }));
-    }
-    return Promise.all(jobs).then(function () {
-      updateUi();
-      if (enabledPref && hasVapid() && notifyPerm() === 'granted') {
-        return doSubscribe().then(function () { updateUi(); return true; });
-      }
-      return true;
-    });
-  }
-
   function sendTo(toUid, payload) {
     if (!hasWorker() || !toUid || !/^u\d{8}$/.test(String(toUid))) return Promise.resolve(false);
     if (!payload || typeof payload !== 'object') return Promise.resolve(false);
@@ -399,8 +306,6 @@ window.Push = (function () {
     init: init,
     sync: sync,
     sendTo: sendTo,
-    saveConfig: saveConfig,
-    updateUi: updateUi,
     isSupported: isSupported,
     isActive: isActive,
     isConfigured: hasVapid,

@@ -10,9 +10,8 @@
 1. **VAPID-ключ (публичный).**
    Firebase Console → ⚙ Project settings → **Cloud Messaging** → блок
    **Web Push certificates** → **Generate key pair**. Скопируйте публичный ключ (начинается с `B…`).
-   Вставьте его в игре: **Настройки → УВЕДОМЛЕНИЯ НА ТЕЛЕФОН (FCM) → VAPID-КЛЮЧ** (или в
-   `js/push-config.js`). Настройки сохраняются в `market/social/config/push` и подхватываются
-   на всех устройствах.
+   Он вписывается **только в код** — в `js/push-config.js` (поле `vapidKey`). В интерфейсе игры
+   для игроков настроек нет: адреса и ключи игроки не видят и не меняют.
 
 2. **Сервисный аккаунт Firebase (секрет — только для воркера!).**
    Firebase Console → ⚙ Project settings → **Service accounts** → **Generate new private key** —
@@ -29,9 +28,9 @@
    (в PowerShell: `Get-Content путь\к\файлу.json -Raw | npx wrangler secret put FIREBASE_SERVICE_ACCOUNT`).
    `wrangler deploy` выведет адрес вида `https://shootncats-push.<аккаунт>.workers.dev`.
 
-4. В игре: **Настройки → УВЕДОМЛЕНИЯ НА ТЕЛЕФОН (FCM)** → вставьте **URL PUSH-WORKER**
-   (например `https://shootncats-push.ваш-аккаунт.workers.dev`) и нажмите
-   **СОХРАНИТЬ НАСТРОЙКИ PUSH**. Затем откройте **Друзья** → **🔔 ВКЛЮЧИТЬ УВЕДОМЛЕНИЯ**.
+4. **Вписать URL воркера в код**: `js/push-config.js` → `workerUrl: 'https://shootncats-push.<аккаунт>.workers.dev'`,
+   затем закоммитить и запушить. Игрокам ничего настраивать не нужно — после обновления они просто
+   открывают **Друзья** → **🔔 ВКЛЮЧИТЬ УВЕДОМЛЕНИЯ**.
 
 ## Как это работает
 

@@ -87,11 +87,10 @@
   Клиент (`js/push.js`) получает FCM-токен через `firebase-messaging-compat`, хранит его в
   `market/social/push/<uid>/<ключ>` и при приглашении/сообщении просит воркер отправить
   data-only push (FCM HTTP v1). Фоновый обработчик `onBackgroundMessage` встроен в `sw.js`.
-  Чтобы включить: сгенерируйте публичный VAPID-ключ (Firebase Console → Project settings →
-  Cloud Messaging → Web Push certificates) и вставьте его вместе с URL воркера в
-  **Настройки → УВЕДОМЛЕНИЯ НА ТЕЛЕФОН (FCM)** (или в `js/push-config.js`) — настройки
-  сохраняются в `market/social/config/push` для всех устройств. Воркер разворачивается по
-  инструкции `push-worker/README.md` (сервисный аккаунт Firebase хранится только в секретах
+  Публичный VAPID-ключ (Firebase Console → Project settings → Cloud Messaging → Web Push
+  certificates) и URL воркера задаются **только в коде** — в `js/push-config.js`; в интерфейсе
+  для игроков этих настроек нет, они ничего не меняют и не настраивают. Воркер разворачивается
+  по инструкции `push-worker/README.md` (сервисный аккаунт Firebase хранится только в секретах
   Cloudflare Worker, в репозиторий и клиент не попадает). Пока VAPID-ключ не задан,
   работают локальные уведомления при открытой в фоне вкладке.
 - Онлайн: лобби, комнаты и сигналинг — Firebase Realtime Database (публичный MQTT остаётся
