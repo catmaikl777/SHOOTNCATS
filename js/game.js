@@ -1184,6 +1184,82 @@
   // ============================================================
   //  ОРУЖИЕ НА ЗЕМЛЕ: ВЫПАДЕНИЕ И ПОДБОР
   // ============================================================
+  const DROP_REST = 0.1;         // центр лежащего ствола над поверхностью
+  const DROP_RADIUS = 0.16;      // радиус коллизии ствола с препятствиями
+  const DROP_GRAVITY = 20;
+  const DROP_START_LIFT = 0.25;  // с какой высоты над ногами ронять ствол
+
+  function dropSurfaceAt(x, z, centerY) {
+    const g = World.groundHeightAt(x, z, centerY, 0.08, 0.02, 80);
+    return (isFinite(g) && g > -1e8) ? g : 0;
+  }
+
+  function dropPointFree(x, y, z) {
+    const r = DROP_RADIUS;
+    const ys = [y, y - 0.2];
+    for (let k = 0; k < ys.length; k++) {
+      const yy = ys[k];
+      if (World.pointBlocked(x, yy, z)) return false;
+      if (World.pointBlocked(x + r, yy, z)) return false;
+      if (World.pointBlocked(x - r, yy, z)) return false;
+      if (World.pointBlocked(x, yy, z + r)) return false;
+      if (World.pointBlocked(x, yy, z - r)) return false;
+    }
+    return true;
+  }
+
+  // Выбирает точку падения рядом с игроком, не в стене/ящике и на той же поверхности,
+  // на которой он стоит. Для точной синхронизации сети смещение не добавляется.
+  function dropSpawnSpot(x, z, startY, exact) {
+    const hasY = typeof startY === 'number' && isFinite(startY);
+    const y0 = hasY ? startY : (dropSurfaceAt(x, z, 0.5) + DROP_START_LIFT);
+    if (exact) return { x: x, z: z, y: y0 };
+    const baseSupport = dropSurfaceAt(x, z, y0);
+    const grounded = Math.abs((baseSupport + DROP_REST) - y0) <= 0.38;
+    const a0 = Math.random() * Math.PI * 2;
+    const candidates = [{ x: x + Math.cos(a0) * (0.1 + Math.random() * 0.22), z: z + Math.sin(a0) * (0.1 + Math.random() * 0.22) }];
+    for (let i = 0; i < 8; i++) {
+      const a = a0 + (i + 1) * Math.PI / 4;
+      const r = 0.12 + (i % 2) * 0.12;
+      candidates.push({ x: x + Math.cos(a) * r, z: z + Math.sin(a) * r });
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (!dropPointFree(c.x, y0, c.z)) continue;
+      if (grounded && Math.abs(dropSurfaceAt(c.x, c.z, y0) - baseSupport) > 0.16) continue;
+      return { x: c.x, z: c.z, y: y0 };
+    }
+    return { x: x, z: z, y: y0 };
+  }
+
+  function updateDropPhysics(dt) {
+    if (!G.drops || !G.drops.length) return;
+    const step = Math.max(0, Math.min(dt || 0, 0.05));
+    for (let i = 0; i < G.drops.length; i++) {
+      const d = G.drops[i];
+      if (d.resting || !d.mesh) continue;
+      const support = dropSurfaceAt(d.x, d.z, d.y);
+      const restY = support + DROP_REST;
+      if (!d.vy) d.vy = 0;
+      d.vy -= DROP_GRAVITY * step;
+      const ny = d.y + d.vy * step;
+      if (ny <= restY) {
+        if (d.vy < -2.8 && !d.bounced) {
+          d.bounced = true;
+          d.y = restY + Math.min(0.06, -d.vy * 0.012);
+          d.vy = -d.vy * 0.22;
+        } else {
+          d.y = restY;
+          d.vy = 0;
+          d.resting = true;
+        }
+      } else {
+        d.y = ny;
+      }
+      d.mesh.position.y = d.y;
+    }
+  }
+
   function clearDrops() {
     if (!G.drops) { G.drops = []; return; }
     G.drops.forEach(function (d) {
@@ -1196,19 +1272,25 @@
     updatePickupHud();
   }
 
-  function spawnDrop(kind, ammo, reserve, x, z, slot) {
+  function spawnDrop(kind, ammo, reserve, x, z, slot, startY, exact) {
     const w = WEAPONS[kind];
     if (!w || w.slot === 'knife' || !G.scene) return null;
     if (!G.drops) G.drops = [];
     const g = Models.buildWeaponProp(kind);
-    g.position.set(x + (Math.random() - 0.5) * 0.35, 0.1, z + (Math.random() - 0.5) * 0.35);
+    const spot = dropSpawnSpot(x, z, startY, !!exact);
+    const support = dropSurfaceAt(spot.x, spot.z, spot.y);
+    const restY = support + DROP_REST;
+    const y0 = Math.max(spot.y, restY);
+    g.position.set(spot.x, y0, spot.z);
     g.rotation.y = Math.random() * Math.PI * 2;
     g.rotation.z = Math.PI / 2;
     G.scene.add(g);
     const d = {
       id: ++G.dropSeq, kind: kind, slot: slot || w.slot,
       ammo: ammo | 0, reserve: reserve | 0,
-      x: g.position.x, z: g.position.z, mesh: g
+      x: spot.x, y: y0, z: spot.z, vy: 0,
+      resting: Math.abs(y0 - restY) < 1e-4,
+      mesh: g
     };
     G.drops.push(d);
     if (G.drops.length > 14) {
@@ -1258,8 +1340,8 @@
       if (p.owned.indexOf(id) < 0) return;
       const w = WEAPONS[id];
       const st = p.weapons[id] || { ammo: 0, reserve: 0 };
-      const d = spawnDrop(id, st.ammo, st.reserve, p.pos.x, p.pos.z, w.slot);
-      if (d) list.push({ w: d.kind, a: d.ammo, r: d.reserve, x: +d.x.toFixed(1), z: +d.z.toFixed(1), s: d.slot });
+      const d = spawnDrop(id, st.ammo, st.reserve, p.pos.x, p.pos.z, w.slot, p.pos.y + DROP_START_LIFT);
+      if (d) list.push({ w: d.kind, a: d.ammo, r: d.reserve, x: +d.x.toFixed(2), z: +d.z.toFixed(2), y: +d.y.toFixed(2), s: d.slot });
       p.owned = p.owned.filter(function (x) { return x !== id; });
       delete p.weapons[id];
       if (w.slot === 'primary') p.primary = null;
@@ -1294,7 +1376,8 @@
     for (let i = 0; i < G.drops.length; i++) {
       const d = G.drops[i];
       const dist = Math.hypot(d.x - G.me.pos.x, d.z - G.me.pos.z);
-      if (dist < bd) { bd = dist; best = d; }
+      const dy = Math.abs((d.y - DROP_REST) - G.me.pos.y);
+      if (dist < bd && dy <= 1.4) { bd = dist; best = d; }
     }
     return best;
   }
@@ -1311,10 +1394,10 @@
     if (G.mode === 'online' && !isHost()) {
       Net.send({
         t: 'dropReq',
-        list: [{ w: id, a: st.ammo | 0, r: st.reserve | 0, x: +p.pos.x.toFixed(1), z: +p.pos.z.toFixed(1), s: w.slot }]
+        list: [{ w: id, a: st.ammo | 0, r: st.reserve | 0, x: +p.pos.x.toFixed(2), z: +p.pos.z.toFixed(2), y: +(p.pos.y + DROP_START_LIFT).toFixed(2), s: w.slot }]
       });
     } else {
-      spawnDrop(id, st.ammo, st.reserve, p.pos.x, p.pos.z, w.slot);
+      spawnDrop(id, st.ammo, st.reserve, p.pos.x, p.pos.z, w.slot, p.pos.y + DROP_START_LIFT);
     }
     p.owned = p.owned.filter(function (x) { return x !== id; });
     delete p.weapons[id];
@@ -1343,7 +1426,7 @@
     const old = slot === 'primary' ? p.primary : p.secondary;
     if (old && !isKnifeId(old) && p.owned.indexOf(old) >= 0) {
       const st = p.weapons[old] || { ammo: 0, reserve: 0 };
-      spawnDrop(old, st.ammo, st.reserve, p.pos.x, p.pos.z, slot);
+      spawnDrop(old, st.ammo, st.reserve, p.pos.x, p.pos.z, slot, p.pos.y + DROP_START_LIFT);
       p.owned = p.owned.filter(function (x) { return x !== old; });
       delete p.weapons[old];
     }
@@ -1376,6 +1459,7 @@
   }
 
   function updateDrops(dt) {
+    updateDropPhysics(dt);
     if (!G.me) return;
     if (G.me.dead) { G.nearDrop = null; updatePickupHud(); return; }
     const near = nearestDrop();
@@ -4156,7 +4240,7 @@
     }
     if (msg.t === 'dropReq') {
       if (!isHost() || !msg.list) return;
-      msg.list.forEach(function (d) { spawnDrop(d.w, d.a, d.r, d.x, d.z, d.s); });
+      msg.list.forEach(function (d) { spawnDrop(d.w, d.a, d.r, d.x, d.z, d.s, d.y); });
       return;
     }
     if (msg.t === 'pick') {
@@ -4334,7 +4418,7 @@
       }
       // лежащее оружие создаёт только хост, остальные ждут sync
       if (isHost() && msg.f !== Net.id && msg.drop) {
-        msg.drop.forEach(function (d) { spawnDrop(d.w, d.a, d.r, d.x, d.z, d.s); });
+        msg.drop.forEach(function (d) { spawnDrop(d.w, d.a, d.r, d.x, d.z, d.s, d.y, true); });
       }
       if (msg.byId && msg.byId !== 'undefined') addScore(msg.byId, msg.by || '?', 1, 0);
       addScore(msg.f, msg.n || '?', 0, 1);
@@ -6272,7 +6356,7 @@
         dr: B.dropped ? 1 : 0
       } : null,
       dr: (G.drops || []).map(function (d) {
-        return { id: d.id, k: d.kind, a: d.ammo | 0, r: d.reserve | 0, s: d.slot, x: +d.x.toFixed(1), z: +d.z.toFixed(1) };
+        return { id: d.id, k: d.kind, a: d.ammo | 0, r: d.reserve | 0, s: d.slot, x: +d.x.toFixed(2), z: +d.z.toFixed(2), y: +d.y.toFixed(2) };
       })
     });
   }
@@ -6298,7 +6382,7 @@
           if (r.k === o.k && Math.hypot(r.x - o.x, r.z - o.z) < 2.5) return;
         }
       }
-      const d = spawnDrop(o.k, o.a, o.r, o.x, o.z, o.s);
+      const d = spawnDrop(o.k, o.a, o.r, o.x, o.z, o.s, o.y, true);
       if (d) {
         d.id = o.id;
         if (G.dropSeq < o.id) G.dropSeq = o.id;
