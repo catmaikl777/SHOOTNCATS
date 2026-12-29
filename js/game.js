@@ -149,7 +149,7 @@
 
   // ГРАНАТЫ: 4 типа, в бой можно взять 1 любую
   const GRENADES = {
-    flash: { id: 'flash', name: 'ФЛЭШКА', price: 300, fuse: 1.8, radius: 9, blind: 3, desc: 'СЛЕПИТ НА 3 СЕК · ЗВОН В УШАХ' },
+    flash: { id: 'flash', name: 'ФЛЭШКА', price: 300, fuse: 1.8, radius: 9, blind: 3, stun: 3, desc: 'СЛЕПИТ ПРИ ВЗГЛЯДЕ · ОГЛУШАЕТ РЯДОМ' },
     he: { id: 'he', name: 'HE', price: 500, fuse: 2.0, radius: 5.5, dmg: 110, desc: 'ОСКОЛОЧНАЯ · УРОН ПО ПЛОЩАДИ' },
     smoke: { id: 'smoke', name: 'СМОУК', price: 700, fuse: 1.6, radius: 10.2, life: 10, desc: 'ДЫМ 10 СЕК · В НЁМ ТЕБЯ НЕ ВИДНО' },
     molotov: { id: 'molotov', name: 'МОЛОТОВ', price: 900, fuse: 0, radius: 2.6, life: 10, dps: 16, desc: 'ОГОНЬ 10 СЕК НА ГОРИЗОНТАЛЬНОЙ ПОВЕРХНОСТИ' }
@@ -702,7 +702,7 @@
         pistol: { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve }
       }, knifeState()),
       reloading: 0, nextShot: 0, recoilIdx: 0,
-      nadeType: null, nadeCount: 0, blindT: 0,
+      nadeType: null, nadeCount: 0, blindT: 0, stunT: 0,
       recPitch: 0, recYaw: 0,
       model: null, palette: 0,
       walkPhase: 0, speed2d: 0, lastPos: new THREE.Vector3(),
@@ -782,6 +782,8 @@
     p.hp = 100;
     p.dead = false;
     p.deathT = 0;
+    p.blindT = 0;
+    p.stunT = 0;
     p.crouch = false;
     p.useHold = false;
     p.reloading = 0;
@@ -809,6 +811,7 @@
       G.nadeCharge = -1;
       G.camY = p.pos.y + eyeHeight(p);
       G.camera.position.set(p.pos.x, G.camY, p.pos.z);
+      G.blindT = 0; G.stunT = 0;
       hideDeathScreen();
       G.spectate = null;
       updateSpectateHud();
@@ -1030,6 +1033,7 @@
     speed *= wMove;
     if (p.phaseFreeze) speed = 0;
     if (aiming()) speed *= G.scoped ? 0.42 : 0.62;
+    if ((G.stunT || 0) > 0) speed *= 0.55;
     const targetVX = wx * speed, targetVZ = wz * speed;
 
     const accel = p.onGround ? 15 : 7.6;
@@ -1693,6 +1697,7 @@
     if (!G.zones) G.zones = [];
     if (!G.blasts) G.blasts = [];
     if (G.blindT === undefined) G.blindT = 0;
+    if (G.stunT === undefined) G.stunT = 0;
   }
 
   function makeFxSprite(tex, color, additive) {
@@ -1849,22 +1854,46 @@
     });
   }
 
+  // Взгляд на вспышку: она впереди в поле зрения и не закрыта стеной.
+  function flashSees(o, pos) {
+    const eyeY = o.pos.y + (o.crouch ? 0.96 : 1.5);
+    const ex = pos.x - o.pos.x, ey = pos.y - eyeY, ez = pos.z - o.pos.z;
+    const el = Math.hypot(ex, ey, ez);
+    if (el < 0.05) return true;
+    const cp = Math.cos(o.pitch || 0);
+    const fx = -Math.sin(o.yaw || 0) * cp;
+    const fy = Math.sin(o.pitch || 0);
+    const fz = -Math.cos(o.yaw || 0) * cp;
+    const dot = (ex * fx + ey * fy + ez * fz) / el;
+    if (dot < 0.35) return false;
+    if (el > 0.55) {
+      const hit = World.raycast(o.pos.x, eyeY, o.pos.z, ex / el, ey / el, ez / el, el - 0.35);
+      if (hit) return false;
+    }
+    return true;
+  }
+
   function flashBlast(pos, g) {
     spawnBlast(pos.x, pos.y + 0.3, pos.z, g.radius * 1.5, 0xffffff, true);
+    const stunDur = g.stun || g.blind || 3;
     G.players.forEach(function (o) {
       if (o.dead) return;
       const dx = o.pos.x - pos.x, dy = (o.pos.y + 1.2) - pos.y, dz = o.pos.z - pos.z;
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (d > g.radius) return;
-      if (d > 1.0) {
-        const hit = World.raycast(pos.x, pos.y, pos.z, dx / d, dy / d, dz / d, d - 0.4);
-        if (hit) return;
-      }
+      // оглушение (звон и дезориентация) получают все, кто рядом, даже за укрытием
       if (o.isMe) {
-        G.blindT = g.blind;
-        try { Snd.ring(g.blind); } catch (e) { }
+        G.stunT = Math.max(G.stunT || 0, stunDur);
+        try { Snd.ring(Math.max(stunDur, 0.5)); } catch (e) { }
       } else if (o.isBot) {
-        o.blindT = g.blind;
+        o.stunT = Math.max(o.stunT || 0, stunDur);
+      }
+      // слепит только тот, кто в этот момент смотрит на вспышку и видит её
+      if (!flashSees(o, pos)) return;
+      if (o.isMe) {
+        G.blindT = Math.max(G.blindT || 0, g.blind || 3);
+      } else if (o.isBot) {
+        o.blindT = Math.max(o.blindT || 0, g.blind || 3);
         o.aimAt = null;
       }
     });
@@ -2091,6 +2120,7 @@
         }
       }
     }
+    if (G.stunT > 0) G.stunT = Math.max(0, G.stunT - dt);
     const fb = $('flashBlind');
     if (G.blindT > 0) {
       G.blindT = Math.max(0, G.blindT - dt);
@@ -3005,20 +3035,22 @@
     return el;
   }
 
-  // Видно ли имя над игроком: между камерой и головой не должно быть стен,
-  // ящиков и дыма. Проверку делаем не каждый кадр, а ~12 раз в секунду,
-  // чтобы на телефоне не гонять рейкасты по всем коллайдерам постоянно.
+  // Имя над котом видно только тому, кто находится рядом с ним (до 12 м);
+  // между камерой и головой не должно быть стен, ящиков и дыма.
+  // Проверку делаем не каждый кадр, а ~12 раз в секунду, чтобы на телефоне
+  // не гонять рейкасты по всем коллайдерам постоянно.
+  const NAME_TAG_NEAR = 12;
   function nameTagVisible(p, tx, ty, tz) {
     const now = performance.now();
     if (p._ntVisAt && now - p._ntVisAt < 80) return p._ntVis !== false;
     let vis = true;
-    if (inSmoke(tx, ty, tz)) {
-      vis = false;
-    } else if (G.camera && G.camera.position) {
+    if (G.camera && G.camera.position) {
       const ox = G.camera.position.x, oy = G.camera.position.y, oz = G.camera.position.z;
       const dx = tx - ox, dy = ty - oy, dz = tz - oz;
       const d = Math.hypot(dx, dy, dz);
-      if (d > 0.3) {
+      if (d > NAME_TAG_NEAR || inSmoke(tx, ty, tz)) {
+        vis = false;
+      } else if (d > 0.3) {
         const hit = World.raycast(ox, oy, oz, dx / d, dy / d, dz / d, d - 0.22);
         if (hit) vis = false;
       }
@@ -3567,6 +3599,7 @@
   }
 
   function botFollow(b, gx, gz, speed, dt) {
+    if ((b.stunT || 0) > 0) speed *= 0.45;
     botRepath(b, gx, gz);
     if (!b.path || !b.path.length) {
       // путь не нашёлся — идём напрямую, физика не даст пройти сквозь стену
@@ -3594,6 +3627,7 @@
   }
 
   function botDirect(b, vx, vz, dt) {
+    if ((b.stunT || 0) > 0) { vx *= 0.45; vz *= 0.45; }
     const k = Math.min(1, 10 * dt);
     b.vel.x += (vx - b.vel.x) * k;
     b.vel.z += (vz - b.vel.z) * k;
@@ -3697,6 +3731,7 @@
   function actAimShoot(b) {
     const t = botTarget(b);
     if (!t) return B3.FAILURE;
+    if ((b.stunT || 0) > 0) return B3.SUCCESS;
     const tD = t.pos.distanceTo(b.pos);
 
     const wantYaw = Math.atan2(-(t.pos.x - b.pos.x), -(t.pos.z - b.pos.z));
@@ -3846,9 +3881,10 @@
         }
         return;
       }
+      if (b.blindT > 0) b.blindT = Math.max(0, b.blindT - dt);
+      if (b.stunT > 0) b.stunT = Math.max(0, b.stunT - dt);
       if (G.noBotAI) { b.vel.set(0, 0, 0); return; }
       if (b.blindT > 0) {
-        b.blindT = Math.max(0, b.blindT - dt);
         b.aimAt = null;
         b.vel.x = 0; b.vel.z = 0;
         b.vel.y -= GRAVITY * dt;
@@ -8473,6 +8509,7 @@
   G._buildViewmodel = buildViewmodel;
   G._damage = damageLocal;
   G._applyDamage = applyDamage;
+  G._flashBlast = flashBlast;
   G._showSummary = showSummary;
   G._reload = startReload;
   G._switch = switchWeapon;
