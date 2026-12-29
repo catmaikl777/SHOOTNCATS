@@ -53,9 +53,16 @@ window.Models = (function () {
     return m;
   }
 
+  // Android: меньше сегментов на когтях/лапах — нагрузка на GPU заметно ниже,
+  // силуэт на экране телефона не меняется.
+  function segCount(n, min) {
+    if (!window.__IS_ANDROID__) return n;
+    return Math.max(min || 2, Math.round(n * 0.62));
+  }
+
   // Изогнутый коготь: сужающаяся трубка по параболе, направлена в -Z и загнута вниз.
   function curvedClawGeo(len, r0, bend, seg, ringSeg) {
-    const N = seg || 7, S = ringSeg || 6;
+    const N = segCount(seg || 7, 3), S = segCount(ringSeg || 6, 4);
     const pos = [], idx = [];
     for (let i = 0; i <= N; i++) {
       const t = i / N;
@@ -86,6 +93,43 @@ window.Models = (function () {
     m.receiveShadow = true;
     return m;
   }
+  // Android: веер из четырёх когтей одним мешем — один draw call и один шарнир
+  // вместо четырёх. Форма и разворот те же, анимация раскрытия/втягивания работает
+  // масштабом и поворотом всего веера.
+  function curvedClawFanGeo(positions, seg, ringSeg) {
+    const N = segCount(seg || 8, 4), S = segCount(ringSeg || 6, 4);
+    const pos = [], idx = [];
+    let base = 0;
+    for (let k = 0; k < positions.length; k++) {
+      const p = positions[k];
+      const len = p.len, r0 = p.r0, bend = p.bend || 0;
+      const yaw = p.yaw || 0, cy = Math.cos(yaw), sy = Math.sin(yaw);
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const z = -len * t;
+        const y = -bend * t * t;
+        const r = Math.max(0.0006, r0 * Math.pow(1 - t, 1.16));
+        for (let j = 0; j < S; j++) {
+          const a = (j / S) * Math.PI * 2;
+          const dx = Math.cos(a) * r, dz = z;
+          pos.push(p.x + dx * cy + dz * sy, p.y + y + Math.sin(a) * r, p.z - dx * sy + dz * cy);
+        }
+      }
+      for (let i = 0; i < N; i++) {
+        for (let j = 0; j < S; j++) {
+          const a = base + i * S + j, b = base + i * S + (j + 1) % S;
+          const c = base + (i + 1) * S + j, d = base + (i + 1) * S + (j + 1) % S;
+          idx.push(a, c, b, b, c, d);
+        }
+      }
+      base += (N + 1) * S;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  }
 
   // Плоский клинок произвольного контура: координаты shape — (вперёд, вверх),
   // после поворота «вперёд» становится -Z, толщина ложится по X.
@@ -94,10 +138,12 @@ window.Models = (function () {
     sh.moveTo(points[0][0], points[0][1]);
     for (let i = 1; i < points.length; i++) sh.lineTo(points[i][0], points[i][1]);
     sh.closePath();
+    // На Android клинок без фаски: убирает лишние рёбра и треугольники.
+    const bev = !window.__IS_ANDROID__;
     const geo = new THREE.ExtrudeGeometry(sh, {
-      depth: thickness, bevelEnabled: true,
+      depth: thickness, bevelEnabled: bev,
       bevelThickness: bevel || 0.0015, bevelSize: bevel || 0.0015,
-      bevelSegments: 2, steps: 1, curveSegments: 1
+      bevelSegments: bev ? 2 : 0, steps: 1, curveSegments: 1
     });
     geo.translate(0, 0, -thickness / 2);
     geo.rotateY(Math.PI / 2);
@@ -641,24 +687,48 @@ window.Models = (function () {
           mainPad.scale.set(1.25, 0.38, 1.0);
           const xs = [-0.052, -0.018, 0.018, 0.052];
           const pivots = [];
+          const androidFan = !!window.__IS_ANDROID__;
+          // Android: четыре передних когтя — один веер-меш и один шарнир на всю лапу
+          // (вместо четырёх draw call'ов и четырёх шарниров); форма та же.
+          let fanPivot = null, fanPivots = null;
+          if (androidFan) {
+            const fanPos = [];
+            for (let i = 0; i < xs.length; i++) {
+              const ox = xs[i], outer = (i === 0 || i === 3);
+              const zoff = -0.074 - (outer ? 0.006 : 0);
+              fanPos.push({ x: ox, y: 0.002, z: zoff - 0.032, len: outer ? 0.132 : 0.168,
+                r0: outer ? 0.018 : 0.02, bend: 0.055, yaw: (ox / 0.052) * 0.26 });
+            }
+            fanPivot = new THREE.Group();
+            fanPivot.position.set(0, 0.002, 0);
+            fanPivot.rotation.set(-0.12, 0, 0);
+            fanPivots = new THREE.Mesh(curvedClawFanGeo(fanPos, 8, 6), clawMat);
+            fanPivots.castShadow = true;
+            fanPivots.receiveShadow = true;
+            fanPivot.add(fanPivots);
+            paw.add(fanPivot);
+            pivots.push({ pivot: fanPivot, baseX: fanPivot.rotation.x, baseY: fanPivot.rotation.y, baseZ: fanPivot.rotation.z, len: 0.168 });
+          }
           for (let i = 0; i < xs.length; i++) {
             const ox = xs[i], outer = (i === 0 || i === 3);
             const zoff = -0.074 - (outer ? 0.006 : 0);
-            const toe = sph(0.023, ox, -0.002, zoff, furMat, paw, 10);
+            const toe = sph(0.023, ox, -0.002, zoff, furMat, paw, androidFan ? 8 : 10);
             toe.scale.set(1.0, 0.9, 1.55);
-            const tPad = sph(0.014, ox, -0.027, zoff - 0.004, padMat, paw, 8);
-            tPad.scale.set(1.0, 0.42, 1.15);
-            const pivot = new THREE.Group();
-            pivot.position.set(ox, 0.002, zoff - 0.032);
-            pivot.rotation.set(-0.12, (ox / 0.052) * 0.26, 0);
-            const len = outer ? 0.132 : 0.168;
-            const claw = curvedClawMesh(clawMat, len, outer ? 0.018 : 0.02, 0.055, 8, 6);
-            claw.position.z = 0.006;
-            pivot.add(claw);
-            const cut = sph(0.013, 0, 0.002, 0.008, padMat, pivot, 8);
-            cut.scale.set(1, 0.75, 0.6);
-            paw.add(pivot);
-            pivots.push({ pivot: pivot, baseX: pivot.rotation.x, baseY: pivot.rotation.y, baseZ: pivot.rotation.z, len: len });
+            if (!androidFan) {
+              const tPad = sph(0.014, ox, -0.027, zoff - 0.004, padMat, paw, 8);
+              tPad.scale.set(1.0, 0.42, 1.15);
+              const pivot = new THREE.Group();
+              pivot.position.set(ox, 0.002, zoff - 0.032);
+              pivot.rotation.set(-0.12, (ox / 0.052) * 0.26, 0);
+              const len = outer ? 0.132 : 0.168;
+              const claw = curvedClawMesh(clawMat, len, outer ? 0.018 : 0.02, 0.055, 8, 6);
+              claw.position.z = 0.006;
+              pivot.add(claw);
+              const cut = sph(0.013, 0, 0.002, 0.008, padMat, pivot, 8);
+              cut.scale.set(1, 0.75, 0.6);
+              paw.add(pivot);
+              pivots.push({ pivot: pivot, baseX: pivot.rotation.x, baseY: pivot.rotation.y, baseZ: pivot.rotation.z, len: len });
+            }
           }
           const sx = mirror ? 0.065 : -0.065;
           const thumb = sph(0.021, sx, -0.01, -0.03, furMat, paw, 10);
@@ -691,6 +761,10 @@ window.Models = (function () {
           paw.userData.clawPivots = pivots;
           paw.userData.basePos = paw.position.clone();
           paw.userData.baseRot = paw.rotation.clone();
+          // Android: статичная мелочь (пальцы, подушечки, нарукавник) склеивается по
+          // материалам — вместо десятка draw call'ов остаётся два; когти остаются
+          // отдельными шарнирами, чтобы работала анимация раскрытия.
+          if (window.__IS_ANDROID__) mergeTree(paw);
           return paw;
         }
         if (noArms) {
@@ -730,11 +804,12 @@ window.Models = (function () {
         g.add(band);
       });
       // кольцо для пальца: двойной обод и шейка
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.008, 12, 28), steel);
+      const ringSeg = window.__IS_ANDROID__ ? [8, 18] : [12, 28];
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.008, ringSeg[0], ringSeg[1]), steel);
       ring.position.set(0.012, -0.036, 0.168);
       ring.rotation.y = Math.PI / 2;
       g.add(ring);
-      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.008, 12, 28), steel);
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.008, ringSeg[0], ringSeg[1]), steel);
       ring2.position.set(0.024, -0.036, 0.168);
       ring2.rotation.y = Math.PI / 2;
       g.add(ring2);
@@ -1249,19 +1324,19 @@ window.Models = (function () {
       const pad = sph(0.024, -s * 0.03, -0.19, 0.02, mt.pad, elbow, 8);
       pad.scale.set(0.55, 1, 1.2);
       // длинные кошачьи когти для оружия «Когти» — продолжают родную лапу
+      // Когти кладём сразу мешами в clawSet: mergeTree склеит их в один меш на лапу
+      // (одна-две лишние draw call вместо восьми на каждого персонажа).
       const clawSet = new THREE.Group();
       clawSet.visible = false;
       for (let ci = -1; ci <= 1; ci++) {
-        const cp = new THREE.Group();
-        cp.position.set(ci * 0.036, -0.204, -0.068);
-        cp.rotation.set(-0.15, ci * 0.16, 0);
-        cp.add(curvedClawMesh(bigClawMat, ci === 0 ? 0.095 : 0.084, 0.012, 0.03, 6, 5));
-        clawSet.add(cp);
+        const c = curvedClawMesh(bigClawMat, ci === 0 ? 0.095 : 0.084, 0.012, 0.03, 6, 5);
+        c.position.set(ci * 0.036, -0.204, -0.068);
+        c.rotation.set(-0.15, ci * 0.16, 0);
+        clawSet.add(c);
       }
-      const sideC = new THREE.Group();
+      const sideC = curvedClawMesh(bigClawMat, 0.066, 0.01, 0.022, 5, 5);
       sideC.position.set(s * 0.035, -0.194, -0.03);
       sideC.rotation.set(-0.16, s * 0.62, 0);
-      sideC.add(curvedClawMesh(bigClawMat, 0.066, 0.01, 0.022, 5, 5));
       clawSet.add(sideC);
       elbow.add(clawSet);
       if (s < 0) clawL = clawSet; else clawR = clawSet;
@@ -1389,10 +1464,16 @@ window.Models = (function () {
     root.userData.detailMeshes = detailMeshes;
     // на Android хвост из 7 сегментов даёт 8 лишних вызовов в карту теней;
     // его тонкая тень почти не читается, поэтому на мобильных её не рисуем
-    if (window.__IS_ANDROID__ && root.userData.parts && root.userData.parts.tailSegs) {
-      root.userData.parts.tailSegs.forEach(function (g) {
-        g.traverse(function (o) { if (o.isMesh) o.castShadow = false; });
-      });
+    if (window.__IS_ANDROID__) {
+      const ap = root.userData.parts;
+      if (ap && ap.tailSegs) {
+        ap.tailSegs.forEach(function (g) {
+          g.traverse(function (o) { if (o.isMesh) o.castShadow = false; });
+        });
+      }
+      // когти-оружие тоже без тени на мобильных (как и стволы в руках)
+      if (ap && ap.clawsL) ap.clawsL.traverse(function (o) { if (o.isMesh) o.castShadow = false; });
+      if (ap && ap.clawsR) ap.clawsR.traverse(function (o) { if (o.isMesh) o.castShadow = false; });
     }
 
     return root;

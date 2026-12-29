@@ -2941,30 +2941,31 @@
     }
   }
 
+  // Поза лап-когтей без создания объектов на каждый кадр: применяем правую и левую
+  // лапу прямо по переданным скалярам. Буфер состояния — один на объект viewmodel.
+  function applyClawPawPose(paw, ext, spread, ox, oy, oz, rx, ry, rz) {
+    if (!paw) return;
+    const bp = paw.userData.basePos, br = paw.userData.baseRot;
+    paw.position.set(bp.x + ox, bp.y + oy, bp.z + oz);
+    paw.rotation.set(br.x + rx, br.y + ry, br.z + rz);
+    const pivots = paw.userData.clawPivots || [];
+    const e = Math.max(0.08, Math.min(1.32, ext));
+    const min1 = Math.min(1, e);
+    const sc = 0.2 + 0.8 * Math.min(1.3, e);
+    for (let i = 0; i < pivots.length; i++) {
+      const pv = pivots[i].pivot;
+      const sign = Math.sign(pivots[i].baseY) || (i % 2 ? 1 : -1);
+      pv.scale.setScalar(sc);
+      pv.rotation.x = pivots[i].baseX + (1 - min1) * 0.95;
+      pv.rotation.y = pivots[i].baseY + sign * spread * 0.26 * Math.min(1.15, e);
+      pv.rotation.z = pivots[i].baseZ;
+    }
+  }
   function applyClawVMPose(w, s) {
     const paws = w && w.userData && w.userData.clawPaws;
     if (!paws || !paws.length) return;
-    const arr = [
-      { paw: paws[0], ext: s.extR, spread: s.spR, curl: s.curlR, ox: s.oxR, oy: s.oyR, oz: s.ozR, rx: s.rxR, ry: s.ryR, rz: s.rzR },
-      { paw: paws[1], ext: s.extL, spread: s.spL, curl: s.curlL, ox: s.oxL, oy: s.oyL, oz: s.ozL, rx: s.rxL, ry: s.ryL, rz: s.rzL }
-    ];
-    for (let k = 0; k < arr.length; k++) {
-      const a = arr[k], paw = a.paw;
-      if (!paw) continue;
-      const bp = paw.userData.basePos, br = paw.userData.baseRot;
-      paw.position.set(bp.x + (a.ox || 0), bp.y + (a.oy || 0), bp.z + (a.oz || 0));
-      paw.rotation.set(br.x + (a.rx || 0), br.y + (a.ry || 0), br.z + (a.rz || 0));
-      const pivots = paw.userData.clawPivots || [];
-      const e = Math.max(0.08, Math.min(1.32, a.ext));
-      for (let i = 0; i < pivots.length; i++) {
-        const pv = pivots[i].pivot;
-        const sign = Math.sign(pivots[i].baseY) || (i % 2 ? 1 : -1);
-        pv.scale.setScalar(0.2 + 0.8 * Math.min(1.3, e));
-        pv.rotation.x = pivots[i].baseX + (1 - Math.min(1, e)) * 0.95 - (a.curl || 0) * 0.18;
-        pv.rotation.y = pivots[i].baseY + sign * (a.spread || 0) * 0.26 * Math.min(1.15, e);
-        pv.rotation.z = pivots[i].baseZ;
-      }
-    }
+    applyClawPawPose(paws[0], s.extR, s.spR, s.oxR || 0, s.oyR || 0, s.ozR || 0, s.rxR || 0, s.ryR || 0, s.rzR || 0);
+    if (paws[1]) applyClawPawPose(paws[1], s.extL, s.spL, s.oxL || 0, s.oyL || 0, s.ozL || 0, s.rxL || 0, s.ryL || 0, s.rzL || 0);
   }
 
   function updateViewmodel(dt) {
@@ -3094,8 +3095,9 @@
     let clawExtR = 1, clawExtL = 1;
     let clawSpR = 0.05 + 0.03 * clawIdle, clawSpL = 0.05 + 0.03 * Math.sin(G.time * 1.7 + 0.6);
     const clawCurlR = 0, clawCurlL = 0;
-    const pr = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
-    const pl = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
+    // позы лап — плоские скаляры: без аллокации двух объектов на каждый кадр
+    let prx = 0, pry = 0, prz = 0, prrx = 0, prry = 0, prrz = 0;
+    let plx = 0, ply = 0, plz = 0, plrx = 0, plry = 0, plrz = 0;
 
     // ---- доставание: у каждого типа своя пластика ----
     if (G.vmDrawT > 0) {
@@ -3125,7 +3127,7 @@
         clawExtR = eR; clawExtL = eL;
         clawSpR = 0.28 * Math.min(1, eR) + 0.38 * settle;
         clawSpL = 0.28 * Math.min(1, eL) + 0.38 * settle;
-        pr.y += -0.015 * rise; pl.y += -0.01 * rise;
+        pry += -0.015 * rise; ply += -0.01 * rise;
       } else if (kind === 'knife') {
         const flip = Math.sin(Math.PI * Math.max(0, Math.min(1, t / 0.78))) * Math.PI * 1.25;
         mesh.position.x += 0.055 * rise;
@@ -3162,9 +3164,9 @@
           clawExtR = Math.max(clawExtR, 1 + 0.3 * flex);
           clawExtL = Math.max(clawExtL, 1 + 0.3 * flex);
           clawSpR += 0.68 * flex; clawSpL += 0.68 * flex;
-          pr.rx -= 0.32 * flex; pl.rx -= 0.32 * flex;
-          pr.rz -= 0.22 * flex; pl.rz += 0.22 * flex;
-          pr.ry -= 0.1 * flex; pl.ry += 0.1 * flex;
+          prrx -= 0.32 * flex; plrx -= 0.32 * flex;
+          prrz -= 0.22 * flex; plrz += 0.22 * flex;
+          prry -= 0.1 * flex; plry += 0.1 * flex;
         } else if (kind === 'karambit') {
           const sp = vmEaseOut(Math.max(0, Math.min(1, (t - 0.12) / 0.58)));
           const spin = sp * Math.PI * 2;
@@ -3226,17 +3228,23 @@
         if (side > 0) { clawExtR = Math.max(clawExtR, leadExt); clawExtL = Math.max(clawExtL, trailExt); }
         else { clawExtL = Math.max(clawExtL, leadExt); clawExtR = Math.max(clawExtR, trailExt); }
         clawSpR += 0.6 * env; clawSpL += 0.6 * env;
-        const lead = side > 0 ? pr : pl;
-        const trail = side > 0 ? pl : pr;
-        lead.x += env * (-0.1 * side * blend);
-        lead.y += env * (0.03 * blend + 0.02 * (1 - blend));
-        lead.z += env * (-0.075 * blend);
-        lead.rz += env * (-0.58 * side * blend);
-        lead.rx += env * (-0.3 * blend);
-        trail.x += env * (0.035 * side * blend);
-        trail.y += env * (0.015 * (1 - blend) - 0.02 * blend);
-        trail.z += env * (-0.03 * blend);
-        trail.rz += env * (0.3 * side * blend);
+        // ведущая/замыкающая лапа — скалярами (без аллокации объектов на кадр)
+        const lx = env * (-0.1 * side * blend);
+        const ly = env * (0.03 * blend + 0.02 * (1 - blend));
+        const lz = env * (-0.075 * blend);
+        const lrz = env * (-0.58 * side * blend);
+        const lrx = env * (-0.3 * blend);
+        const tx = env * (0.035 * side * blend);
+        const ty = env * (0.015 * (1 - blend) - 0.02 * blend);
+        const tz = env * (-0.03 * blend);
+        const trz = env * (0.3 * side * blend);
+        if (side > 0) {
+          prx += lx; pry += ly; prz += lz; prrz += lrz; prrx += lrx;
+          plx += tx; ply += ty; plz += tz; plrz += trz;
+        } else {
+          plx += lx; ply += ly; plz += lz; plrz += lrz; plrx += lrx;
+          prx += tx; pry += ty; prz += tz; prrz += trz;
+        }
       } else if (kind === 'karambit') {
         const windT = 0.2, strikeT = 0.27, recT = 0.66;
         const wind = vm01(t / windT);
@@ -3275,12 +3283,11 @@
     }
 
     if (kind === 'claws') {
-      applyClawVMPose(mesh, {
-        extR: clawExtR, extL: clawExtL, spR: clawSpR, spL: clawSpL,
-        curlR: clawCurlR, curlL: clawCurlL,
-        oxR: pr.x, oyR: pr.y, ozR: pr.z, rxR: pr.rx, ryR: pr.ry, rzR: pr.rz,
-        oxL: pl.x, oyL: pl.y, ozL: pl.z, rxL: pl.rx, ryL: pl.ry, rzL: pl.rz
-      });
+      const paws = mesh.userData && mesh.userData.clawPaws;
+      if (paws && paws.length) {
+        applyClawPawPose(paws[0], clawExtR, clawSpR, prx, pry, prz, prrx, prry, prrz);
+        if (paws[1]) applyClawPawPose(paws[1], clawExtL, clawSpL, plx, ply, plz, plrx, plry, plrz);
+      }
     }
   }
 
