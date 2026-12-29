@@ -725,7 +725,7 @@ window.World = (function () {
     }
     box(x + px * 0.35, y + 1.18, z + pz * 0.35, 0.4, 0.1, 0.5, 'wood', { collide: false });
   }
-  function buildYard() {
+  function buildYardLegacy() {
     const H = 7.5, T = 1.0;
     boxG(0, -30, 62, H, T, 'brick');
     boxG(0, 30, 62, H, T, 'brick');
@@ -1117,7 +1117,7 @@ window.World = (function () {
   // ============================================================
   //  КАРТА 3 — НОЧНЫЕ ДОКИ
   // ============================================================
-  function buildDocks() {
+  function buildDocksLegacy() {
     const W = 20, H = 4.6;
     // ограждение
     boxG(0, -W, 2 * W, H, 0.6, 'concrete');
@@ -1385,7 +1385,7 @@ window.World = (function () {
   // ============================================================
   //  КАРТА 4 — КРЫШИ
   // ============================================================
-  function buildRoofs() {
+  function buildRoofsLegacy() {
     const W = 22, T = 0.7, PH = 1.7;
     // парапет по краю крыши
     boxG(0, -W, 2 * W + T, PH, T, 'concrete');
@@ -1496,28 +1496,481 @@ window.World = (function () {
   }
 
   // ============================================================
+  //  КАРТА 1 (v2) — ТАКТИЧЕСКИЙ ПЫЛЬНЫЙ ДВОР
+  // ============================================================
+  function yardDecorTactical() {
+    const bld = [
+      [-46, -34, 14, 18, 10], [-34, -44, 10, 11, 9], [-10, -48, 16, 15, 10],
+      [14, -46, 12, 12, 9], [36, -38, 15, 20, 11], [46, -14, 10, 14, 18],
+      [48, 12, 12, 10, 16], [42, 36, 14, 16, 12], [22, 46, 13, 12, 10],
+      [-6, 48, 18, 19, 10], [-28, 44, 11, 10, 12], [-46, 24, 10, 15, 16],
+      [-48, -8, 11, 9, 14]
+    ];
+    bld.forEach(function (b) { farBox(b[0], b[3] / 2, b[1], b[2], b[3], b[4]); });
+    farCyl(-38, 11, 38, 2.4, 5, 'far', 10);
+    farCyl(-38, 15.5, 38, 3.0, 4, 'far', 10);
+    farBox(-38, 18, 38, 0.5, 3.5, 0.5, 'far');
+    farBox(32, 22, -42, 0.35, 10, 0.35, 'far');
+    neonSign('РЫБНЫЙ ДВОР', 29.42, 5.3, -14, -90, '#ff9d2e', 8);
+    neonSign("SHOOT'N'CATS", 29.42, 5.1, 14, -90, '#67d4ff', 8);
+    neonSign('РЫБА', -29.42, 4.8, -8, 90, '#ff5040', 4.4);
+    [[-29.0, -24], [-29.0, -8], [-29.0, 8], [-29.0, 24]].forEach(function (p) { utilityPole(p[0], p[1], 8.8); });
+    cableSpan(-29, 8.35, -29, -29, 8.35, -24, 0.4, 4);
+    cableSpan(-29, 8.35, -24, -29, 8.35, -8, 0.95, 8);
+    cableSpan(-29, 8.35, -8, -29, 8.35, 8, 0.95, 8);
+    cableSpan(-29, 8.35, 8, -29, 8.35, 24, 0.95, 8);
+    cableSpan(-29, 8.35, 24, -29, 8.35, 29, 0.4, 4);
+    cableSpan(-29, 9.2, -29, 29, 9.2, 29, 2.4, 16);
+    cableSpan(-29, 9.2, 29, 29, 9.2, -29, 2.4, 16);
+    pallet(21.0, 8.2, 15, 0, true);
+    pallet(-14.5, 10.0, 70, 0, false);
+    trafficCone(14.0, 12.7); trafficCone(-24.8, 8.4); trafficCone(12.2, -3.5);
+    barrier(-7.8, -17.2, 0); barrier(7.2, 15.2, 90);
+    laneArrow(-18.5, 3.2, 0, '#ffd166'); laneArrow(18.5, -2.2, 180, '#ffd166');
+    puddle(-12.5, 10.5, 2.6, 1.2, 25);
+    puddle(12.0, -10.0, 2.8, 1.2, 70);
+    puddle(-8.0, 2.5, 2.2, 1.0, 10);
+    puddle(8.5, 8.0, 2.0, 0.9, 45);
+  }
+
+  function buildYardTactical() {
+    const H = 7.5, T = 1.0;
+    // граница: кирпичные стены с зубцами и угловыми башнями
+    boxG(0, -30, 62, H, T, 'brick');
+    boxG(0, 30, 62, H, T, 'brick');
+    boxG(-30, 0, T, H, 60, 'brick');
+    boxG(30, 0, T, H, 60, 'brick');
+    for (let i = -28; i <= 28; i += 2.6) {
+      boxG(i, -30, 0.9, 0.85, T * 0.85, 'brick', H);
+      boxG(i, 30, 0.9, 0.85, T * 0.85, 'brick', H);
+      boxG(-30, i, T * 0.85, 0.85, 0.9, 'brick', H);
+      boxG(30, i, T * 0.85, 0.85, 0.9, 'brick', H);
+    }
+    [[-29, -29], [29, -29], [-29, 29], [29, 29]].forEach(function (c) {
+      boxG(c[0], c[1], 4.2, 9.5, 4.2, 'brick', 0);
+      boxG(c[0], c[1], 4.6, 0.5, 4.6, 'concrete', 9.5);
+    });
+
+    // центральные ремонтные боксы — делят двор на три линии
+    const NH = 4.6, SH = 4.2;
+    boxG(0, -12.0, 9.0, NH, 6.0, 'plaster');
+    boxG(0, -12.0, 9.6, 0.35, 6.5, 'concrete', NH);
+    boxG(0, 10.5, 9.0, SH, 6.0, 'plaster');
+    boxG(0, 10.5, 9.6, 0.35, 6.5, 'concrete', SH);
+    [-12, 10.5].forEach(function (z, bi) {
+      const h = bi === 0 ? NH : SH;
+      const face = bi === 0 ? 3.02 : -3.02;
+      const signZ = bi === 0 ? 3.07 : -3.07;
+      box(0, 1.6, z + face, 2.8, 3.2, 0.08, 'darkMetal', { collide: false });
+      for (let k = 0; k < 4; k++) box(0, 0.45 + k * 0.72, z + signZ, 2.6, 0.07, 0.04, 'steel', { collide: false });
+      glowBox(0, h - 0.55, z + (bi === 0 ? 3.06 : -3.06), 1.4, 0.16, 0.05, 0xffc070);
+    });
+
+    // центральная группа укрытий: разрывает диагональные прострелы
+    container(0, 0.8, 6.8, 2.6, 2.6, 0, 'metalBlue');
+    container(-0.8, -3.6, 5.2, 2.4, 2.2, 0, 'metalOrange');
+    crateStack(2.4, 4.6, 1);
+
+    // западная линия и точка B — зона погрузки
+    const PY = 2.4;
+    boxG(-22, 14.5, 8.0, PY, 7.0, 'concrete');
+    boxG(-22, 14.5, 8.0, 0.18, 7.0, 'steel', PY - 0.18, { collide: false });
+    stairs(-20.0, 21.6, 0, -1, 2.0, 12, 0.2, 0.3, 'concrete');
+    crateStack(-24.6, 12.3, 1, PY);
+    boxG(-18.08, 12.1, 0.12, 0.95, 1.8, 'steel', PY);
+    boxG(-18.08, 16.95, 0.12, 0.95, 1.7, 'steel', PY);
+    nest(-18.35, PY, 14.5, 90, 3.4);
+    boxG(-23.4, 4.6, 3.2, 1.15, 0.5, 'concrete');
+    boxG(-13.5, 6.5, 0.5, 1.2, 3.4, 'concrete');
+    sandbagRow(-24.6, 1.0, 3, 90);
+    truck(-21.0, -11.0, 0);
+    boxG(-14.6, -3.2, 0.5, 1.2, 3.2, 'concrete');
+    crateStack(-14.2, 2.6, 1);
+
+    // восточная линия и точка A — складская зона
+    const EH = 3.2;
+    [[18.0, -17.2], [25.0, -17.2], [18.0, -11.8], [25.0, -11.8]].forEach(function (p) {
+      boxG(p[0], p[1], 0.55, EH - 0.4, 0.55, 'concrete');
+    });
+    boxG(21.5, -14.5, 8.0, 0.4, 7.0, 'steel', EH - 0.4);
+    stairs(13.02, -14.5, 1, 0, 2.0, 16, 0.2, 0.28, 'steel');
+    boxG(25.44, -14.5, 0.12, 0.95, 6.9, 'steel', EH);
+    boxG(21.5, -17.94, 7.9, 0.95, 0.12, 'steel', EH);
+    boxG(17.56, -16.75, 0.12, 0.95, 2.5, 'steel', EH);
+    boxG(17.56, -12.25, 0.12, 0.95, 2.5, 'steel', EH);
+    boxG(18.35, -11.06, 1.7, 0.95, 0.12, 'steel', EH);
+    boxG(24.65, -11.06, 1.7, 0.95, 0.12, 'steel', EH);
+    nest(21.5, EH, -11.28, 0, 4.0);
+    boxG(18.5, -2.0, 3.4, 1.15, 0.5, 'concrete');
+    container(23.5, 3.0, 2.55, 2.6, 6.1, 0, 'metalGreen');
+    crateStack(14.5, 4.0, 2);
+    sandbagRow(19.5, 12.5, 3, 0);
+    boxG(12.8, 14.8, 0.5, 1.2, 3.2, 'concrete');
+
+    // северный и южный поперечные проходы
+    sandbagRow(0, -19.5, 3, 0);
+    boxG(-10.0, -19.5, 3.2, 1.15, 0.5, 'concrete');
+    crateStack(10.0, -18.2, 1);
+    boxG(-11.0, 19.5, 3.2, 1.15, 0.5, 'concrete');
+    sandbagRow(8.5, 16.5, 3, 0);
+    crateStack(14.5, 19.5, 1);
+
+    // навесы и укрытия у спавнов
+    boxG(-22.5, -27.5, 8.0, 2.4, 0.5, 'plaster');
+    boxG(-22.5, -27.5, 8.2, 0.2, 3.2, 'concrete', 2.4);
+    boxG(22.5, 27.5, 8.0, 2.4, 0.5, 'plaster');
+    boxG(22.5, 27.5, 8.2, 0.2, 3.2, 'concrete', 2.4);
+    crateStack(-26.5, -24.5, 1);
+    crateStack(26.5, 25.5, 1);
+
+    // разметка площадок
+    siteMark(18.5, -6.8, 'A', '#ff9d2e');
+    siteMark(-18.5, 7.5, 'B', '#67d4ff');
+
+    yardDecorTactical();
+  }
+
+  // ============================================================
+  //  КАРТА 3 (v2) — ТАКТИЧЕСКИЕ НОЧНЫЕ ДОКИ
+  // ============================================================
+  function docksDecorTactical() {
+    // грузовой корабль на воде
+    farBox(-4, 1.2, 36, 26, 3.6, 5.2, 'far');
+    farBox(-4, 3.25, 36, 24, 0.8, 4.6, 'farWarm');
+    farBox(6, 4.2, 36, 4.2, 2.4, 4.2, 'far');
+    farBox(6, 6.0, 36, 1.8, 2.2, 1.8, 'far');
+    neonBox(6, 5.25, 33.82, 2.8, 0.32, 0.06, 'neonWarm');
+    for (let i = 0; i < 4; i++) {
+      boxG(-14 + i * 4.2, 36, 4.0, 2.2, 2.2, i % 2 ? 'metalBlue' : 'metalOrange', 3.6, { collide: false });
+    }
+    // портовые краны
+    function crane(x, z, dir) {
+      farBox(x, 7, z, 1.2, 14, 1.2, 'far');
+      farBox(x + dir * 6, 13.4, z, 13, 0.9, 0.9, 'far');
+      farBox(x - dir * 4.2, 13.4, z, 0.5, 0.9, 0.8, 'far');
+      farBox(x + dir * 5.5, 12.2, z, 0.16, 2.4, 0.16, 'far');
+      neonBox(x + dir * 5.5, 10.9, z, 0.26, 0.26, 0.26, 'neonRed');
+    }
+    crane(-24, 29, 1);
+    crane(21, 27, -1);
+    // маяк
+    farCyl(-28, 5, 26, 1.6, 10, 'far', 10);
+    farBox(-28, 10.2, 26, 2.4, 1.2, 2.4, 'farWarm');
+    neonBox(-28, 10.75, 26, 1.0, 0.5, 1.0, 'neonWhite');
+    // дальний город и огни
+    for (let i = 0; i < 13; i++) {
+      const x = -60 + i * 10;
+      const h = 10 + ((i * 7) % 13);
+      farBox(x, h / 2, 56 + (i % 3) * 3, 7 + (i % 3) * 2, h, 8, i % 2 ? 'far' : 'farWarm');
+    }
+    for (let i = 0; i < 14; i++) {
+      const x = -54 + ((i * 23) % 108);
+      neonBox(x, 4 + ((i * 5) % 9), 52.2, 0.35, 0.5, 0.1, i % 3 === 0 ? 'neonBlue' : 'neonWarm');
+    }
+    // неон
+    neonSign('НОЧНЫЕ ДОКИ', 0, 5.75, -17.85, 0, '#67d4ff', 7.5);
+    neonSign('13', 19.62, 2.9, -8, -90, '#ff5040', 3.2);
+    // гирлянда между фонарями
+    cableSpan(-11, 5.7, 8, 11, 5.7, 8, 0.9, 12);
+    for (let i = 1; i < 12; i++) {
+      const t = i / 12;
+      const x = -11 + 22 * t;
+      const y = 5.7 - Math.sin(Math.PI * t) * 0.9;
+      neonBox(x, y - 0.12, 8, 0.14, 0.18, 0.14, i % 2 ? 'neonWarm' : 'neonRed');
+    }
+    // лужи с отражением окружения
+    puddle(5.8, 10.6, 2.4, 1.1, 20);
+    puddle(-10.5, -4.6, 2.8, 1.3, 0);
+    puddle(11.5, 12.0, 2.0, 0.9, 40);
+    puddle(-5.5, 15.5, 2.2, 1.0, 80);
+    puddle(8.6, -6.8, 2.0, 0.9, 55);
+    // реквизит (не мешает проходам)
+    pallet(-17.2, 15.6, 10, 0, true);
+    pallet(16.2, 15.8, 80, 0, false);
+    pallet(-13.0, 5.2, 45, 0, false);
+    trafficCone(-13.0, 10.5); trafficCone(3.8, 4.6); trafficCone(11.5, -13.8);
+    barrier(8.2, -13.4, 0); barrier(-4.5, -13.9, 90);
+    laneArrow(-9.5, -1.6, 0, '#67d4ff'); laneArrow(9.8, 4.2, 180, '#ff9d2e');
+  }
+
+  function buildDocksTactical() {
+    const W = 20, H = 4.6;
+    // ограждение
+    boxG(0, -W, 2 * W, H, 0.6, 'concrete');
+    boxG(0, W, 2 * W, H, 0.6, 'concrete');
+    boxG(-W, 0, 0.6, H, 2 * W, 'concrete');
+    boxG(W, 0, 0.6, H, 2 * W, 'concrete');
+    // вышки ограждения
+    [[-W, -W], [W, -W], [-W, W], [W, W]].forEach(function (p) {
+      boxG(p[0], p[1], 1.6, 6.4, 1.6, 'concrete');
+      box(p[0], 6.35, p[1], 0.85, 0.12, 0.85, 'darkMetal', { collide: false });
+      glowBox(p[0], 6.5, p[1], 0.5, 0.2, 0.5, 0xff5040);
+      lightCone(p[0], 6.3, p[1], 0xff6a4a, 2.0, 5.6, 0.028);
+      lightPool(p[0], p[1], 0xff5040, 6.0, 0.2);
+    });
+    // невидимые стены над ограждением
+    invisibleWall(-W - 0.35, -W + 0.35, -W - 1.2, W + 1.2, H - 0.5, 40);
+    invisibleWall(W - 0.35, W + 0.35, -W - 1.2, W + 1.2, H - 0.5, 40);
+    invisibleWall(-W - 1.2, W + 1.2, -W - 0.35, -W + 0.35, H - 0.5, 40);
+    invisibleWall(-W - 1.2, W + 1.2, W - 0.35, W + 0.35, H - 0.5, 40);
+
+    // склад-фасад на севере
+    boxG(0, -18.5, 26, 7.0, 1.0, 'brick');
+    boxG(0, -18.5, 26, 0.3, 2.4, 'concrete', 7.0);
+    for (let i = -1; i <= 1; i++) {
+      box(i * 8, 2.4, -18.0, 5.0, 4.4, 0.12, 'steel', { collide: true });
+      glowBox(i * 8, 4.75, -17.85, 1.6, 0.22, 0.08, 0xffc070);
+      if (i !== 0) {
+        const l = new THREE.PointLight(0xffb060, 90, 22, 2);
+        l.position.set(i * 8, 4.2, -16.8);
+        root.add(l); mapLights.push(l);
+      }
+    }
+
+    // фонарные столбы
+    [[-12.5, 9.5], [12.5, -7.5], [-13.5, -8.0], [14.0, 13.0]].forEach(function (p, idx) {
+      cylinder(p[0], 3.0, p[1], 0.13, 6.0, 'steel', 8);
+      boxG(p[0], p[1], 0.8, 0.18, 0.8, 'steel', 5.9, { collide: false });
+      lamp(p[0], 5.85, p[1], 0xffe0a8, idx === 0 ? 220 : 150, 30);
+    });
+
+    // контейнерные линии: запад, центр, восток
+    container(-15.0, -11.0, 6.1, 2.6, 2.55, 0, 'metalBlue');
+    container(-15.0, -3.0, 2.55, 2.6, 6.1, 0, 'metalGreen');
+    container(-2.0, -9.0, 2.55, 2.6, 6.1, 0, 'metalOrange');
+    container(2.5, 2.0, 6.1, 2.6, 2.55, 0, 'metalBlue');
+    container(-1.5, 9.0, 2.55, 2.6, 6.1, 0, 'metalGreen');
+    container(14.5, 3.0, 2.55, 2.6, 6.1, 0, 'metalGreen');
+    forklift(5.2, -4.2);
+
+    // восточная контейнерная вышка — снайперская позиция
+    const TH = 5.2;
+    container(13.0, -10.0, 6.1, 2.6, 2.55, 0, 'metalBlue');
+    container(13.0, -10.0, 6.1, 2.6, 2.55, 2.6, 'metalOrange');
+    boxG(13.0, -10.0, 7.2, 0.3, 4.6, 'steel', TH - 0.3);
+    stairs(1.6, -10.0, 1, 0, 1.6, 26, 0.2, 0.3, 'steel');
+    boxG(16.54, -10.0, 0.12, 0.95, 4.5, 'steel', TH);
+    boxG(13.0, -12.24, 7.1, 0.95, 0.12, 'steel', TH);
+    boxG(9.46, -11.55, 0.12, 0.95, 1.5, 'steel', TH);
+    boxG(9.46, -8.45, 0.12, 0.95, 1.5, 'steel', TH);
+    boxG(10.2, -7.76, 1.6, 0.95, 0.12, 'steel', TH);
+    boxG(15.8, -7.76, 1.6, 0.95, 0.12, 'steel', TH);
+    nest(13.0, TH, -8.15, 0, 4.0);
+
+    // северный балкон склада — вторая снайперская позиция
+    const BAL = 3.2;
+    boxG(-1.0, -17.4, 20.0, 0.25, 1.8, 'steel', BAL - 0.25);
+    [-10.4, -4.0, 2.0, 8.4].forEach(function (x) {
+      boxG(x, -18.0, 0.18, BAL - 0.25, 0.18, 'steel');
+    });
+    stairs(-8.0, -12.02, 0, -1, 1.6, 16, 0.2, 0.28, 'steel');
+    stairs(6.0, -12.02, 0, -1, 1.6, 16, 0.2, 0.28, 'steel');
+    [[-9.9, 2.2], [-4.65, 5.1], [3.65, 3.1], [7.9, 2.2]].forEach(function (s) {
+      boxG(s[0], -16.56, s[1], 0.95, 0.12, 'steel', BAL);
+    });
+    nest(0, BAL, -16.85, 0, 4.0);
+
+    // укрытия западной линии и точки A
+    boxG(-10.8, -1.5, 0.5, 1.2, 3.0, 'concrete');
+    crateStack(-8.2, 5.5, 1);
+    sandbagRow(-9.0, 12.6, 3, 0);
+
+    // укрытия восточной линии и точки B
+    boxG(6.2, 8.3, 0.5, 1.2, 2.8, 'concrete');
+    crateStack(16.5, 10.5, 1);
+    truck(9.0, 14.0, 0);
+    boxG(2.5, 14.8, 3.2, 1.15, 0.5, 'concrete');
+
+    // защитные стенки у спавнов
+    boxG(-16.0, 18.8, 5.0, 2.2, 0.5, 'concrete');
+    boxG(16.0, -18.8, 5.0, 2.2, 0.5, 'concrete');
+
+    // разметка площадок
+    siteMark(-9.5, -7.0, 'A', '#ff9d2e');
+    siteMark(9.8, 7.6, 'B', '#67d4ff');
+
+    // «вода» за оградой
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(90, 40), waterMaterial());
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(0, -0.4, 34);
+    root.add(water);
+
+    docksDecorTactical();
+  }
+
+  // ============================================================
+  //  КАРТА 4 (v2) — ТАКТИЧЕСКИЕ КРЫШИ
+  // ============================================================
+  function roofsDecorTactical() {
+    // дальние дома и огни закатного города
+    for (let i = 0; i < 14; i++) {
+      const x = -66 + i * 10;
+      const h = 11 + ((i * 7) % 14);
+      farBox(x, h / 2, 54 + (i % 3) * 4, 7 + (i % 3) * 2, h, 8, i % 2 ? 'far' : 'farWarm');
+      farBox(x + 4, h / 2 - 4, -56 - (i % 3) * 4, 8 + (i % 4) * 2, h, 8, i % 3 ? 'farWarm' : 'far');
+    }
+    for (let i = 0; i < 14; i++) {
+      const x = -54 + ((i * 23) % 108);
+      neonBox(x, 5 + ((i * 5) % 10), 50.6, 0.35, 0.5, 0.1, i % 3 === 0 ? 'neonWarm' : 'neonBlue');
+    }
+    neonSign('КРЫШИ', 0, 3.9, -21.35, 0, '#ffb057', 6.5);
+    utilityPole(19.6, -2.8, 5.8);
+    lamp(19.6, 5.4, -2.8, 0xff6a4a, 45, 12);
+    // мелкий реквизит
+    pallet(4.2, 16.2, 20, 0, true);
+    pallet(-15.5, 8.0, 70, 0, false);
+    pallet(17.8, 10.8, 15, 0, true);
+    trafficCone(-9.2, 6.2); trafficCone(10.6, -8.6); trafficCone(3.0, 8.4);
+    barrier(-17.0, -4.5, 90); barrier(7.8, -11.0, 0);
+    puddle(-5.5, 11.0, 2.4, 1.1, 15);
+    puddle(7.0, 3.0, 2.2, 1.0, 55);
+    puddle(-13.5, -2.0, 2.0, 0.9, 35);
+    puddle(11.5, -11.5, 2.0, 0.9, 70);
+  }
+
+  function buildRoofsTactical() {
+    const W = 22, T = 0.7, PH = 1.7;
+    // парапет по краю крыши
+    boxG(0, -W, 2 * W + T, PH, T, 'concrete');
+    boxG(0, W, 2 * W + T, PH, T, 'concrete');
+    boxG(-W, 0, T, PH, 2 * W, 'concrete');
+    boxG(W, 0, T, PH, 2 * W, 'concrete');
+    for (let i = -18; i <= 18; i += 6) {
+      boxG(i, -W, 1.0, PH + 0.45, T * 1.2, 'brick');
+      boxG(i, W, 1.0, PH + 0.45, T * 1.2, 'brick');
+      boxG(-W, i, T * 1.2, PH + 0.45, 1.0, 'brick');
+      boxG(W, i, T * 1.2, PH + 0.45, 1.0, 'brick');
+    }
+    // невидимые стены над парапетом
+    invisibleWall(-W - 0.4, -W + 0.4, -W - 1.2, W + 1.2, PH - 0.1, 40);
+    invisibleWall(W - 0.4, W + 0.4, -W - 1.2, W + 1.2, PH - 0.1, 40);
+    invisibleWall(-W - 1.2, W + 1.2, -W - 0.4, -W + 0.4, PH - 0.1, 40);
+    invisibleWall(-W - 1.2, W + 1.2, W - 0.4, W + 0.4, PH - 0.1, 40);
+
+    // угловые надстройки (выходы на крышу)
+    [[-19, -19], [19, 19]].forEach(function (c) {
+      boxG(c[0], c[1], 4.4, 4.2, 4.4, 'plaster');
+      boxG(c[0], c[1], 4.9, 0.4, 4.9, 'concrete', 4.2);
+      const sy = c[1] < 0 ? c[1] + 2.24 : c[1] - 2.24;
+      glowBox(c[0], 2.5, sy, 1.2, 0.9, 0.06, 0xffd08a);
+    });
+
+    // освещение
+    lamp(-15.5, 4.6, -15.5, 0xffd7a0, 110, 24);
+    lamp(15.5, 4.6, 15.5, 0xffd7a0, 110, 24);
+    lamp(0, 6.5, 8, 0xffb070, 90, 26);
+
+    // северная галерея — снайперская позиция с двумя лестницами
+    const GH = 3.0;
+    boxG(-3.0, -20.4, 20.0, 0.3, 2.2, 'steel', GH - 0.3);
+    [-12, -6, 0, 6].forEach(function (x) {
+      boxG(x, -20.7, 0.18, GH - 0.3, 0.18, 'steel');
+    });
+    stairs(-10.0, -14.8, 0, -1, 1.6, 15, 0.2, 0.3, 'steel');
+    stairs(4.0, -14.8, 0, -1, 1.6, 15, 0.2, 0.3, 'steel');
+    [[-11.9, 2.2], [-7.15, 4.1], [1.15, 4.1], [5.9, 2.2]].forEach(function (s) {
+      boxG(s[0], -19.36, s[1], 0.95, 0.12, 'steel', GH);
+    });
+    boxG(-12.94, -20.4, 0.12, 0.95, 2.0, 'steel', GH);
+    boxG(6.94, -20.4, 0.12, 0.95, 2.0, 'steel', GH);
+    nest(-3.0, GH, -19.65, 0, 4.0);
+
+    // вентиляционная надстройка на востоке — вторая снайперская позиция
+    const VH = 2.4;
+    boxG(13.5, 1.0, 7.0, VH, 6.0, 'concrete');
+    boxG(13.5, 1.0, 7.3, 0.18, 6.3, 'steel', VH, { collide: false });
+    stairs(6.4, 1.0, 1, 0, 1.8, 12, 0.2, 0.3, 'concrete');
+    boxG(10.04, -0.95, 0.12, 0.95, 2.1, 'steel', VH);
+    boxG(10.04, 2.95, 0.12, 0.95, 2.1, 'steel', VH);
+    boxG(16.96, 1.0, 0.12, 0.95, 5.8, 'steel', VH);
+    boxG(13.5, -1.96, 6.8, 0.95, 0.12, 'steel', VH);
+    boxG(13.5, 3.96, 6.8, 0.95, 0.12, 'steel', VH);
+    nest(15.8, VH, 1.0, -90, 3.2);
+    boxG(11.8, 3.2, 1.2, 1.0, 1.2, 'steel', VH);
+
+    // водонапорный бак на юго-востоке
+    cylinder(13.8, 1.75, 15.5, 1.8, 3.5, 'metalBlue', 14);
+    cylinder(13.8, 3.62, 15.5, 1.88, 0.24, 'steel', 14, { collide: false });
+    cylinder(13.8, 0.12, 15.5, 1.92, 0.24, 'darkMetal', 14, { collide: false });
+
+    // центральные световые фонари с остеклением
+    boxG(-1.0, -4.5, 8.0, 1.8, 5.0, 'concrete');
+    glowBox(-1.0, 1.83, -4.5, 7.2, 0.06, 4.2, 0x8fd0ff);
+    [-1.5, 1.5].forEach(function (z) {
+      box(-1.0, 1.87, -4.5 + z, 8.0, 0.08, 0.18, 'steel', { collide: false });
+    });
+    boxG(1.0, 4.5, 7.0, 1.6, 4.6, 'concrete');
+    glowBox(1.0, 1.63, 4.5, 6.2, 0.06, 3.8, 0x8fd0ff);
+    [-1.3, 1.3].forEach(function (z) {
+      box(1.0, 1.67, 4.5 + z, 7.0, 0.08, 0.18, 'steel', { collide: false });
+    });
+    crateStack(0.0, 0.2, 2);
+
+    // укрытия западной линии и точки B
+    boxG(-9.5, -2.8, 3.2, 1.15, 0.5, 'concrete');
+    boxG(-5.0, -9.8, 0.5, 1.2, 3.0, 'concrete');
+    sandbagRow(-14.5, -7.5, 3, 90);
+    crateStack(-14.5, 3.0, 2);
+    boxG(-8.0, 3.2, 3.0, 1.15, 0.5, 'concrete');
+    sandbagRow(-13.0, 10.5, 3, 0);
+
+    // укрытия восточной линии и точки A
+    boxG(5.3, 11.0, 0.5, 1.2, 3.0, 'concrete');
+    sandbagRow(9.5, 5.7, 3, 0);
+    boxG(9.8, 15.0, 3.2, 1.15, 0.5, 'concrete');
+    boxG(14.5, -7.0, 3.0, 1.15, 0.5, 'concrete');
+    crateStack(16.0, 8.0, 1);
+    sandbagRow(6.0, -8.0, 3, 90);
+
+    // разметка площадок
+    siteMark(9.5, 10.5, 'A', '#ff9d2e');
+    siteMark(-9.5, -7.5, 'B', '#67d4ff');
+
+    roofsDecorTactical();
+  }
+
+  // ============================================================
   //  СБОРКА
   // ============================================================
-  // Откат карты «Склад»: true — новый тактический макет, false — старая версия.
-  // Старый билдер, спавны, точки и команды сохранены в MAPS.warehouse.legacy.
-  const WAREHOUSE_REWORK = true;
+  // Откат карт: true — новый тактический макет, false — старая версия.
+  // Старые билдеры, спавны, точки и команды сохранены в MAPS[id].legacy.
+  const MAP_REWORK = { warehouse: true, yard: true, docks: true, roofs: true };
+  const WAREHOUSE_REWORK = MAP_REWORK.warehouse;
 
   const MAPS = {
     yard: {
       name: 'ПЫЛЬНЫЙ ДВОР',
-      build: buildYard,
+      build: function () {
+        return MAP_REWORK.yard ? buildYardTactical() : buildYardLegacy();
+      },
       spawns: [
         { x: -24, y: 0, z: -23 }, { x: -21, y: 0, z: -24 }, { x: -27, y: 0, z: -21 },
         { x: 24, y: 0, z: 23 }, { x: 21, y: 0, z: 24 }, { x: 27, y: 0, z: 21 },
-        { x: -20, y: 0, z: 2 }, { x: 18, y: 0, z: -4 }, { x: 2, y: 0, z: 19 }, { x: -2, y: 0, z: -19 }
+        { x: -12.0, y: 0, z: 22.5 }, { x: 12.0, y: 0, z: -23.0 },
+        { x: -25.0, y: 0, z: -5.5 }, { x: 25.0, y: 0, z: -3.5 }
       ],
       sites: [
-        { id: 'A', x: 17, z: -13, r: 2.7 },
-        { id: 'B', x: -18, z: 6, r: 2.7 }
+        { id: 'A', x: 18.5, z: -6.8, r: 2.7 },
+        { id: 'B', x: -18.5, z: 7.5, r: 2.7 }
       ],
       teams: {
         atk: [{ x: -24, z: -23 }, { x: -21, z: -24 }, { x: -27, z: -21 }],
         def: [{ x: 24, z: 23 }, { x: 21, z: 24 }, { x: 27, z: 21 }]
+      },
+      legacy: {
+        spawns: [
+          { x: -24, y: 0, z: -23 }, { x: -21, y: 0, z: -24 }, { x: -27, y: 0, z: -21 },
+          { x: 24, y: 0, z: 23 }, { x: 21, y: 0, z: 24 }, { x: 27, y: 0, z: 21 },
+          { x: -20, y: 0, z: 2 }, { x: 18, y: 0, z: -4 }, { x: 2, y: 0, z: 19 }, { x: -2, y: 0, z: -19 }
+        ],
+        sites: [
+          { id: 'A', x: 17, z: -13, r: 2.7 },
+          { id: 'B', x: -18, z: 6, r: 2.7 }
+        ],
+        teams: {
+          atk: [{ x: -24, z: -23 }, { x: -21, z: -24 }, { x: -27, z: -21 }],
+          def: [{ x: 24, z: 23 }, { x: 21, z: 24 }, { x: 27, z: 21 }]
+        }
       }
     },
     warehouse: {
@@ -1557,36 +2010,72 @@ window.World = (function () {
     },
     docks: {
       name: 'НОЧНЫЕ ДОКИ',
-      build: buildDocks,
+      build: function () {
+        return MAP_REWORK.docks ? buildDocksTactical() : buildDocksLegacy();
+      },
       spawns: [
-        { x: -16, y: 0, z: 16 }, { x: -13, y: 0, z: 17 }, { x: -17, y: 0, z: 13 },
-        { x: 16, y: 0, z: -16 }, { x: 13, y: 0, z: -17 }, { x: 16.5, y: 0, z: -11.5 },
-        { x: -16, y: 0, z: -4 }, { x: 8, y: 0, z: 16 }, { x: 0, y: 0, z: 3 }, { x: -2, y: 0, z: -12 }
+        { x: -15.5, y: 0, z: 15.0 }, { x: -12.5, y: 0, z: 16.5 }, { x: -17.0, y: 0, z: 12.0 },
+        { x: 15.5, y: 0, z: -15.0 }, { x: 12.5, y: 0, z: -16.5 }, { x: 17.0, y: 0, z: -12.0 },
+        { x: -8.0, y: 0, z: 17.0 }, { x: 8.0, y: 0, z: -16.0 },
+        { x: -17.0, y: 0, z: -1.0 }, { x: 17.0, y: 0, z: 15.0 }
       ],
       sites: [
-        { id: 'A', x: -6, z: -12.5, r: 2.7 },
-        { id: 'B', x: 11, z: 9, r: 2.7 }
+        { id: 'A', x: -9.5, z: -7.0, r: 2.7 },
+        { id: 'B', x: 9.8, z: 7.6, r: 2.7 }
       ],
       teams: {
-        atk: [{ x: -16, z: 16 }, { x: -13, z: 17 }, { x: -17, z: 13 }],
-        def: [{ x: 16, z: -16 }, { x: 13, z: -17 }, { x: 16.5, z: -11.5 }]
+        atk: [{ x: -15.5, z: 15.0 }, { x: -12.5, z: 16.5 }, { x: -17.0, z: 12.0 }],
+        def: [{ x: 15.5, z: -15.0 }, { x: 12.5, z: -16.5 }, { x: 17.0, z: -12.0 }]
+      },
+      legacy: {
+        spawns: [
+          { x: -16, y: 0, z: 16 }, { x: -13, y: 0, z: 17 }, { x: -17, y: 0, z: 13 },
+          { x: 16, y: 0, z: -16 }, { x: 13, y: 0, z: -17 }, { x: 16.5, y: 0, z: -11.5 },
+          { x: -16, y: 0, z: -4 }, { x: 8, y: 0, z: 16 }, { x: 0, y: 0, z: 3 }, { x: -2, y: 0, z: -12 }
+        ],
+        sites: [
+          { id: 'A', x: -6, z: -12.5, r: 2.7 },
+          { id: 'B', x: 11, z: 9, r: 2.7 }
+        ],
+        teams: {
+          atk: [{ x: -16, z: 16 }, { x: -13, z: 17 }, { x: -17, z: 13 }],
+          def: [{ x: 16, z: -16 }, { x: 13, z: -17 }, { x: 16.5, z: -11.5 }]
+        }
       }
     },
     roofs: {
       name: 'КРЫШИ',
-      build: buildRoofs,
+      build: function () {
+        return MAP_REWORK.roofs ? buildRoofsTactical() : buildRoofsLegacy();
+      },
       spawns: [
-        { x: -17, y: 0, z: 17 }, { x: -14.5, y: 0, z: 18 }, { x: -18, y: 0, z: 14 },
-        { x: 17, y: 0, z: -17 }, { x: 14.5, y: 0, z: -18 }, { x: 18, y: 0, z: -14 },
-        { x: -17, y: 0, z: -14 }, { x: 17, y: 0, z: 14 }, { x: -4, y: 0, z: 15 }, { x: 6, y: 0, z: -14 }
+        { x: -16.0, y: 0, z: 15.0 }, { x: -13.0, y: 0, z: 16.5 }, { x: -17.5, y: 0, z: 12.0 },
+        { x: 16.0, y: 0, z: -15.0 }, { x: 13.0, y: 0, z: -16.5 }, { x: 17.5, y: 0, z: -12.0 },
+        { x: -14.0, y: 0, z: -12.0 }, { x: 14.0, y: 0, z: 10.0 },
+        { x: -3.0, y: 0, z: -16.0 }, { x: 3.0, y: 0, z: 16.0 }
       ],
       sites: [
-        { id: 'A', x: 7.5, z: 8, r: 2.7 },
-        { id: 'B', x: -8.5, z: -7, r: 2.7 }
+        { id: 'A', x: 9.5, z: 10.5, r: 2.7 },
+        { id: 'B', x: -9.5, z: -7.5, r: 2.7 }
       ],
       teams: {
-        atk: [{ x: -17, z: 17 }, { x: -14.5, z: 18 }, { x: -18, z: 14 }],
-        def: [{ x: 17, z: -17 }, { x: 14.5, z: -18 }, { x: 18, z: -14 }]
+        atk: [{ x: -16.0, z: 15.0 }, { x: -13.0, z: 16.5 }, { x: -17.5, z: 12.0 }],
+        def: [{ x: 16.0, z: -15.0 }, { x: 13.0, z: -16.5 }, { x: 17.5, z: -12.0 }]
+      },
+      legacy: {
+        spawns: [
+          { x: -17, y: 0, z: 17 }, { x: -14.5, y: 0, z: 18 }, { x: -18, y: 0, z: 14 },
+          { x: 17, y: 0, z: -17 }, { x: 14.5, y: 0, z: -18 }, { x: 18, y: 0, z: -14 },
+          { x: -17, y: 0, z: -14 }, { x: 17, y: 0, z: 14 }, { x: -4, y: 0, z: 15 }, { x: 6, y: 0, z: -14 }
+        ],
+        sites: [
+          { id: 'A', x: 7.5, z: 8, r: 2.7 },
+          { id: 'B', x: -8.5, z: -7, r: 2.7 }
+        ],
+        teams: {
+          atk: [{ x: -17, z: 17 }, { x: -14.5, z: 18 }, { x: -18, z: 14 }],
+          def: [{ x: 17, z: -17 }, { x: 14.5, z: -18 }, { x: 18, z: -14 }]
+        }
       }
     }
   };
@@ -1602,7 +2091,7 @@ window.World = (function () {
     if (materials.far) materials.far.color.setHex(currentTheme.far || 0x1a2433);
     if (materials.farWarm) materials.farWarm.color.setHex(currentTheme.farWarm || 0x2a2c38);
     const def = MAPS[currentMap];
-    const old = (currentMap === 'warehouse' && !WAREHOUSE_REWORK && def.legacy) ? def.legacy : null;
+    const old = (MAP_REWORK[currentMap] === false && def.legacy) ? def.legacy : null;
     spawnsList = (old && old.spawns) || def.spawns;
     sitesList = (old && old.sites) || def.sites || [];
     teamSpawns = (old && old.teams) || def.teams || null;
