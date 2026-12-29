@@ -1,5 +1,5 @@
 /* SHOOT'N'CATS — офлайн-кеш оболочки + фоновая часть Firebase Cloud Messaging */
-const CACHE = 'shootncats-v91';
+const CACHE = 'shootncats-v92';
 const ASSETS = [
   './',
   './index.html',
@@ -83,7 +83,10 @@ try {
 
 self.addEventListener('install', function (e) {
   e.waitUntil(
-    caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); }).then(function () {
+    caches.open(CACHE).then(function (c) {
+      // cache: 'reload' — чтобы новый воркер не взял старую копию из HTTP-кэша
+      return c.addAll(ASSETS.map(function (u) { return new Request(u, { cache: 'reload' }); }));
+    }).then(function () {
       return self.skipWaiting();
     })
   );
