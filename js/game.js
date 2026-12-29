@@ -6628,31 +6628,46 @@
     return out;
   }
 
+  // Сохранённая раскладка могла остаться от старой версии без новых кнопок
+  // (например, без «СМЕНЫ»): дополняем её значениями по умолчанию и чиним диапазоны.
+  function ctlNormalize(o) {
+    const def = ctlDefaults();
+    const out = {};
+    let any = false;
+    for (let i = 0; i < CTL_IDS.length; i++) {
+      const id = CTL_IDS[i];
+      const src = (o && o[id] && isFinite(o[id].x) && isFinite(o[id].y) && isFinite(o[id].s)) ? o[id] : null;
+      if (src) any = true;
+      const v = src || def[id];
+      out[id] = {
+        x: Math.max(3, Math.min(97, +v.x)),
+        y: Math.max(4, Math.min(96, +v.y)),
+        s: Math.max(10, Math.min(600, +v.s))
+      };
+    }
+    return any ? out : null;
+  }
+
   function ctlRead() {
     try {
       const raw = localStorage.getItem(CTL_KEY);
-      if (raw) {
-        const o = JSON.parse(raw);
-        if (o && typeof o === 'object') {
-          const out = {};
-          for (let i = 0; i < CTL_IDS.length; i++) {
-            const id = CTL_IDS[i];
-            if (o[id] && isFinite(o[id].x) && isFinite(o[id].y) && isFinite(o[id].s)) {
-              out[id] = { x: +o[id].x, y: +o[id].y, s: +o[id].s };
-            }
-          }
-          if (Object.keys(out).length) return out;
-        }
-      }
+      if (!raw) return null;
+      return ctlNormalize(JSON.parse(raw));
     } catch (e) { }
     return null;
   }
 
   function ctlApply(layout) {
     if (!layout) return;
+    const def = ctlDefaults();
     for (let i = 0; i < CTL_IDS.length; i++) {
-      const id = CTL_IDS[i], b = layout[id], el = ctlEl(id);
-      if (!b || !el) continue;
+      const id = CTL_IDS[i], el = ctlEl(id);
+      if (!el) continue;
+      let b = layout[id];
+      if (!b || !isFinite(b.x) || !isFinite(b.y) || !isFinite(b.s)) {
+        b = def[id];
+        layout[id] = { x: b.x, y: b.y, s: b.s };
+      }
       const w = id === 'switch' ? Math.round(b.s * 1.3) : b.s;
       const h = id === 'switch' ? Math.round(b.s * 0.8) : b.s;
       el.style.left = b.x + '%';
@@ -6705,6 +6720,7 @@
   function ctlSize(delta) {
     if (!ctlEditing || !ctlSel || !ctlLayout) return;
     const b = ctlLayout[ctlSel];
+    if (!b) return;
     b.s = Math.max(10, Math.min(600, b.s + delta));
     ctlApply(ctlLayout);
   }
@@ -6723,6 +6739,7 @@
           const offX = e.clientX - (r.left + r.width / 2);
           const offY = e.clientY - (r.top + r.height / 2);
           const move = function (ev) {
+            if (!ctlLayout[id]) return;
             const x = Math.max(3, Math.min(97, (ev.clientX - offX) / innerWidth * 100));
             const y = Math.max(4, Math.min(96, (ev.clientY - offY) / innerHeight * 100));
             ctlLayout[id].x = Math.round(x * 10) / 10;
