@@ -887,7 +887,7 @@ window.World = (function () {
   // ============================================================
   //  КАРТА 2 — СКЛАД
   // ============================================================
-  function buildWarehouse() {
+  function buildWarehouseLegacy() {
     const W = 16, H = 9.2, T = 1.0;
 
     // стены и крыша
@@ -1008,6 +1008,110 @@ window.World = (function () {
       z0: Math.min(z0, z1), z1: Math.max(z0, z1),
       mat: 'concrete', metal: false, invisible: true
     });
+  }
+
+  // ============================================================
+  //  КАРТА 2 (v2) — ТАКТИЧЕСКИЙ СКЛАД: 3 ЛИНИИ, 2 ТОЧКИ, ГАЛЁРКА
+  // ============================================================
+  function warehouseRack(cx, cz, len, alongZ, mat) {
+    const t = 1.15, h = 2.7;
+    const w = alongZ ? t : len, d = alongZ ? len : t;
+    boxG(cx, cz, w, h, d, mat || 'metalOrange');
+    if (alongZ) {
+      boxG(cx, cz, t + 0.1, 0.16, len + 0.1, 'steel', h, { collide: false });
+      boxG(cx - t / 2 - 0.02, cz, 0.08, h * 0.96, len * 0.98, 'steel', 0.04, { collide: false });
+      boxG(cx + t / 2 + 0.02, cz, 0.08, h * 0.96, len * 0.98, 'steel', 0.04, { collide: false });
+      const n = Math.max(1, Math.round(len / 2.3));
+      for (let i = 0; i < n; i++) {
+        const off = (i - (n - 1) / 2) * (len / n);
+        box(cx + 0.04, h + 0.6, cz + off, 0.98, 0.95, 1.0, 'wood', { ry: (i % 2) * 90, collide: false });
+      }
+    } else {
+      boxG(cx, cz, len + 0.1, 0.16, t + 0.1, 'steel', h, { collide: false });
+      boxG(cx, cz - t / 2 - 0.02, len * 0.98, h * 0.96, 0.08, 'steel', 0.04, { collide: false });
+      boxG(cx, cz + t / 2 + 0.02, len * 0.98, h * 0.96, 0.08, 'steel', 0.04, { collide: false });
+      const n = Math.max(1, Math.round(len / 2.3));
+      for (let i = 0; i < n; i++) {
+        const off = (i - (n - 1) / 2) * (len / n);
+        box(cx + off, h + 0.6, cz + 0.04, 1.0, 0.95, 0.98, 'wood', { ry: (i % 2) * 90, collide: false });
+      }
+    }
+  }
+
+  function buildWarehouseTactical() {
+    const W = 16, H = 9.2, T = 1.0;
+    // оболочка
+    boxG(0, -W, 2 * W + T, H, T, 'concrete');
+    boxG(0, W, 2 * W + T, H, T, 'concrete');
+    boxG(-W, 0, T, H, 2 * W, 'brick');
+    boxG(W, 0, T, H, 2 * W, 'brick');
+    box(0, H + 0.35, 0, 2 * W + 1.4, 0.7, 2 * W + 1.4, 'concrete', { collide: true });
+    for (let i = -12; i <= 12; i += 4) {
+      box(i, H - 0.45, 0, 0.35, 0.5, 2 * W - 1, 'steel', { collide: false });
+    }
+    [-11, -3.5, 4.5, 11].forEach(function (x) {
+      lamp(x, H - 0.9, 0, 0xfff0c8, 150, 30);
+    });
+
+    // северные грузовые ворота — декор под галёркой, не мешает проходу к лестницам
+    [-9.2, 9.2].forEach(function (x) {
+      box(x, 1.45, -15.46, 4.6, 2.9, 0.07, 'steel', { collide: false });
+      for (let k = 0; k < 4; k++) box(x, 0.45 + k * 0.65, -15.4, 4.35, 0.08, 0.04, 'darkMetal', { collide: false });
+      glowBox(x, 2.65, -15.38, 1.5, 0.2, 0.08, 0xffc070);
+    });
+
+    // стеллажи-разделители: разрывы слева и справа разнесены по Z,
+    // чтобы не было сквозного прострела через весь склад
+    [
+      { z: -11.8, len: 4.0 }, { z: -5.5, len: 4.0 },
+      { z: 0.8, len: 4.0 }, { z: 7.8, len: 3.6 }
+    ].forEach(function (r) { warehouseRack(-6.6, r.z, r.len, true, 'metalOrange'); });
+    [
+      { z: -11.5, len: 6.0 }, { z: -4.25, len: 3.5 },
+      { z: 2.5, len: 4.0 }, { z: 9.25, len: 4.5 }
+    ].forEach(function (r) { warehouseRack(6.6, r.z, r.len, true, 'metalBlue'); });
+
+    // центральный проход: укрытия со сдвигом, без прямой линии насквозь
+    forklift(-1.2, -5.4);
+    crateStack(1.4, -1.2, 2);
+    boxG(-1.4, 3.2, 2.6, 1.0, 0.7, 'concrete');
+    crateStack(1.6, 7.6, 1);
+    pallet(-0.2, -9.1, 12, 0, false);
+
+    // западная линия и точка B — зона погрузки
+    boxG(-11.8, -3.2, 2.4, 1.0, 0.5, 'concrete');
+    boxG(-10.8, 1.8, 3.0, 1.0, 0.45, 'concrete');
+    sandbagRow(-10.5, 9.4, 3, 0);
+    const PLAT_Y = 1.2;
+    boxG(-10.8, 13.0, 7.0, PLAT_Y, 3.2, 'concrete');
+    stairs(-5.38, 13.0, -1, 0, 2.0, 6, 0.2, 0.32, 'concrete');
+    crateStack(-13.0, 12.8, 1, PLAT_Y);
+    boxG(-10.8, 11.75, 3.0, 0.6, 0.55, 'burlap', PLAT_Y);
+    boxG(-10.8, 11.75, 2.8, 0.35, 0.5, 'burlap', PLAT_Y + 0.6);
+
+    // восточная линия и точка A — складская зона
+    boxG(10.6, -2.1, 3.0, 1.0, 0.45, 'concrete');
+    crateStack(13.6, -6.8, 1);
+    crateStack(12.8, 6.6, 1);
+
+    // северная галёрка — снайперская позиция с двумя лестницами
+    const CATH = 3.4;
+    boxG(0, -14.9, 27.0, 0.3, 1.8, 'steel', CATH - 0.3);
+    for (let x = -12; x <= 12; x += 4) {
+      boxG(x, -15.5, 0.18, CATH - 0.3, 0.18, 'steel');
+    }
+    stairs(-10.5, -8.9, 0, -1, 1.5, 17, 0.2, 0.3, 'steel');
+    stairs(10.5, -8.9, 0, -1, 1.5, 17, 0.2, 0.3, 'steel');
+    [[-12.43, 2.15], [-7.93, 3.45], [3.43, 12.45], [12.43, 2.15]].forEach(function (s) {
+      boxG(s[0], -14.08, s[1], 0.95, 0.12, 'steel', CATH);
+    });
+    nest(-4.5, CATH, -14.25, 0, 3.2);
+
+    // разметка точек
+    siteMark(10.4, -5.1, 'A', '#ff9d2e');
+    siteMark(-10.5, 7.0, 'B', '#67d4ff');
+
+    warehouseDecorTactical();
   }
 
   // ============================================================
@@ -1188,6 +1292,38 @@ window.World = (function () {
     puddle(2, -10, 1.8, 0.9, 40);
   }
 
+  function warehouseDecorTactical() {
+    neonSign('СКЛАД №7', -15.42, 6.6, 5.0, 90, '#ff9d2e', 7.2);
+    neonSign('РЫБА', 15.42, 6.2, -6.0, -90, '#ff5040', 4.2);
+    [-11, -4, 3, 10].forEach(function (x) {
+      neonBox(x, 8.28, -5.2, 2.3, 0.05, 0.12, 'neonWarm');
+      neonBox(x, 8.28, 5.2, 2.3, 0.05, 0.12, 'neonWarm');
+    });
+    // трубы, кондиционеры, подвесные цепи
+    pipeRun(-15.36, 6.5, 6, 12, 90, 0.08);
+    pipeRun(-15.36, 7.1, 6, 12, 90, 0.06);
+    acUnit(-15.12, 7.2, -2, 90);
+    acUnit(-15.12, 7.2, 13, 90);
+    acUnit(15.12, 7.0, 9, -90);
+    for (let i = 0; i < 3; i++) {
+      cableSpan(-10 + i * 10, 8.55, 4, -10 + i * 10, 6.4 + i * 0.4, 4, 0.0, 2);
+      neonBox(-10 + i * 10, 6.35 + i * 0.4, 4, 0.18, 0.55, 0.18, 'neonRed');
+    }
+    // невысокий декор у стен, не мешает проходам
+    pallet(-14.6, 1.0, 90, 0, true);
+    pallet(14.4, 2.4, 90, 0, false);
+    pallet(0.4, -10.9, 15, 0, false);
+    trafficCone(-12.6, 8.9); trafficCone(11.2, 1.7); trafficCone(1.4, 9.0);
+    barrier(-14.2, 9.4, 90); barrier(14.3, 3.9, 90);
+    laneArrow(-10.6, 1.0, 180, '#ffd166');
+    laneArrow(10.5, 1.0, 180, '#ffd166');
+    laneArrow(0.0, -10.8, 0, '#e8dcc0');
+    puddle(-10.8, 0.6, 2.4, 1.0, 15);
+    puddle(1.0, 4.8, 2.2, 0.9, 55);
+    puddle(10.6, -9.2, 2.0, 0.9, 0);
+    puddle(-1.4, -7.4, 1.9, 0.8, 30);
+  }
+
   function docksDecor() {
     // грузовой корабль на воде
     farBox(-4, 1.2, 36, 26, 3.6, 5.2, 'far');
@@ -1362,6 +1498,10 @@ window.World = (function () {
   // ============================================================
   //  СБОРКА
   // ============================================================
+  // Откат карты «Склад»: true — новый тактический макет, false — старая версия.
+  // Старый билдер, спавны, точки и команды сохранены в MAPS.warehouse.legacy.
+  const WAREHOUSE_REWORK = true;
+
   const MAPS = {
     yard: {
       name: 'ПЫЛЬНЫЙ ДВОР',
@@ -1382,19 +1522,37 @@ window.World = (function () {
     },
     warehouse: {
       name: 'СКЛАД',
-      build: buildWarehouse,
+      build: function () {
+        return WAREHOUSE_REWORK ? buildWarehouseTactical() : buildWarehouseLegacy();
+      },
       spawns: [
-        { x: -14, y: 0, z: -14 }, { x: -14, y: 0, z: -10 }, { x: -13, y: 0, z: -10 },
-        { x: 12, y: 0, z: 12 }, { x: 9, y: 0, z: 12.5 }, { x: 13, y: 0, z: 9 },
-        { x: 0, y: 0, z: -14 }, { x: -13, y: 0, z: 0 }, { x: 13, y: 0, z: 0 }, { x: 0, y: 0, z: 6 }
+        { x: -13.4, y: 0, z: -13.0 }, { x: -13.0, y: 0, z: -10.2 }, { x: -13.8, y: 0, z: -7.4 },
+        { x: 13.2, y: 0, z: 12.8 }, { x: 11.8, y: 0, z: 10.9 }, { x: 10.8, y: 0, z: 13.4 },
+        { x: 13.5, y: 0, z: -13.5 }, { x: 0.5, y: 0, z: -10.5 },
+        { x: -14.2, y: 0, z: 0.2 }, { x: 14.2, y: 0, z: 0.8 }, { x: 0.8, y: 0, z: 11.2 }
       ],
       sites: [
-        { id: 'A', x: 5.5, z: -3, r: 2.7 },
-        { id: 'B', x: -8, z: 10, r: 2.7 }
+        { id: 'A', x: 10.4, z: -5.1, r: 2.7 },
+        { id: 'B', x: -10.5, z: 7.0, r: 2.7 }
       ],
       teams: {
-        atk: [{ x: -14, z: -14 }, { x: -14, z: -10 }, { x: -13, z: -8 }],
-        def: [{ x: 12, z: 12 }, { x: 9, z: 12.5 }, { x: 13, z: 9 }]
+        atk: [{ x: -13.4, z: -13.0 }, { x: -13.0, z: -10.2 }, { x: -13.8, z: -7.4 }],
+        def: [{ x: 13.2, z: 12.8 }, { x: 11.8, z: 10.9 }, { x: 10.8, z: 13.4 }]
+      },
+      legacy: {
+        spawns: [
+          { x: -14, y: 0, z: -14 }, { x: -14, y: 0, z: -10 }, { x: -13, y: 0, z: -10 },
+          { x: 12, y: 0, z: 12 }, { x: 9, y: 0, z: 12.5 }, { x: 13, y: 0, z: 9 },
+          { x: 0, y: 0, z: -14 }, { x: -13, y: 0, z: 0 }, { x: 13, y: 0, z: 0 }, { x: 0, y: 0, z: 6 }
+        ],
+        sites: [
+          { id: 'A', x: 5.5, z: -3, r: 2.7 },
+          { id: 'B', x: -8, z: 10, r: 2.7 }
+        ],
+        teams: {
+          atk: [{ x: -14, z: -14 }, { x: -14, z: -10 }, { x: -13, z: -8 }],
+          def: [{ x: 12, z: 12 }, { x: 9, z: 12.5 }, { x: 13, z: 9 }]
+        }
       }
     },
     docks: {
@@ -1443,9 +1601,11 @@ window.World = (function () {
     currentTheme = THEMES[currentMap];
     if (materials.far) materials.far.color.setHex(currentTheme.far || 0x1a2433);
     if (materials.farWarm) materials.farWarm.color.setHex(currentTheme.farWarm || 0x2a2c38);
-    spawnsList = MAPS[currentMap].spawns;
-    sitesList = MAPS[currentMap].sites || [];
-    teamSpawns = MAPS[currentMap].teams || null;
+    const def = MAPS[currentMap];
+    const old = (currentMap === 'warehouse' && !WAREHOUSE_REWORK && def.legacy) ? def.legacy : null;
+    spawnsList = (old && old.spawns) || def.spawns;
+    sitesList = (old && old.sites) || def.sites || [];
+    teamSpawns = (old && old.teams) || def.teams || null;
     buckets.clear();
     buildMaterialsOnce();
 
