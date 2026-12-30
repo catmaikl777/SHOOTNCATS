@@ -710,17 +710,20 @@ window.RTC = (function () {
         }
       }
     }
-    // заранее открываем WebSocket-релей, пока прямой P2P ещё пробуется
-    const idsNow = others();
-    for (let j = 0; j < idsNow.length; j++) {
-      if (!directOpen(idsNow[j])) { ensureRelayWs(); break; }
-    }
     if (relayNeeded()) {
       ensureRelayWs();
       if (relayWsConnected() && now - relayPingAt > 2000) {
         relayPingAt = now;
         try { relayWs.send(JSON.stringify({ t: '__ping', ts: now })); } catch (x) { }
       }
+    } else if (relayWs) {
+      // P2P восстановился или игрок остался один — сервер больше не нужен
+      const idsNow = others();
+      let allDirect = true;
+      for (let j = 0; j < idsNow.length; j++) {
+        if (!directOpen(idsNow[j])) { allDirect = false; break; }
+      }
+      if (allDirect) closeRelayWs();
     }
     if (now - pingT < 1000) return;
     pingT = now;
@@ -761,11 +764,11 @@ window.RTC = (function () {
       obj.ts = Date.now();
       obj._m = ++seq;
       // Сначала пробуем прямой P2P-канал. Если хотя бы с одним игроком
-      // P2P не поднялся, дублируем сообщение через резервный релей Firebase.
+      // P2P не поднялся, дублируем сообщение через резервный серверный релей.
       const r = channelSend(obj);
       let relayed = false;
       if (relayNeeded()) {
-        // быстрый путь — Cloudflare WebSocket-релей
+        // быстрый путь — российский WebSocket-релей Layero
         if (relayWsConnected()) {
           try {
             relayWs.send(JSON.stringify(obj));
