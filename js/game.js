@@ -5420,10 +5420,14 @@
       }
     }
 
-    // сеть: только P2P, без отката на Firebase
+    // сеть: P2P, а при недоступности прямого канала — бесплатный релей Firebase
     if (G.mode === 'online') {
       const rtcOk = !!(window.RTC && RTC.supported && RTC.supported());
-      if (rtcOk && RTC.active && RTC.ready) {
+      const onRelay = !!(window.RTC && RTC.relay);
+      if (onRelay) {
+        setTxt(el.netVal, 'РЕЛЕЙ');
+        if (el.netVal._cls !== 'net-wait') { el.netVal._cls = 'net-wait'; el.netVal.className = 'net-wait'; }
+      } else if (rtcOk && RTC.active && RTC.ready) {
         setTxt(el.netVal, 'P2P ' + Math.round(RTC.rtt) + ' мс' + (RTC.jitter > 12 ? ' ±' + Math.round(RTC.jitter) : ''));
         if (el.netVal._cls !== 'net-ok') { el.netVal._cls = 'net-ok'; el.netVal.className = 'net-ok'; }
       } else if (rtcOk) {
@@ -5861,9 +5865,9 @@
   //  МАТЧ: 5 РАУНДОВ ПО 4 МИНУТЫ, ЗАКУПКА И ДЕНЬГИ
   // ============================================================
   function startMatch(fromNet) {
-    // в онлайне матч стартует только когда прямой P2P-канал открыт у всех игроков
+    // в онлайне матч стартует, когда канал открыт у всех игроков (P2P или релей)
     if (!fromNet && G.mode === 'online' && (!window.RTC || !RTC.ready)) {
-      setLobbyStatus('Прямой канал (P2P) ещё не готов — ждём соединения со всеми игроками…', 'wait');
+      setLobbyStatus('Канал связи ещё не готов — ждём соединения со всеми игроками…', 'wait');
       return;
     }
     // «Рыбабомба» онлайн: только 1×1 или 2×2
@@ -8703,9 +8707,9 @@
         Net.send({ t: 'mode', m: G.roomMode || Profile.data.mode || 'dm', h: 1 });
       }
       if (G.searchDone && lobbyBombMode() && !bombSquadOk(n)) setLobbyStatus(lobbySquadStatus(n), 'bad');
-      else if (G.searchDone && n >= 2 && window.RTC && !RTC.ready) setLobbyStatus('Комната ' + Net.room + ' · настраиваем P2P-канал со всеми игроками…', 'wait');
+      else if (G.searchDone && n >= 2 && window.RTC && !RTC.ready) setLobbyStatus('Комната ' + Net.room + ' · настраиваем канал со всеми игроками…', 'wait');
       else if (!G.searchDone) setLobbyStatus('Ищем свободную комнату…', 'wait');
-      else if (n >= 2) setLobbyStatus('Комната ' + Net.room + ' · игроков: ' + n, 'ok');
+      else if (n >= 2) setLobbyStatus('Комната ' + Net.room + ' · игроков: ' + n + (window.RTC && RTC.relay ? ' · РЕЛЕЙ' : ''), 'ok');
       else setLobbyStatus('Комната ' + Net.room + ' · ждём игроков…', 'wait');
     }, 3000);
   }

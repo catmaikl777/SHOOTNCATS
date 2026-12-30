@@ -20,6 +20,12 @@ window.RTC = (function () {
   const STUCK_MS = 20000;
   const EARLY_ICE_TTL = 15000;
   const EARLY_ICE_MAX = 24;
+  // Если прямой P2P-канал не открылся за это время, игровые сообщения идут
+  // через бесплатный резервный релей Firebase Realtime Database.
+  const FALLBACK_MS = 4500;
+  const FORCE_RELAY = (function () {
+    try { return /[?&]relay=1(?:&|$)/.test(String(location.search || '')); } catch (e) { return false; }
+  })();
 
   const ICE = {
     iceServers: [
@@ -42,8 +48,9 @@ window.RTC = (function () {
   const seen = new Map();      // peerId -> Set(id сообщений)
   const pending = new Map();   // peerId -> [{ text, ts }] надёжные сообщения в ожидании канала
   const earlyIce = new Map();  // peerId -> ICE-кандидаты, пришедшие раньше оффера
+  const relayFallback = new Map(); // peerId -> время включения резервного релея Firebase
   const rttList = [];
-  const stats = { sent: 0, recv: 0, dropped: 0, queued: 0, rtt: 0, raw: 0, jitter: 0, ok: false };
+  const stats = { sent: 0, recv: 0, dropped: 0, queued: 0, relayed: 0, rtt: 0, raw: 0, jitter: 0, ok: false };
 
   function supported() {
     return typeof RTCPeerConnection === 'function';
@@ -70,14 +77,42 @@ window.RTC = (function () {
     return !!(enabled && anyOpen());
   }
 
-  // готов ли прямой канал ко всем игрокам комнаты (без этого матч не стартует)
+  function directOpen(id) {
+    const e = peers.get(id);
+    return !!(e && e.dcRel && e.dcRel.readyState === 'open');
+  }
+
+  function relayAvailable() {
+    return !!(origSend && window.Net && Net.connected);
+  }
+
+  function markRelay(id) {
+    if (!id || relayFallback.has(id)) return false;
+    relayFallback.set(id, Date.now());
+    return true;
+  }
+
+  // есть ли игрок, с которым прямой P2P-канал не открыт и включён резервный релей
+  function relayNeeded() {
+    const ids = others();
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (!directOpen(id) && relayFallback.has(id)) return true;
+    }
+    return false;
+  }
+
+  // готов ли канал ко всем игрокам комнаты (P2P или резервный релей Firebase)
   function ready() {
     if (!enabled) return false;
     const ids = others();
     if (!ids.length) return false;
+    const canRelay = relayAvailable();
     for (let i = 0; i < ids.length; i++) {
-      const e = peers.get(ids[i]);
-      if (!e || !e.dcRel || e.dcRel.readyState !== 'open') return false;
+      const id = ids[i];
+      if (directOpen(id)) continue;
+      if (canRelay && relayFallback.has(id)) continue;
+      return false;
     }
     return true;
   }
@@ -224,6 +259,7 @@ window.RTC = (function () {
     Array.from(peers.keys()).forEach(closePeer);
     pending.clear();
     earlyIce.clear();
+    relayFallback.clear();
     stats.ok = false;
   }
 
@@ -249,9 +285,16 @@ window.RTC = (function () {
       signal(peerId, 'ice', cand);
     };
 
+    pc.oniceconnectionstatechange = function () {
+      try {
+        if (pc.iceConnectionState === 'failed') markRelay(peerId);
+      } catch (x) { }
+    };
+
     pc.onconnectionstatechange = function () {
       const s = pc.connectionState;
       if (s === 'failed' || s === 'closed') {
+        if (s === 'failed') markRelay(peerId);
         closePeer(peerId);
         if (enabled) scheduleRetry();
       }
@@ -365,6 +408,7 @@ window.RTC = (function () {
   }
 
   function onOffer(msg) {
+    if (FORCE_RELAY) return;
     const from = msg.f;
     if (!from || !msg.sdp) return;
     if (String(myId()) < String(from)) return;
@@ -406,6 +450,7 @@ window.RTC = (function () {
   }
 
   function onAnswer(msg) {
+    if (FORCE_RELAY) return;
     const from = msg.f;
     const e = peers.get(from);
     if (!from || !e || !e.pc || !msg.sdp) return;
@@ -429,6 +474,7 @@ window.RTC = (function () {
   }
 
   function onIceMsg(msg) {
+    if (FORCE_RELAY) return;
     const from = msg.f;
     if (!from || !msg.cand) return;
     const e = peers.get(from);
@@ -484,14 +530,21 @@ window.RTC = (function () {
   }
 
   function onNetMessage(msg) {
-    if (msg && msg.t === 'rtc') {
+    if (!msg || typeof msg.t !== 'string') return;
+    if (msg.t === 'rtc') {
       if (msg.to && msg.to !== myId()) return;
       if (msg.k === 'offer') onOffer(msg);
       else if (msg.k === 'answer') onAnswer(msg);
       else if (msg.k === 'ice') onIceMsg(msg);
       return;
     }
-    // Игровые сообщения из Firebase не принимаем: только P2P-канал.
+    // Резервный релей: игровые сообщения, опубликованные в комнату Firebase.
+    // Дедупликация по _m общая с P2P, поэтому дубли при параллельной работе не страшны.
+    if (!enabled || msg.f === myId()) return;
+    if (isDup(msg.f, msg._m)) return;
+    if (!msg.ts) msg.ts = Date.now();
+    stats.recv++;
+    if (gameOnMessage) gameOnMessage(msg);
   }
 
   function syncAll() {
@@ -500,12 +553,23 @@ window.RTC = (function () {
     const now = Date.now();
     ids.forEach(function (id) {
       const e = peers.get(id);
-      if (!e) { connectTo(id); return; }
-      const relOpen = e.dcRel && e.dcRel.readyState === 'open';
-      if (!relOpen && now - e.createdAt > STUCK_MS) {
-        closePeer(id);
+      if (!e) {
+        if (!supported() || FORCE_RELAY) { markRelay(id); return; }
         connectTo(id);
+        if (!peers.has(id)) markRelay(id);
+        return;
       }
+      const relOpen = e.dcRel && e.dcRel.readyState === 'open';
+      if (relOpen) return;
+      if (FORCE_RELAY) { markRelay(id); return; }
+      if (now - e.createdAt >= FALLBACK_MS) markRelay(id);
+      if (now - e.createdAt > STUCK_MS) {
+        closePeer(id);
+        if (!FORCE_RELAY) connectTo(id);
+      }
+    });
+    relayFallback.forEach(function (ts, id) {
+      if (ids.indexOf(id) < 0) relayFallback.delete(id);
     });
     Array.from(peers.keys()).forEach(function (id) {
       if (ids.indexOf(id) < 0) { pending.delete(id); earlyIce.delete(id); closePeer(id); }
@@ -530,6 +594,20 @@ window.RTC = (function () {
     if (!enabled) return;
     dropStalePending();
     const now = Date.now();
+    // включаем бесплатный релей, если прямой канал так и не открылся
+    if (relayAvailable()) {
+      const ids = others();
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i];
+        if (directOpen(id) || relayFallback.has(id)) continue;
+        const e = peers.get(id);
+        if (!e) {
+          if (!supported() || FORCE_RELAY) markRelay(id);
+        } else if (FORCE_RELAY || now - e.createdAt >= FALLBACK_MS) {
+          markRelay(id);
+        }
+      }
+    }
     if (now - pingT < 1000) return;
     pingT = now;
     const text = JSON.stringify({ t: 'rtc-ping', ts: now });
@@ -568,9 +646,17 @@ window.RTC = (function () {
       obj.n = N.name;
       obj.ts = Date.now();
       obj._m = ++seq;
-      // Только P2P: в Firebase игровые сообщения не публикуются.
+      // Сначала пробуем прямой P2P-канал. Если хотя бы с одним игроком
+      // P2P не поднялся, дублируем сообщение через резервный релей Firebase.
       const r = channelSend(obj);
-      return r.sent > 0 || r.queued > 0;
+      let relayed = false;
+      if (relayNeeded() && relayAvailable()) {
+        try {
+          relayed = !!origSend(obj);
+          if (relayed) stats.relayed++;
+        } catch (e) { relayed = false; }
+      }
+      return r.sent > 0 || r.queued > 0 || relayed;
     };
 
     N.stop = function () {
@@ -592,6 +678,7 @@ window.RTC = (function () {
     get enabled() { return enabled; },
     get active() { return active(); },
     get ready() { return ready(); },
+    get relay() { return relayNeeded(); },
     get rtt() { return stats.rtt; },
     get jitter() { return stats.jitter; },
     get stats() { return stats; },
@@ -603,7 +690,8 @@ window.RTC = (function () {
           id: id,
           rel: e.dcRel ? e.dcRel.readyState : 'none',
           fast: e.dcFast ? e.dcFast.readyState : 'none',
-          pc: e.pc ? e.pc.connectionState : 'none'
+          pc: e.pc ? e.pc.connectionState : 'none',
+          relay: relayFallback.has(id)
         });
       });
       return out;

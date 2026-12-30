@@ -209,7 +209,8 @@ window.NetFB = (function () {
 
     const onSender = function (sSnap) {
       const key = sSnap.key;
-      if (!key || senderRefs[key]) return;
+      // свои сообщения не скачиваем — экономия трафика Firebase (важно для бесплатного тарифа)
+      if (!key || senderRefs[key] || key === st.id) return;
       const sref = root.child(key);
       senderRefs[key] = sref;
       sref.on('child_added', onMsg, errCb);
