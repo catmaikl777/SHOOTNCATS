@@ -19,13 +19,17 @@ window.Skins = (function () {
   const WEAPON_NAMES = {
     pistol: 'ПМ-9', groza: 'ГРОЗА', whirlwind: 'ВИХРЬ', hornet: 'ШЕРШЕНЬ',
     smg: 'ПП-9 «ОСА»', ak: 'АК-74', lynx: '«РЫСЬ» М4', harpoon: '«ГАРПУН»',
-    scythe: '«КОСА»', moloch: '«МОЛОХ»', needle: '«ИГЛА»', shotgun: 'ТОЗ-97', bazooka: 'БАЗУКА',
+    vyuga: '«ВЬЮГА»', scythe: '«КОСА»', moloch: '«МОЛОХ»',
+    korshun: '«КОРШУН»', taifun: '«ТАЙФУН»', needle: '«ИГЛА»',
+    duplet: '«ДУПЛЕТ»', shotgun: 'ТОЗ-97', bars: '«БАРС»',
+    grom: '«ГРОМ»', kope: '«КОПЬЁ»', bazooka: 'БАЗУКА',
     knife: 'НОЖ', claws: 'КОГТИ', karambit: 'КЕРАМБИТ'
   };
   const WEAPON_TIER = {
     pistol: 1, groza: 1.1, whirlwind: 1.25, hornet: 1.15, smg: 1.35,
-    ak: 1.65, lynx: 1.7, harpoon: 1.8, shotgun: 1.55,
-    scythe: 1.95, moloch: 2.15, needle: 2.25, bazooka: 2.45,
+    ak: 1.65, lynx: 1.7, harpoon: 1.8, duplet: 1.4, shotgun: 1.55, bars: 1.75,
+    vyuga: 1.9, scythe: 1.95, grom: 2.0, korshun: 2.1, moloch: 2.15,
+    taifun: 2.3, kope: 2.35, needle: 2.25, bazooka: 2.45,
     knife: 1.8, claws: 2.35, karambit: 2.6
   };
   const KNIFE_TYPES = { knife: 1, claws: 1, karambit: 1 };

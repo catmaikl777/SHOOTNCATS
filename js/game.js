@@ -8,7 +8,7 @@
   //  КОНСТАНТЫ
   // ============================================================
   // ============================================================
-  //  ОРУЖИЕ: 4 пистолета, 4 автомата, 2 пулемёта, снайперка, дробовик
+  //  ОРУЖИЕ: 4 пистолета, 4 автомата, 3 пулемёта, 3 снайперки, 3 дробовика, 3 тяжёлых
   //  price — цена в магазине раунда, cat — раздел витрины
   // ============================================================
   const WEAPONS = {
@@ -46,9 +46,9 @@
     smg: {
       id: 'smg', name: 'ПП-9 «ОСА»', cat: 'rifle', price: 1500, slot: 'primary',
       mag: 30, reserve: 120, rpm: 900, auto: true,
-      dmg: 15, headMul: 3.0, range: 75, spreadHip: 1.9, spreadAim: 0.75,
+      dmg: 17, headMul: 3.0, range: 80, spreadHip: 1.9, spreadAim: 0.75,
       moveSpread: 1.2, recoil: 0.6, reload: 1.95, kick: 0.8, sound: 'smg',
-      pellets: 1, falloff: 0.98
+      pellets: 1, falloff: 0.982
     },
     ak: {
       id: 'ak', name: 'АК-74', cat: 'rifle', price: 2700, slot: 'primary',
@@ -73,6 +73,13 @@
     },
 
     // ---------- ПУЛЕМЁТЫ ----------
+    vyuga: {
+      id: 'vyuga', name: '«ВЬЮГА»', cat: 'lmg', price: 3200, slot: 'primary',
+      mag: 45, reserve: 135, rpm: 820, auto: true,
+      dmg: 22, headMul: 3.1, range: 115, spreadHip: 2.35, spreadAim: 0.86,
+      moveSpread: 1.9, recoil: 1.35, reload: 3.8, kick: 1.2, sound: 'lmg',
+      pellets: 1, falloff: 0.986, moveMul: 0.93, vm: { s: 0.9, x: 0.21, y: -0.185, z: -0.82 }
+    },
     scythe: {
       id: 'scythe', name: '«КОСА»', cat: 'lmg', price: 3900, slot: 'primary',
       mag: 60, reserve: 120, rpm: 750, auto: true,
@@ -88,7 +95,23 @@
       pellets: 1, falloff: 0.99, moveMul: 0.85, vm: { s: 0.86, x: 0.22, y: -0.19, z: -0.84 }
     },
 
-    // ---------- СНАЙПЕРКА ----------
+    // ---------- СНАЙПЕРКИ ----------
+    korshun: {
+      id: 'korshun', name: '«КОРШУН»', cat: 'sniper', price: 3400, slot: 'primary',
+      mag: 4, reserve: 16, rpm: 52, auto: false,
+      dmg: 86, headMul: 2.2, range: 190, spreadHip: 5.8, spreadAim: 0.035,
+      moveSpread: 2.3, recoil: 2.7, reload: 2.7, kick: 2.2, sound: 'sniper',
+      pellets: 1, falloff: 0.999, moveMul: 0.94, scope: true, zoomFov: 27,
+      vm: { s: 0.82, x: 0.23, y: -0.19, z: -0.88 }
+    },
+    taifun: {
+      id: 'taifun', name: '«ТАЙФУН»', cat: 'sniper', price: 4300, slot: 'primary',
+      mag: 10, reserve: 30, rpm: 130, auto: false,
+      dmg: 66, headMul: 2.5, range: 200, spreadHip: 5.2, spreadAim: 0.06,
+      moveSpread: 2.2, recoil: 2.1, reload: 3.1, kick: 1.9, sound: 'sniper',
+      pellets: 1, falloff: 0.999, moveMul: 0.9, scope: true, zoomFov: 28,
+      vm: { s: 0.86, x: 0.22, y: -0.19, z: -0.86 }
+    },
     needle: {
       id: 'needle', name: '«ИГЛА»', cat: 'sniper', price: 4750, slot: 'primary',
       mag: 5, reserve: 20, rpm: 42, auto: false,
@@ -98,7 +121,14 @@
       vm: { s: 0.8, x: 0.23, y: -0.19, z: -0.9 }
     },
 
-    // ---------- ДРОБОВИК ----------
+    // ---------- ДРОБОВИКИ ----------
+    duplet: {
+      id: 'duplet', name: '«ДУПЛЕТ»', cat: 'shotgun', price: 1200, slot: 'primary',
+      mag: 2, reserve: 12, rpm: 160, auto: false,
+      dmg: 20, headMul: 1.9, range: 24, spreadHip: 5.2, spreadAim: 3.6,
+      moveSpread: 1.4, recoil: 2.2, reload: 3.0, kick: 2.0, sound: 'shotgun',
+      pellets: 8, falloff: 0.955, moveMul: 0.96
+    },
     shotgun: {
       id: 'shotgun', name: 'ТОЗ-97', cat: 'shotgun', price: 1800, slot: 'primary',
       mag: 6, reserve: 24, rpm: 75, auto: false,
@@ -106,8 +136,32 @@
       moveSpread: 1.4, recoil: 1.7, reload: 3.4, kick: 1.6, sound: 'shotgun',
       pellets: 8, falloff: 0.965
     },
+    bars: {
+      id: 'bars', name: '«БАРС»', cat: 'shotgun', price: 2700, slot: 'primary',
+      mag: 8, reserve: 24, rpm: 145, auto: false,
+      dmg: 16, headMul: 2.0, range: 36, spreadHip: 4.4, spreadAim: 2.6,
+      moveSpread: 1.25, recoil: 1.2, reload: 3.0, kick: 1.15, sound: 'shotgun',
+      pellets: 7, falloff: 0.968, moveMul: 0.97,
+      vm: { s: 0.95, x: 0.21, y: -0.185, z: -0.8 }
+    },
 
     // ---------- ТЯЖЁЛОЕ ----------
+    grom: {
+      id: 'grom', name: '«ГРОМ»', cat: 'heavy', price: 3600, slot: 'primary',
+      mag: 3, reserve: 0, rpm: 80, auto: false,
+      dmg: 110, headMul: 1, range: 120, spreadHip: 1.7, spreadAim: 0.8,
+      moveSpread: 1.0, recoil: 1.8, reload: 4.5, kick: 1.5, sound: 'rocket',
+      pellets: 1, falloff: 1, moveMul: 0.8, rocket: true, rocketSpeed: 28,
+      blast: 3.8, vm: { s: 0.92, x: 0.21, y: -0.19, z: -0.84 }
+    },
+    kope: {
+      id: 'kope', name: '«КОПЬЁ»', cat: 'heavy', price: 4200, slot: 'primary',
+      mag: 1, reserve: 0, rpm: 35, auto: false,
+      dmg: 200, headMul: 1, range: 150, spreadHip: 1.4, spreadAim: 0.55,
+      moveSpread: 1.0, recoil: 2.2, reload: 5.0, kick: 2.1, sound: 'rocket',
+      pellets: 1, falloff: 1, moveMul: 0.7, rocket: true, rocketSpeed: 34,
+      blast: 4.8, vm: { s: 0.94, x: 0.21, y: -0.19, z: -0.86 }
+    },
     bazooka: {
       id: 'bazooka', name: 'БАЗУКА', cat: 'heavy', price: 5000, slot: 'primary',
       mag: 2, reserve: 0, rpm: 45, auto: false,
@@ -173,8 +227,8 @@
     { id: 'pistol', name: 'ПИСТОЛЕТЫ' },
     { id: 'rifle', name: 'АВТОМАТЫ' },
     { id: 'lmg', name: 'ПУЛЕМЁТЫ' },
-    { id: 'sniper', name: 'СНАЙПЕРКА' },
-    { id: 'shotgun', name: 'ДРОБОВИК' },
+    { id: 'sniper', name: 'СНАЙПЕРКИ' },
+    { id: 'shotgun', name: 'ДРОБОВИКИ' },
     { id: 'heavy', name: 'ТЯЖЁЛОЕ' },
     { id: 'nade', name: 'ГРАНАТЫ' }
   ];
@@ -1847,7 +1901,7 @@
     G.projectiles.push({
       kind: 'rocket', type: 'rocket', pos: start, vel: vel, mesh: group,
       fuse: 5.0, blast: w.blast || 6.5, dmg: w.dmg || 260,
-      ownerId: p.id, ownerName: p.name, weaponId: 'bazooka'
+      ownerId: p.id, ownerName: p.name, weaponId: (w && w.id) || p.weapon || 'bazooka'
     });
     Snd.shot('rocket', 0, 0, true);
     spawnFlash(origin, origin.clone().addScaledVector(dir, 4));
@@ -2048,7 +2102,7 @@
     const dir = e.sub(o);
     if (dir.lengthSq() < 0.01) return;
     dir.normalize();
-    const w = WEAPONS.bazooka || { rocketSpeed: 22, blast: 6.5, dmg: 260 };
+    const w = WEAPONS[msg.w] || WEAPONS.bazooka || { rocketSpeed: 22, blast: 6.5, dmg: 260 };
     const group = makeRocketMesh();
     group.position.copy(o);
     G.scene.add(group);
@@ -2056,7 +2110,7 @@
     G.projectiles.push({
       kind: 'rocket', type: 'rocket', pos: o, vel: dir.multiplyScalar(w.rocketSpeed || 22), mesh: group,
       fuse: 5.0, blast: w.blast || 6.5, dmg: w.dmg || 260,
-      ownerId: msg.f, ownerName: msg.n || '?', weaponId: 'bazooka', remote: true
+      ownerId: msg.f, ownerName: msg.n || '?', weaponId: (WEAPONS[msg.w] ? msg.w : 'bazooka'), remote: true
     });
   }
 
@@ -4755,13 +4809,14 @@
         : msg.w === 'pistol' ? 'pistol' : msg.w === 'smg' ? 'smg'
           : msg.w === 'shotgun' ? 'shotgun' : 'rifle';
       Snd.shot(sndKind, p.pos.distanceTo(G.me.pos), panOf(p.pos), false);
-      if (msg.w === 'bazooka') spawnRemoteRocket(msg);
+      if (wDef && wDef.rocket) spawnRemoteRocket(msg);
       return;
     }
     if (msg.t === 'hit') {
       if (msg.to !== Net.id) return;
       const shooter = G.players.get(msg.f);
-      const explosive = (msg.w === 'he' || msg.w === 'molotov' || msg.w === 'bazooka');
+      const hitDef = WEAPONS[msg.w];
+      const explosive = (msg.w === 'he' || msg.w === 'molotov' || !!(hitDef && hitDef.rocket));
       if (!shooter || (shooter.dead && !explosive)) return;
       let amount = Number(msg.amount);
       if (!isFinite(amount) || amount <= 0) return;
@@ -6021,10 +6076,10 @@
     // боты богатеют к концу матча: к 5-му раунду у них уже автоматы и пулемёты
     const r = G.round || 1;
     const pool = r <= 1 ? ['groza']
-      : r === 2 ? ['groza', 'smg']
-        : r === 3 ? ['smg', 'ak', 'lynx']
-          : r === 4 ? ['ak', 'lynx', 'harpoon', 'scythe']
-            : ['harpoon', 'scythe', 'moloch', 'needle'];
+      : r === 2 ? ['groza', 'smg', 'duplet']
+        : r === 3 ? ['smg', 'ak', 'lynx', 'bars', 'vyuga']
+          : r === 4 ? ['ak', 'lynx', 'harpoon', 'scythe', 'korshun', 'taifun']
+            : ['harpoon', 'scythe', 'moloch', 'needle', 'taifun', 'bars'];
     const id = pool[Math.floor(Math.random() * pool.length)];
     giveWeapon(p, id);
     p.weapon = id;
