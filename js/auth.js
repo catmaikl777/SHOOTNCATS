@@ -1,6 +1,6 @@
 /* ============================================================
    SHOOT'N'CATS — аккаунты игроков (Firebase Authentication).
-   Вход через Google и по почте/паролю. Гостевой режим остаётся:
+   Вход по почте/паролю. Гостевой режим остаётся:
    без входа игрок играет со своим локальным ID uNNNNNNNN.
    ============================================================ */
 window.Auth = (function () {
@@ -59,7 +59,7 @@ window.Auth = (function () {
   }
 
   function setPending(kind) {
-    try { sessionStorage.setItem(PENDING_KEY, kind || 'google'); } catch (e) { }
+    try { sessionStorage.setItem(PENDING_KEY, kind || 'email'); } catch (e) { }
   }
   function readPending() {
     try { return sessionStorage.getItem(PENDING_KEY) || ''; } catch (e) { return ''; }
@@ -91,7 +91,7 @@ window.Auth = (function () {
     const raw = String((err && err.message) || err || '');
     const all = code + ' ' + raw;
     if (/CONFIGURATION_NOT_FOUND|configuration-not-found/i.test(all)) {
-      return 'Вход пока не настроен: включите Email/Password и Google в Firebase Console → Authentication → Sign-in method.';
+      return 'Вход пока не настроен: включите Email/Password в Firebase Console → Authentication → Sign-in method.';
     }
     if (/OPERATION_NOT_ALLOWED|operation-not-allowed/i.test(all)) {
       return 'Этот способ входа не включён в Firebase Console → Authentication → Sign-in method.';
@@ -114,11 +114,6 @@ window.Auth = (function () {
       case 'auth/invalid-login-credentials': return 'Неверная почта или пароль.';
       case 'auth/too-many-requests': return 'Слишком много попыток. Попробуйте позже.';
       case 'auth/network-request-failed': return 'Нет связи с сервером. Проверьте интернет.';
-      case 'auth/popup-closed-by-user': return 'Вход через Google отменён.';
-      case 'auth/popup-blocked': return 'Браузер заблокировал окно Google — перенаправляю…';
-      case 'auth/cancelled-popup-request': return '';
-      case 'auth/account-exists-with-different-credential':
-        return 'Эта почта уже привязана к другому способу входа.';
       case 'auth/user-disabled': return 'Аккаунт заблокирован.';
       case 'auth/requires-recent-login': return 'Войдите заново, чтобы выполнить действие.';
       case 'auth/web-storage-unsupported': return 'Браузер не разрешает сохранение входа. Включите cookies/хранилище.';
@@ -250,9 +245,6 @@ window.Auth = (function () {
   function providerLabel() {
     const p = (user && user.providerData) || [];
     for (let i = 0; i < p.length; i++) {
-      if (p[i] && p[i].providerId === 'google.com') return 'GOOGLE';
-    }
-    for (let i = 0; i < p.length; i++) {
       if (p[i] && p[i].providerId === 'password') return 'ПОЧТА И ПАРОЛЬ';
     }
     return 'АККАУНТ';
@@ -281,7 +273,7 @@ window.Auth = (function () {
     const b = $('btnAccount');
     if (b) {
       b.textContent = signed ? '👤 ' + short : '👤 ВОЙТИ';
-      b.title = signed ? ((user.email || 'аккаунт') + ' · нажмите, чтобы открыть аккаунт') : 'Войти через Google или по почте';
+      b.title = signed ? ((user.email || 'аккаунт') + ' · нажмите, чтобы открыть аккаунт') : 'Войти по почте';
       b.classList.toggle('on', signed);
     }
     const pb = $('profAccountBtn');
@@ -299,7 +291,7 @@ window.Auth = (function () {
 
     if (signed) {
       const nm = $('authUserName'); if (nm) nm.textContent = displayName();
-      const em = $('authUserEmail'); if (em) em.textContent = user.email || 'вход через Google';
+      const em = $('authUserEmail'); if (em) em.textContent = user.email || '—';
       const meta = $('authUserMeta'); if (meta) meta.textContent = providerLabel() + (user.uid ? ' · ID ' + user.uid : '');
       const st = $('authSync');
       if (st) {
@@ -330,12 +322,10 @@ window.Auth = (function () {
 
   function setBusy(v) {
     busy = !!v;
-    ['authGoogle', 'authSubmit', 'authForgot', 'authLogout', 'authTabLogin', 'authTabReg'].forEach(function (id) {
+    ['authSubmit', 'authForgot', 'authLogout', 'authTabLogin', 'authTabReg'].forEach(function (id) {
       const el = $(id);
       if (el) el.disabled = busy;
     });
-    const g = $('authGoogle');
-    if (g) g.innerHTML = '<b>G</b> ' + (busy ? 'ПОДОЖДИТЕ…' : 'ВОЙТИ ЧЕРЕЗ GOOGLE');
     renderUi();
   }
 
@@ -352,61 +342,6 @@ window.Auth = (function () {
     renderMsg();
     try { if (window.CloudSync && CloudSync.flush) CloudSync.flush(); } catch (e) { }
     setTimeout(function () { window.location.reload(); }, 220);
-  }
-
-  function signInGoogle() {
-    if (busy) return;
-    init().then(function () {
-      if (!auth) {
-        showMsg(initError || 'Сервер аккаунтов недоступен. Проверьте интернет.', true);
-        return;
-      }
-      let provider;
-      try {
-        provider = new window.firebase.auth.GoogleAuthProvider();
-        provider.setCustomParameters({ prompt: 'select_account' });
-      } catch (e) {
-        showMsg(errorText(e), true);
-        return;
-      }
-      setBusy(true);
-      msg = { text: '', bad: false };
-      renderMsg();
-
-      if (isHandheld()) {
-        backupGuestProfile();
-        setPending('google');
-        showMsg('Перенаправление в Google…', false);
-        auth.signInWithRedirect(provider).catch(function (err) {
-          clearPending();
-          setBusy(false);
-          showMsg(errorText(err), true);
-        });
-        return;
-      }
-
-      backupGuestProfile();
-      auth.signInWithPopup(provider).then(function (res) {
-        if (res && res.user) runtimeSignedIn(res.user);
-        else setBusy(false);
-      }).catch(function (err) {
-        const code = err && err.code;
-        if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-          backupGuestProfile();
-          setPending('google');
-          showMsg('Перенаправление в Google…', false);
-          return auth.signInWithRedirect(provider).catch(function (e2) {
-            clearPending();
-            setBusy(false);
-            showMsg(errorText(e2), true);
-          });
-        }
-        setBusy(false);
-        if (code === 'auth/cancelled-popup-request') return;
-        if (code === 'auth/popup-closed-by-user') { showMsg('Вход через Google отменён.', true); return; }
-        showMsg(errorText(err), true);
-      });
-    });
   }
 
   function submitEmail() {
@@ -537,8 +472,6 @@ window.Auth = (function () {
       if (e.key === 'Escape' && !modal.classList.contains('hidden')) close();
     });
 
-    const g = $('authGoogle');
-    if (g) g.addEventListener('click', signInGoogle);
     const submit = $('authSubmit');
     if (submit) submit.addEventListener('click', submitEmail);
     const forgot = $('authForgot');

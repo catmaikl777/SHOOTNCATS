@@ -25,24 +25,84 @@ window.Push = (function () {
   let subPromise = null;
   let enabledPref = false;
   let lastErr = '';
+  let nativePerm = 'default';
+  let nativeWaiters = [];
+  let nativeInited = false;
 
   function $(id) { return document.getElementById(id); }
 
+  // Нативный APK (Capacitor): уведомления идут через нативный FCM-плагин,
+  // а не через service worker/веб-пуш, который в WebView не работает.
+  // В онлайн-режиме (server.url на сайт) мост Capacitor и методы плагина
+  // внедряет сам WebView, поэтому берём Capacitor.Plugins.PushNotifications;
+  // в офлайн-сборке (www внутри APK) есть ещё и глобальный UMD-плагин.
+  function nativePlugin() {
+    try {
+      if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+        const cp = window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
+        if (cp) return cp;
+        const p = window.capacitorPushNotifications && window.capacitorPushNotifications.PushNotifications;
+        if (p) return p;
+      }
+    } catch (e) { }
+    return null;
+  }
+  function isNativeApp() { return !!nativePlugin(); }
+  // addListener в нативном мосте возвращает {remove}, а в UMD-плагине — Promise;
+  // безопасно проглатываем оба варианта
+  function addNativeListener(p, ev, cb) {
+    try {
+      const r = p.addListener(ev, cb);
+      if (r && typeof r.catch === 'function') r.catch(function () { });
+    } catch (e) { }
+  }
+  function mapNativePerm(r) {
+    const v = r && r.receive;
+    if (v === 'granted') return 'granted';
+    if (v === 'denied') return 'denied';
+    return 'default';
+  }
+
   function notifyPerm() {
+    if (isNativeApp()) return nativePerm;
     try {
       if (typeof Notification === 'undefined') return 'unsupported';
       return Notification.permission || 'default';
     } catch (e) { return 'unsupported'; }
   }
+  function getPerm() { return notifyPerm(); }
+  function askPerm() {
+    if (isNativeApp()) {
+      const p = nativePlugin();
+      return Promise.resolve(p.requestPermissions()).then(function (res) {
+        nativePerm = mapNativePerm(res);
+        updateUi();
+        return nativePerm;
+      }).catch(function () { return nativePerm; });
+    }
+    return new Promise(function (resolve) {
+      try {
+        if (typeof Notification === 'undefined' || !Notification.requestPermission) { resolve('unsupported'); return; }
+        const r = Notification.requestPermission(function (res) { resolve(res || Notification.permission); });
+        if (r && typeof r.then === 'function') {
+          r.then(function (res) { resolve(res || Notification.permission); }, function () { resolve(Notification.permission); });
+        }
+      } catch (e) { resolve(notifyPerm()); }
+    });
+  }
 
   function isSupported() {
+    if (isNativeApp()) return true;
     return typeof navigator !== 'undefined' && 'serviceWorker' in navigator &&
       typeof Notification !== 'undefined';
   }
 
   function hasVapid() { return !!cfg.vapidKey; }
   function hasWorker() { return !!cfg.workerUrl; }
-  function isActive() { return !!(token && hasVapid() && notifyPerm() === 'granted'); }
+  function isActive() {
+    if (isNativeApp()) return !!(token && nativePerm === 'granted');
+    return !!(token && hasVapid() && notifyPerm() === 'granted');
+  }
 
   // единственный источник настроек — код (js/push-config.js)
   function loadCodeConfig() {
@@ -123,6 +183,16 @@ window.Push = (function () {
   }
 
   function statusLine() {
+    if (isNativeApp()) {
+      if (nativePerm === 'denied') return { text: 'Уведомления запрещены в настройках телефона', kind: 'bad' };
+      if (nativePerm !== 'granted') return { text: 'Нажмите «ВКЛЮЧИТЬ УВЕДОМЛЕНИЯ», чтобы подключить push', kind: 'wait' };
+      if (token) return { text: 'FCM (приложение) активен · push придут, даже когда приложение закрыто', kind: 'ok' };
+      if (lastErr && /FIS_AUTH_ERROR|API key|PERMISSION_DENIED|SERVICE_NOT_AVAILABLE/i.test(lastErr)) {
+        return { text: 'FCM не настроен: google-services.json не от проекта shootncats или не совпадает SHA‑1 подписи', kind: 'bad' };
+      }
+      if (lastErr) return { text: 'FCM: ошибка подключения — ' + lastErr, kind: 'bad' };
+      return { text: 'FCM: подключение…', kind: 'wait' };
+    }
     if (!isSupported()) return { text: 'Push-уведомления: не поддерживаются браузером', kind: 'bad' };
     const perm = notifyPerm();
     if (!hasVapid()) {
@@ -156,6 +226,7 @@ window.Push = (function () {
     const u = myUid();
     if (!db || !u || !t) return Promise.resolve(false);
     const data = { token: t, ts: Date.now(), ua: String(navigator.userAgent || '').slice(0, 160) };
+    if (isNativeApp()) data.native = true;
     return db.ref(BASE + '/' + u + '/' + tokenKey(t)).set(data).then(function () {
       return true;
     }).catch(function (e) {
@@ -170,7 +241,77 @@ window.Push = (function () {
     return db.ref(BASE + '/' + u + '/' + tokenKey(t)).remove().catch(function () { });
   }
 
+  function setupNativeListeners() {
+    const p = nativePlugin();
+    if (!p || nativeInited) return;
+    nativeInited = true;
+    try {
+      p.createChannel({
+        id: 'shootncats', name: 'Уведомления игры', description: 'Приглашения сыграть и сообщения',
+        importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FF9D2E', sound: 'default'
+      }).catch(function () { });
+    } catch (e) { }
+    addNativeListener(p, 'registration', function (t) {
+      const v = t && t.value;
+      if (!v) return;
+      token = v; lastErr = '';
+      saveToken(v).then(updateUi);
+      updateUi();
+      const ws = nativeWaiters; nativeWaiters = [];
+      ws.forEach(function (fn) { try { fn(true); } catch (e) { } });
+    });
+    addNativeListener(p, 'registrationError', function (e) {
+      lastErr = String((e && (e.error || e.message)) || e || 'ошибка FCM');
+      updateUi();
+      const ws = nativeWaiters; nativeWaiters = [];
+      ws.forEach(function (fn) { try { fn(false); } catch (err) { } });
+    });
+    addNativeListener(p, 'pushNotificationActionPerformed', function (ev) {
+      const n = ev && ev.notification;
+      const d = (n && n.data) || {};
+      try {
+        window.dispatchEvent(new CustomEvent('nativePushAction', { detail: d }));
+      } catch (e) { }
+    });
+    addNativeListener(p, 'pushNotificationReceived', function () {
+      if (window.Social && Social.refreshNotifyUi) { try { Social.refreshNotifyUi(); } catch (e) { } }
+    });
+  }
+
+  function doSubscribeNative() {
+    const p = nativePlugin();
+    if (!p) return Promise.resolve(false);
+    setupNativeListeners();
+    return ensureDb().then(function () {
+      return p.requestPermissions();
+    }).then(function (res) {
+      nativePerm = mapNativePerm(res);
+      updateUi();
+      if (nativePerm !== 'granted') throw new Error('Уведомления не разрешены');
+      const wait = new Promise(function (resolve) {
+        if (token) { resolve(true); return; }
+        nativeWaiters.push(resolve);
+        setTimeout(function () { resolve(!!token); }, 9000);
+      });
+      return Promise.resolve(p.register()).then(function () { return wait; });
+    }).then(function () {
+      if (token) return saveToken(token);
+      return !!token;
+    }).then(function (ok) {
+      if (!ok && !lastErr) lastErr = 'Не удалось получить FCM-токен';
+      return !!ok;
+    }).catch(function (e) {
+      lastErr = String(e && e.message || e);
+      return false;
+    }).then(function (r) { updateUi(); return r; });
+  }
+
   function doSubscribe() {
+    if (isNativeApp()) {
+      if (subPromise) return subPromise;
+      subPromise = doSubscribeNative().then(function (r) { subPromise = null; return r; });
+      return subPromise;
+    }
     if (subPromise) return subPromise;
     if (!fcm || !hasVapid()) return Promise.resolve(false);
     if (notifyPerm() !== 'granted') return Promise.resolve(false);
@@ -216,6 +357,14 @@ window.Push = (function () {
     updateUi();
     const jobs = [];
     if (old) jobs.push(removeTokenEntry(old));
+    if (isNativeApp()) {
+      try {
+        const p = nativePlugin();
+        const pr = p && p.unregister();
+        if (pr && pr.catch) jobs.push(pr.catch(function () { }));
+      } catch (e) { }
+      return Promise.all(jobs).then(function () { updateUi(); return true; });
+    }
     if (fcm) {
       try {
         const p = fcm.deleteToken(old || undefined);
@@ -229,6 +378,13 @@ window.Push = (function () {
   function sync(want) {
     enabledPref = !!want;
     updateUi();
+    if (isNativeApp()) {
+      if (!initing) init();
+      return Promise.resolve(initing).then(function () {
+        if (!enabledPref) return doUnsubscribe();
+        return doSubscribe();
+      });
+    }
     if (!isSupported()) return Promise.resolve(false);
     if (!enabledPref) return doUnsubscribe();
     if (!hasVapid()) return Promise.resolve(false);
@@ -244,6 +400,28 @@ window.Push = (function () {
   function init() {
     if (initing) return initing;
     loadCodeConfig();
+    if (isNativeApp()) {
+      setupNativeListeners();
+      initing = Promise.resolve(window.Auth && Auth.whenReady ? Auth.whenReady() : null).then(function () {
+        return ensureDb().catch(function () { return null; });
+      }).then(function () {
+        return nativePlugin().checkPermissions();
+      }).then(function (res) {
+        nativePerm = mapNativePerm(res);
+        lastErr = '';
+        updateUi();
+        if (nativePerm === 'granted') {
+          enabledPref = true;
+          return doSubscribe();
+        }
+        return true;
+      }).catch(function (e) {
+        lastErr = String(e && e.message || e);
+        updateUi();
+        return false;
+      });
+      return initing;
+    }
     initing = Promise.resolve(window.Auth && Auth.whenReady ? Auth.whenReady() : null).then(function () {
       return ensureDb();
     }).then(function () {
@@ -316,8 +494,11 @@ window.Push = (function () {
     sendTo: sendTo,
     isSupported: isSupported,
     isActive: isActive,
-    isConfigured: hasVapid,
+    isConfigured: function () { return isNativeApp() || hasVapid(); },
     hasWorker: hasWorker,
+    isNativePlatform: isNativeApp,
+    getPerm: getPerm,
+    askPerm: askPerm,
     get token() { return token; },
     get config() { return { vapidKey: cfg.vapidKey, workerUrl: cfg.workerUrl }; },
     _debug: function () {

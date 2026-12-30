@@ -123,6 +123,10 @@ window.Update = (function () {
     if (started) return;
     started = true;
     bindUi();
+    // В нативном APK сайт лежит внутри приложения: service worker и веб-обновления не нужны
+    try {
+      if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) return;
+    } catch (e) { }
     if (!supported()) return;
     try { hadController = !!navigator.serviceWorker.controller; } catch (e) { hadController = false; }
     navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);

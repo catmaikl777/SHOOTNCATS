@@ -81,6 +81,9 @@ window.Social = (function () {
   //  СИСТЕМНЫЕ УВЕДОМЛЕНИЯ НА ТЕЛЕФОН
   // ============================================================
   function notifyPerm() {
+    if (window.Push && Push.isNativePlatform && Push.isNativePlatform()) {
+      try { return Push.getPerm(); } catch (e) { }
+    }
     try {
       if (typeof Notification === 'undefined') return 'unsupported';
       return Notification.permission || 'default';
@@ -88,6 +91,9 @@ window.Social = (function () {
   }
 
   function askNotifyPerm() {
+    if (window.Push && Push.isNativePlatform && Push.isNativePlatform()) {
+      try { return Promise.resolve(Push.askPerm()).then(function (r) { return r === 'granted' || r === 'denied' ? r : 'default'; }); } catch (e) { }
+    }
     return new Promise(function (resolve) {
       try {
         if (typeof Notification === 'undefined' || !Notification.requestPermission) { resolve('unsupported'); return; }
@@ -182,7 +188,8 @@ window.Social = (function () {
     if (perm === 'denied') {
       b.classList.remove('on');
       b.textContent = '🔔 УВЕДОМЛЕНИЯ ЗАПРЕЩЕНЫ';
-      if (h) h.textContent = 'Разрешите уведомления для сайта в настройках браузера';
+      const nat = !!(window.Push && Push.isNativePlatform && Push.isNativePlatform());
+      if (h) h.textContent = nat ? 'Разрешите уведомления в настройках телефона' : 'Разрешите уведомления для сайта в настройках браузера';
       return;
     }
     const on = perm === 'granted' && state.notify !== false;
@@ -1217,6 +1224,18 @@ window.Social = (function () {
         }
       });
     }
+    // действия из системного уведомления нативного приложения (Capacitor FCM → JS)
+    window.addEventListener('nativePushAction', function (ev) {
+      const d = (ev && ev.detail) || {};
+      const from = d.sender || d.from || '';
+      if (d.kind === 'invite' && d.room) acceptInviteRoom(from, d.room);
+      else if (d.kind === 'msg' && from) {
+        open();
+        setTimeout(function () {
+          if (state.friends && state.friends[from]) openChat(from);
+        }, 700);
+      }
+    });
     document.addEventListener('visibilitychange', function () { updateNotifyUi(); });
 
     // подключаемся в фоне, чтобы ловить приглашения и сообщения с любого экрана

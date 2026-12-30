@@ -135,7 +135,7 @@ export default {
       return json({ ok: false, error: 'rtdb unreachable' }, 502);
     }
     const list = Object.keys(tokens)
-      .map(function (k) { return { key: k, token: tokens[k] && tokens[k].token }; })
+      .map(function (k) { return { key: k, token: tokens[k] && tokens[k].token, native: !!(tokens[k] && tokens[k].native) }; })
       .filter(function (t) { return typeof t.token === 'string' && t.token.length > 20; });
     if (!list.length) return json({ ok: true, sent: 0, reason: 'no tokens' });
 
@@ -146,7 +146,19 @@ export default {
     let sent = 0;
     const errors = [];
     for (const item of list) {
-      const payload = {
+      // Нативный APK (Capacitor + FCM): системное уведомление + data для обработки нажатия.
+      // Веб-пуш (service worker) остаётся data-only, как было.
+      const payload = item.native ? {
+        message: {
+          token: item.token,
+          notification: { title: data.title, body: data.body },
+          data: data,
+          android: {
+            priority: 'HIGH',
+            notification: { channel_id: 'shootncats', sound: 'default' }
+          }
+        }
+      } : {
         message: {
           token: item.token,
           data: data,
