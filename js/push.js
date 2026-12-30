@@ -28,6 +28,9 @@ window.Push = (function () {
   let nativePerm = 'default';
   let nativeWaiters = [];
   let nativeInited = false;
+  let tokenSaved = false;
+  let tokenSavedErr = '';
+  let saveRetryT = null;
 
   function $(id) { return document.getElementById(id); }
 
@@ -100,8 +103,8 @@ window.Push = (function () {
   function hasVapid() { return !!cfg.vapidKey; }
   function hasWorker() { return !!cfg.workerUrl; }
   function isActive() {
-    if (isNativeApp()) return !!(token && nativePerm === 'granted');
-    return !!(token && hasVapid() && notifyPerm() === 'granted');
+    if (isNativeApp()) return !!(token && tokenSaved && nativePerm === 'granted');
+    return !!(token && tokenSaved && hasVapid() && notifyPerm() === 'granted');
   }
 
   // единственный источник настроек — код (js/push-config.js)
@@ -186,7 +189,10 @@ window.Push = (function () {
     if (isNativeApp()) {
       if (nativePerm === 'denied') return { text: 'Уведомления запрещены в настройках телефона', kind: 'bad' };
       if (nativePerm !== 'granted') return { text: 'Нажмите «ВКЛЮЧИТЬ УВЕДОМЛЕНИЯ», чтобы подключить push', kind: 'wait' };
-      if (token) return { text: 'FCM (приложение) активен · push придут, даже когда приложение закрыто', kind: 'ok' };
+      if (token && tokenSaved) return { text: 'FCM (приложение) активен · push придут, даже когда приложение закрыто', kind: 'ok' };
+      if (token) {
+        return { text: tokenSavedErr ? ('FCM: токен не сохранён — ' + tokenSavedErr) : 'FCM: сохраняю токен в базе…', kind: tokenSavedErr ? 'bad' : 'wait' };
+      }
       if (lastErr && /FIS_AUTH_ERROR|API key|PERMISSION_DENIED|SERVICE_NOT_AVAILABLE/i.test(lastErr)) {
         return { text: 'FCM не настроен: google-services.json не от проекта shootncats или не совпадает SHA‑1 подписи', kind: 'bad' };
       }
@@ -200,11 +206,14 @@ window.Push = (function () {
     }
     if (perm === 'denied') return { text: 'Уведомления запрещены в настройках браузера', kind: 'bad' };
     if (perm !== 'granted') return { text: 'Нажмите «ВКЛЮЧИТЬ УВЕДОМЛЕНИЯ», чтобы подключить push', kind: 'wait' };
-    if (token) {
+    if (token && tokenSaved) {
       return {
         text: 'FCM активен · push придут, даже если браузер закрыт' + (hasWorker() ? '' : ' (отправка пока не настроена)'),
         kind: hasWorker() ? 'ok' : 'wait'
       };
+    }
+    if (token) {
+      return { text: tokenSavedErr ? ('FCM: токен не сохранён — ' + tokenSavedErr) : 'FCM: сохраняю токен в базе…', kind: tokenSavedErr ? 'bad' : 'wait' };
     }
     if (lastErr) return { text: 'FCM: ошибка подключения — ' + lastErr, kind: 'bad' };
     return { text: 'FCM: подключение…', kind: 'wait' };
@@ -222,15 +231,29 @@ window.Push = (function () {
     }
   }
 
+  function scheduleSaveRetry() {
+    if (saveRetryT) return;
+    saveRetryT = setTimeout(function () {
+      saveRetryT = null;
+      if (token && nativePerm !== 'denied') {
+        saveToken(token).then(function (ok) { updateUi(); if (!ok) scheduleSaveRetry(); });
+      }
+    }, 4000);
+  }
+
   function saveToken(t) {
     const u = myUid();
-    if (!db || !u || !t) return Promise.resolve(false);
+    if (!db || !u || !t) { scheduleSaveRetry(); return Promise.resolve(false); }
     const data = { token: t, ts: Date.now(), ua: String(navigator.userAgent || '').slice(0, 160) };
     if (isNativeApp()) data.native = true;
     return db.ref(BASE + '/' + u + '/' + tokenKey(t)).set(data).then(function () {
+      if (token === t) { tokenSaved = true; tokenSavedErr = ''; lastErr = ''; }
       return true;
     }).catch(function (e) {
-      lastErr = String(e && e.message || e);
+      tokenSaved = false;
+      tokenSavedErr = String(e && e.message || e);
+      lastErr = tokenSavedErr;
+      scheduleSaveRetry();
       return false;
     });
   }
@@ -238,7 +261,32 @@ window.Push = (function () {
   function removeTokenEntry(t) {
     const u = myUid();
     if (!db || !u || !t) return Promise.resolve();
+    if (token === t) { tokenSaved = false; tokenSavedErr = ''; }
     return db.ref(BASE + '/' + u + '/' + tokenKey(t)).remove().catch(function () { });
+  }
+
+  // Всплывающее уведомление внутри открытого приложения/вкладки
+  function showInAppNote(title, body, data) {
+    try {
+      const old = document.getElementById('pushToast');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      const d = data || {};
+      const el = document.createElement('div');
+      el.id = 'pushToast';
+      el.style.cssText = 'position:fixed;z-index:99999;left:50%;top:10px;transform:translateX(-50%);max-width:min(92vw,420px);' +
+        'box-sizing:border-box;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,157,46,.65);' +
+        'background:rgba(12,16,22,.96);color:#f3efe6;font:600 13px/1.35 system-ui,Segoe UI,Arial,sans-serif;' +
+        'box-shadow:0 10px 30px rgba(0,0,0,.55);cursor:pointer;';
+      el.innerHTML = '<div style="color:#ffb347;font-size:11px;letter-spacing:.06em;margin-bottom:2px"></div><div style="font-weight:500"></div>';
+      el.firstChild.textContent = String(title || 'SHOOT\'N\'CATS');
+      el.lastChild.textContent = String(body || '');
+      el.addEventListener('click', function () {
+        try { el.remove(); } catch (e) { }
+        try { if (window.Social && Social.open) Social.open(); } catch (e) { }
+      });
+      document.body.appendChild(el);
+      setTimeout(function () { try { el.remove(); } catch (e) { } }, 6500);
+    } catch (e) { }
   }
 
   function setupNativeListeners() {
@@ -246,15 +294,16 @@ window.Push = (function () {
     if (!p || nativeInited) return;
     nativeInited = true;
     try {
+      // звук не указываем: плагин ждёт имя raw-файла, а "default" ломает звук канала
       p.createChannel({
-        id: 'shootncats', name: 'Уведомления игры', description: 'Приглашения сыграть и сообщения',
-        importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FF9D2E', sound: 'default'
+        id: 'shootncats_v2', name: 'Уведомления игры', description: 'Приглашения сыграть и сообщения',
+        importance: 4, visibility: 1, vibration: true, lights: true, lightColor: '#FF9D2E'
       }).catch(function () { });
     } catch (e) { }
     addNativeListener(p, 'registration', function (t) {
       const v = t && t.value;
       if (!v) return;
-      token = v; lastErr = '';
+      token = v; lastErr = ''; tokenSaved = false; tokenSavedErr = '';
       saveToken(v).then(updateUi);
       updateUi();
       const ws = nativeWaiters; nativeWaiters = [];
@@ -273,7 +322,10 @@ window.Push = (function () {
         window.dispatchEvent(new CustomEvent('nativePushAction', { detail: d }));
       } catch (e) { }
     });
-    addNativeListener(p, 'pushNotificationReceived', function () {
+    addNativeListener(p, 'pushNotificationReceived', function (ev) {
+      const n = (ev && ev.notification) || {};
+      const d = n.data || {};
+      if (n.title || n.body) showInAppNote(n.title || d.title, n.body || d.body || '', d);
       if (window.Social && Social.refreshNotifyUi) { try { Social.refreshNotifyUi(); } catch (e) { } }
     });
   }
@@ -332,6 +384,7 @@ window.Push = (function () {
           tokenHandler = function (t) {
             if (!t) return;
             token = t;
+            tokenSaved = false;
             saveToken(t).then(updateUi);
             updateUi();
           };
@@ -354,6 +407,8 @@ window.Push = (function () {
   function doUnsubscribe() {
     const old = token;
     token = null;
+    tokenSaved = false;
+    tokenSavedErr = '';
     updateUi();
     const jobs = [];
     if (old) jobs.push(removeTokenEntry(old));
@@ -433,9 +488,10 @@ window.Push = (function () {
       }
       fcm = window.firebase.messaging();
       fcm.onMessage(function (payload) {
-        // вкладка открыта: при видимой странице хватает баннера/локального уведомления,
-        // при свёрнутой — показываем системное, если FCM не успел сам
-        if (document.hidden && payload) showForeground(payload);
+        if (!payload) return;
+        const d = payload.data || {};
+        if (document.hidden) showForeground(payload);
+        else showInAppNote(d.title || 'SHOOT\'N\'CATS', d.body || '', d);
       });
       return getReg();
     }).then(function () {
@@ -502,7 +558,7 @@ window.Push = (function () {
     get token() { return token; },
     get config() { return { vapidKey: cfg.vapidKey, workerUrl: cfg.workerUrl }; },
     _debug: function () {
-      return { cfg: { vapidKey: cfg.vapidKey ? cfg.vapidKey.slice(0, 12) + '…' : '', workerUrl: cfg.workerUrl }, token: token ? token.slice(0, 12) + '…' : null, err: lastErr, perm: notifyPerm(), enabled: enabledPref };
+      return { cfg: { vapidKey: cfg.vapidKey ? cfg.vapidKey.slice(0, 12) + '…' : '', workerUrl: cfg.workerUrl }, token: token ? token.slice(0, 12) + '…' : null, saved: tokenSaved, saveErr: tokenSavedErr, err: lastErr, perm: notifyPerm(), enabled: enabledPref };
     }
   };
 })();

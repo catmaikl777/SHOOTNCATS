@@ -1,5 +1,5 @@
 /* SHOOT'N'CATS — офлайн-кеш оболочки + фоновая часть Firebase Cloud Messaging */
-const CACHE = 'shootncats-v98';
+const CACHE = 'shootncats-v99';
 const ASSETS = [
   './',
   './index.html',
