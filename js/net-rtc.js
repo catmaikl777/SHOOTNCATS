@@ -14,8 +14,8 @@
 // ============================================================
 window.RTC = (function () {
   const FAST_TYPES = { state: 1, shot: 1 };
-  // Бесплатный WebSocket-релей на Cloudflare Workers + Durable Objects (SQLite, free plan).
-  const WS_RELAY_URL = 'wss://shootncats-relay.cat743000.workers.dev/ws';
+  // Бесплатный WebSocket-релей в России: Layero (Node.js, постоянный тариф Free).
+  const WS_RELAY_URL = 'wss://shootncats-relay.layero.app/ws';
   const PENDING_TTL = 3000;
   const PENDING_MAX = 120;
   const SIG_RETRY_MS = 2200;
