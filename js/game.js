@@ -843,6 +843,7 @@
     p.reloading = 0;
     p.recoilIdx = 0;
     p.recPitch = 0; p.recYaw = 0;
+    p.hurtT = 0; p.hurtSide = 1;
     for (const k in p.weapons) {
       if (!WEAPONS[k]) continue;
       p.weapons[k].ammo = WEAPONS[k].mag;
@@ -865,6 +866,8 @@
       G.nadeCharge = -1;
       G.camY = p.pos.y + eyeHeight(p);
       G.camera.position.set(p.pos.x, G.camY, p.pos.z);
+      G.hurtPitch = 0; G.hurtYaw = 0; G.hurtRoll = 0;
+      G.landKick = 0; G.shake = 0;
       G.blindT = 0; G.stunT = 0;
       hideDeathScreen();
       G.spectate = null;
@@ -1124,7 +1127,8 @@
     // приземление после падения: звук покрытия и лёгкий кивок камеры
     if (!wasGround && p.onGround && fallV < -5.5) {
       Snd.footstep(World.surface || 'sand', 0, 0, true);
-      G.landKick = Math.min(0.09, Math.abs(fallV) * 0.007);
+      G.landKick = Math.min(0.16, Math.abs(fallV) * 0.012);
+      G.shake = Math.min(1.2, (G.shake || 0) + Math.min(0.35, Math.abs(fallV) * 0.018));
     }
 
     // шаги: один звук на длину шага в метрах (примерно 3 шага в секунду бегом)
@@ -1155,15 +1159,25 @@
     G.camMoveK = (G.camMoveK || 0) + (camMove - (G.camMoveK || 0)) * Math.min(1, 9 * dt);
     G.camBobPh = (G.camBobPh || 0) + dt * (5.4 + camMove * 10.2);
     const camGait = (G.camMoveK || 0) * (p.onGround ? 1 : 0.15);
-    const camBobY = Math.sin(G.camBobPh * 2) * 0.022 * camGait;
-    const camBobX = Math.cos(G.camBobPh) * 0.016 * camGait;
-    const camRollBob = Math.sin(G.camBobPh) * 0.006 * camGait;
+    const camBobY = Math.sin(G.camBobPh * 2) * 0.038 * camGait;
+    const camBobX = Math.cos(G.camBobPh) * 0.028 * camGait;
+    const camRollBob = Math.sin(G.camBobPh) * 0.013 * camGait;
     const rvx = Math.cos(p.yaw), rvz = -Math.sin(p.yaw);
     const lk = G.landKick || 0;
+    G.hurtPitch = (G.hurtPitch || 0) * Math.pow(0.0004, dt);
+    G.hurtYaw = (G.hurtYaw || 0) * Math.pow(0.0004, dt);
+    G.hurtRoll = (G.hurtRoll || 0) * Math.pow(0.0004, dt);
+    if (Math.abs(G.hurtPitch) < 0.0002) G.hurtPitch = 0;
+    if (Math.abs(G.hurtYaw) < 0.0002) G.hurtYaw = 0;
+    if (Math.abs(G.hurtRoll) < 0.0002) G.hurtRoll = 0;
     G.camera.position.set(p.pos.x + rvx * camBobX, G.camY + camBobY - lk, p.pos.z + rvz * camBobX);
-    const strafeTilt = Math.max(-1, Math.min(1, input.mx || 0)) * -0.018;
+    const strafeTilt = Math.max(-1, Math.min(1, input.mx || 0)) * -0.032;
     G.camRoll = (G.camRoll || 0) + ((strafeTilt + camRollBob) - (G.camRoll || 0)) * Math.min(1, 8 * dt);
-    G.camera.rotation.set(p.pitch + p.recPitch - lk * 0.25, p.yaw + p.recYaw, G.camRoll);
+    G.camera.rotation.set(
+      p.pitch + p.recPitch + (G.hurtPitch || 0) - lk * 0.35,
+      p.yaw + p.recYaw + (G.hurtYaw || 0),
+      G.camRoll + (G.hurtRoll || 0)
+    );
 
     // мягкая просадка камеры после приземления
     if (G.landKick > 0.0002) {
@@ -1172,19 +1186,22 @@
       G.landKick = 0;
     }
 
-    // тряска от выстрелов и урона
+    // тряска от выстрелов и урона: сильнее и с позиционным подскоком камеры
     if (G.shake > 0.002) {
       const t = G.time * 37;
-      G.camera.rotation.x += Math.sin(t) * 0.007 * G.shake;
-      G.camera.rotation.y += Math.cos(t * 1.31) * 0.007 * G.shake;
-      G.camera.rotation.z += Math.sin(t * 0.7) * 0.004 * G.shake;
-      G.shake *= Math.pow(0.02, dt);
+      const sh = G.shake;
+      G.camera.position.x += Math.sin(t * 1.7) * 0.018 * sh;
+      G.camera.position.y += Math.cos(t * 2.1) * 0.016 * sh;
+      G.camera.rotation.x += Math.sin(t) * 0.018 * sh;
+      G.camera.rotation.y += Math.cos(t * 1.31) * 0.017 * sh;
+      G.camera.rotation.z += Math.sin(t * 0.7) * 0.013 * sh;
+      G.shake *= Math.pow(0.06, dt);
     } else {
       G.shake = 0;
     }
 
     // затухание отдачи
-    const rec = 1 - Math.exp(-7 * dt);
+    const rec = 1 - Math.exp(-6.5 * dt);
     p.recPitch += (0 - p.recPitch) * rec;
     p.recYaw += (0 - p.recYaw) * rec;
   }
@@ -1743,7 +1760,7 @@
     G.vmInspectT = 0;
     G.vmSwingCount = (G.vmSwingCount || 0) + 1;
     G.vmSwingSide = (G.vmSwingCount % 2 === 1) ? 1 : -1;
-    G.fovKick = Math.min(2.2, (G.fovKick || 0) + 0.55);
+    G.fovKick = Math.min(3.6, (G.fovKick || 0) + 0.95);
     Snd.melee();
     if (G.mode === 'online') Net.send({ t: 'act', a: 'swing' });
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
@@ -1761,7 +1778,7 @@
       applyDamage(best, { dmg: w.dmg, headMul: 1 }, bestD, false, p.id, p.name, w.id || 'knife');
       Snd.meleeHit();
       hitFeedback(false);
-      G.shake = Math.min(0.8, (G.shake || 0) + 0.14);
+      G.shake = Math.min(1.1, (G.shake || 0) + 0.26);
     }
   }
 
@@ -1827,11 +1844,11 @@
 
     Snd.shot(w.sound, 0, 0, true);
     spawnShell();
-    G.shake = Math.min(1, (G.shake || 0) + w.kick * 0.22);
+    G.shake = Math.min(1.25, (G.shake || 0) + 0.05 + w.kick * 0.34);
 
     // отдача
-    p.recPitch += 0.011 * w.recoil * (0.85 + Math.random() * 0.3);
-    p.recYaw += (Math.random() - 0.5) * 0.008 * w.recoil;
+    p.recPitch += 0.017 * w.recoil * (0.85 + Math.random() * 0.3);
+    p.recYaw += (Math.random() - 0.5) * 0.012 * w.recoil;
     p.recoilIdx++;
 
     // сеть: сообщаем выстрел (для трейсеров и звука у других)
@@ -1906,8 +1923,8 @@
     Snd.shot('rocket', 0, 0, true);
     spawnFlash(origin, origin.clone().addScaledVector(dir, 4));
     kickViewmodel(w.kick);
-    G.shake = Math.min(1, (G.shake || 0) + 0.4);
-    p.recPitch += 0.011 * w.recoil * (0.85 + Math.random() * 0.3);
+    G.shake = Math.min(1.3, (G.shake || 0) + 0.7);
+    p.recPitch += 0.018 * w.recoil * (0.85 + Math.random() * 0.3);
     if (G.mode === 'online') {
       Net.send({ t: 'shot', w: p.weapon, o: [+start.x.toFixed(2), +start.y.toFixed(2), +start.z.toFixed(2)], e: [+endPt.x.toFixed(2), +endPt.y.toFixed(2), +endPt.z.toFixed(2)], hit: 0 });
     }
@@ -2291,11 +2308,15 @@
 
   function hitFeedback(head) {
     const hm = $('hitmarker');
+    hm.classList.remove('on');
+    void hm.getBoundingClientRect();
     hm.classList.add('on');
     hm.classList.toggle('head', !!head);
     hm.classList.remove('kill');
     clearTimeout(hm._t);
-    hm._t = setTimeout(function () { hm.classList.remove('on'); }, 110);
+    hm._t = setTimeout(function () { hm.classList.remove('on'); }, 150);
+    G.fovKick = Math.min(3.6, (G.fovKick || 0) + (head ? 0.55 : 0.22));
+    G.shake = Math.min(1.25, (G.shake || 0) + (head ? 0.28 : 0.13));
     Snd.hitmarker(head);
   }
 
@@ -2394,7 +2415,25 @@
     Snd.hurt();
     flashDamage();
     showDamageDir(srcPos);
-    G.shake = Math.min(1.2, (G.shake || 0) + 0.45);
+    G.shake = Math.min(1.4, (G.shake || 0) + 0.85);
+    // заметный флинч камеры в сторону источника урона
+    let sp = srcPos;
+    if (!sp && fromId) {
+      const s = G.players.get(fromId);
+      if (s) sp = s.pos;
+    }
+    if (sp) {
+      const dx = sp.x - p.pos.x, dz = sp.z - p.pos.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+      const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+      const fwd = (dx * fx + dz * fz) / dist;
+      const rgt = (dx * rx + dz * rz) / dist;
+      const k = Math.min(1.4, Math.max(0.45, dmg / 48));
+      G.hurtPitch = Math.max(-0.22, Math.min(0.22, (G.hurtPitch || 0) + fwd * 0.13 * k));
+      G.hurtYaw = Math.max(-0.22, Math.min(0.22, (G.hurtYaw || 0) + rgt * 0.14 * k));
+      G.hurtRoll = Math.max(-0.18, Math.min(0.18, (G.hurtRoll || 0) - rgt * 0.11 * k));
+    }
     if (p.hp <= 0) {
       p.hp = 0;
       dieLocal(fromName || '?', fromId || null, head);
@@ -2405,6 +2444,20 @@
     if (bot.dead) return;
     bot.hp -= dmg;
     bot.lastHit = G.time;
+    // флинч модели от попадания
+    if (bot.hp > 0) {
+      bot.hurtT = 0.34;
+      let hside = 1;
+      if (fromId) {
+        const hs = G.players.get(fromId);
+        if (hs) {
+          const dx = hs.pos.x - bot.pos.x, dz = hs.pos.z - bot.pos.z;
+          const yaw = bot.yaw || 0;
+          hside = (Math.cos(yaw) * dx - Math.sin(yaw) * dz) >= 0 ? 1 : -1;
+        }
+      }
+      bot.hurtSide = hside;
+    }
     // запомнили, откуда прилетело: бот пойдёт проверять
     if (fromId) {
       const src = G.players.get(fromId);
@@ -2476,7 +2529,7 @@
     };
 
     // --- трассеры ---
-    const trGeo = new THREE.BoxGeometry(0.022, 0.022, 1);
+    const trGeo = new THREE.BoxGeometry(0.032, 0.032, 1);
     trGeo.translate(0, 0, 0.5);
     for (let i = 0; i < 18; i++) {
       const m = new THREE.Mesh(trGeo, new THREE.MeshBasicMaterial({
@@ -2594,10 +2647,10 @@
     t.mesh.position.copy(from);
     t.mesh.lookAt(to);
     const len = from.distanceTo(to);
-    t.mesh.scale.set(1, 1, Math.max(0.1, len));
-    t.mesh.material.opacity = 0.85;
+    t.mesh.scale.set(1.55, 1.55, Math.max(0.1, len));
+    t.mesh.material.opacity = 1;
     t.mesh.visible = true;
-    t.life = 0.055;
+    t.life = 0.085;
   }
 
   // вспышка у ствола в мире: её видно со стороны (чужие выстрелы)
@@ -2610,10 +2663,10 @@
     dir.normalize();
     f.sprite.position.copy(from).addScaledVector(dir, 0.85);
     f.sprite.material.rotation = Math.random() * 6.28;
-    f.sprite.material.opacity = 0.95;
-    f.sprite.scale.setScalar(0.38 + Math.random() * 0.22);
+    f.sprite.material.opacity = 1;
+    f.sprite.scale.setScalar(0.58 + Math.random() * 0.32);
     f.sprite.visible = true;
-    f.life = 0.06;
+    f.life = 0.09;
   }
 
   function spawnImpact(hit, dir) {
@@ -2630,15 +2683,16 @@
     // пыль
     const p = fx.puffs[fx.puffIdx++ % fx.puffs.length];
     p.sprite.position.set(hit.x, hit.y, hit.z).addScaledVector(new THREE.Vector3(hit.nx, hit.ny, hit.nz), 0.1);
-    p.sprite.material.opacity = 0.55;
+    p.sprite.material.opacity = 0.72;
     p.sprite.material.color.setHex(hit.col.metal ? 0xbdbdbd : 0xcbb894);
-    p.sprite.scale.setScalar(0.25);
+    p.sprite.scale.setScalar(0.4);
     p.sprite.visible = true;
     p.life = 0;
-    p.max = 0.45 + Math.random() * 0.3;
+    p.max = 0.52 + Math.random() * 0.34;
+    p.alpha = 0.72;
 
     // искры
-    const n = hit.col.metal ? 9 : 5;
+    const n = hit.col.metal ? 13 : 7;
     const arr = fx.sparks.geometry.attributes.position.array;
     for (let i = 0; i < n; i++) {
       const idx = fx.sparkIdx++ % fx.sparkData.length;
@@ -2665,12 +2719,12 @@
       .addScaledVector(fwd, 0.4)
       .addScaledVector(up, -0.13);
     s.mesh.position.copy(p);
-    s.vx = right.x * 2.3 + (Math.random() - 0.5) * 0.7;
-    s.vy = 2.0 + Math.random() * 0.9;
-    s.vz = right.z * 2.3 + (Math.random() - 0.5) * 0.7;
-    s.rx = (Math.random() - 0.5) * 22;
-    s.ry = (Math.random() - 0.5) * 22;
-    s.life = 1.5;
+    s.vx = right.x * 3.1 + (Math.random() - 0.5) * 1.0;
+    s.vy = 2.7 + Math.random() * 1.2;
+    s.vz = right.z * 3.1 + (Math.random() - 0.5) * 1.0;
+    s.rx = (Math.random() - 0.5) * 34;
+    s.ry = (Math.random() - 0.5) * 34;
+    s.life = 1.8;
     s.mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
     s.mesh.visible = true;
   }
@@ -2681,11 +2735,12 @@
     const p = fx.puffs[fx.puffIdx++ % fx.puffs.length];
     p.sprite.position.copy(pos).addScaledVector(dir, -0.06);
     p.sprite.material.color.setHex(0x8e1410);
-    p.sprite.material.opacity = 0.8;
-    p.sprite.scale.setScalar(0.16 + Math.random() * 0.1);
+    p.sprite.material.opacity = 0.95;
+    p.sprite.scale.setScalar(0.25 + Math.random() * 0.14);
     p.sprite.visible = true;
     p.life = 0;
-    p.max = 0.3;
+    p.max = 0.4;
+    p.alpha = 0.95;
   }
 
   function showDamageDir(src) {
@@ -2765,7 +2820,7 @@
       const t = fx.tracers[i];
       if (t.life > 0) {
         t.life -= dt;
-        t.mesh.material.opacity = Math.max(0, t.life / 0.055) * 0.85;
+        t.mesh.material.opacity = Math.max(0, Math.min(1, t.life / 0.085)) * 0.98;
         if (t.life <= 0) t.mesh.visible = false;
       }
     }
@@ -2775,16 +2830,16 @@
       p.life += dt;
       const k = p.life / p.max;
       if (k >= 1) { p.sprite.visible = false; continue; }
-      p.sprite.material.opacity = 0.55 * (1 - k);
-      p.sprite.scale.setScalar(0.25 + k * 1.1);
-      p.sprite.position.y += dt * 0.35;
+      p.sprite.material.opacity = (p.alpha || 0.55) * (1 - k);
+      p.sprite.scale.setScalar(0.4 + k * 1.5);
+      p.sprite.position.y += dt * 0.48;
     }
     for (let i = 0; i < fx.flashes.length; i++) {
       const f = fx.flashes[i];
       if (!f.sprite.visible) continue;
       f.life -= dt;
       if (f.life <= 0) { f.sprite.visible = false; continue; }
-      f.sprite.material.opacity = Math.min(1, f.life / 0.06) * 0.95;
+      f.sprite.material.opacity = Math.min(1, f.life / 0.09) * 0.98;
     }
     const arr = fx.sparks.geometry.attributes.position.array;
     let dirty = false;
@@ -2961,37 +3016,37 @@
   }
 
   function kickViewmodel(k) {
-    G.vmKick = Math.min(1.4, (G.vmKick || 0) + 0.55 * k);
-    // пружинная отдача: импульс в скорость, затем плавный возврат с лёгким перелётом
-    G.vmRecoilV = Math.min(22, (G.vmRecoilV || 0) + 4.8 * k + 0.45);
-    G.vmRecoilXV = (G.vmRecoilXV || 0) * 0.4 + (Math.random() - 0.5) * 1.5 * k;
-    G.fovKick = Math.min(2.4, (G.fovKick || 0) + 0.26 * k);
+    G.vmKick = Math.min(2.2, (G.vmKick || 0) + 0.9 * k);
+    // пружинная отдача: сильный импульс в скорость, затем возврат с заметным перелётом
+    G.vmRecoilV = Math.min(30, (G.vmRecoilV || 0) + 8.2 * k + 0.85);
+    G.vmRecoilXV = (G.vmRecoilXV || 0) * 0.35 + (Math.random() - 0.5) * 3.4 * k;
+    G.fovKick = Math.min(3.8, (G.fovKick || 0) + 0.46 * k);
     if (G.vmSmokes && G.vmSmokes.length && G.weaponMesh) {
       const mz = G.weaponMesh.userData.muzzle;
       if (mz) {
         const s = G.vmSmokes[G.vmSmokeIdx++ % G.vmSmokes.length];
-        s.userData.life = 0.48 + Math.random() * 0.16;
+        s.userData.life = 0.58 + Math.random() * 0.22;
         s.userData.max = s.userData.life;
-        s.position.set(mz.x + (Math.random() - 0.5) * 0.012, mz.y + 0.004, mz.z - 0.02);
+        s.position.set(mz.x + (Math.random() - 0.5) * 0.018, mz.y + 0.006, mz.z - 0.025);
         s.material.rotation = Math.random() * 6.28;
         s.visible = true;
-        s.scale.setScalar(0.035);
+        s.scale.setScalar(0.05);
       }
     }
     if (G.vmFlash) {
       G.vmFlash.visible = true;
       G.vmFlash.material.opacity = 1;
       G.vmFlash.material.rotation = Math.random() * 6.28;
-      G.vmFlash.scale.setScalar(0.26 + Math.random() * 0.16);
+      G.vmFlash.scale.setScalar(0.4 + Math.random() * 0.24);
       clearTimeout(G.vmFlash._t);
-      G.vmFlash._t = setTimeout(function () { if (G.vmFlash) G.vmFlash.visible = false; }, 65);
+      G.vmFlash._t = setTimeout(function () { if (G.vmFlash) G.vmFlash.visible = false; }, 88);
     }
     if (G.muzzleLight) {
       const o = G.camera.position.clone();
       const d = new THREE.Vector3(0, 0, -1).applyQuaternion(G.camera.quaternion);
       G.muzzleLight.position.copy(o).addScaledVector(d, 1.0);
       G.muzzleLight.position.y -= 0.15;
-      G.muzzleLight.intensity = 14;
+      G.muzzleLight.intensity = 24;
     }
   }
 
@@ -3033,34 +3088,36 @@
     const sub = Math.max(1, Math.ceil(step / 0.016));
     const h = step / sub;
     for (let i = 0; i < sub; i++) {
-      const ar = -230 * (G.vmRecoil || 0) - 22 * (G.vmRecoilV || 0);
+      const ar = -210 * (G.vmRecoil || 0) - 17 * (G.vmRecoilV || 0);
       G.vmRecoilV = (G.vmRecoilV || 0) + ar * h;
       G.vmRecoil = (G.vmRecoil || 0) + G.vmRecoilV * h;
-      const ax = -190 * (G.vmRecoilX || 0) - 18 * (G.vmRecoilXV || 0);
+      const ax = -180 * (G.vmRecoilX || 0) - 14 * (G.vmRecoilXV || 0);
       G.vmRecoilXV = (G.vmRecoilXV || 0) + ax * h;
       G.vmRecoilX = (G.vmRecoilX || 0) + G.vmRecoilXV * h;
     }
     if (Math.abs(G.vmRecoil) < 0.0004 && Math.abs(G.vmRecoilV) < 0.001) { G.vmRecoil = 0; G.vmRecoilV = 0; }
     if (Math.abs(G.vmRecoilX) < 0.0004 && Math.abs(G.vmRecoilXV) < 0.001) { G.vmRecoilX = 0; G.vmRecoilXV = 0; }
-    const kick = Math.max(-0.35, Math.min(1.8, G.vmRecoil || 0));
-    const kickX = Math.max(-1.2, Math.min(1.2, G.vmRecoilX || 0));
+    const kick = Math.max(-0.5, Math.min(2.2, G.vmRecoil || 0));
+    const kickX = Math.max(-1.8, Math.min(1.8, G.vmRecoilX || 0));
 
     // ---- движение, дыхание, присед, воздух ----
     const moving = Math.min(1, (p.speed2d || 0) / 5.35);
     G.vmMoveK = (G.vmMoveK || 0) + (moving - (G.vmMoveK || 0)) * Math.min(1, 9 * step);
     const moveK = G.vmMoveK || 0;
     const onGround = p.onGround !== false;
-    G.vmBob += step * (5.4 + moveK * 10.2);
+    G.vmBob += step * (5.8 + moveK * 11.5);
     const ph = G.vmBob;
     const gait = moveK * (onGround ? 1 : 0.2);
-    const bobX = Math.sin(ph) * 0.0105 * gait;
-    const bobY = Math.sin(ph * 2) * 0.0046 * gait + Math.abs(Math.sin(ph)) * 0.003 * gait;
-    const bobRoll = Math.sin(ph) * 0.024 * gait;
+    const bobX = Math.sin(ph) * 0.019 * gait;
+    const bobY = (Math.sin(ph * 2) * 0.0085 + Math.abs(Math.sin(ph)) * 0.0045) * gait;
+    const bobZ = Math.sin(ph * 2) * 0.007 * gait;
+    const bobRoll = Math.sin(ph) * 0.05 * gait;
+    const bobPitch = Math.cos(ph * 2) * 0.022 * gait;
 
-    G.vmAirK = (G.vmAirK || 0) + ((onGround ? 0 : 1) - (G.vmAirK || 0)) * Math.min(1, 9 * step);
+    G.vmAirK = (G.vmAirK || 0) + ((onGround ? 0 : 1) - (G.vmAirK || 0)) * Math.min(1, 10 * step);
     const airK = G.vmAirK || 0;
     const vy = (p.vel && p.vel.y) || 0;
-    const airLag = airK * Math.max(-0.03, Math.min(0.03, vy * 0.0045));
+    const airLag = airK * Math.max(-0.06, Math.min(0.06, vy * 0.009));
     G.vmCrouchK = (G.vmCrouchK || 0) + ((p.crouchAmt || 0) - (G.vmCrouchK || 0)) * Math.min(1, 12 * step);
     const crouchK = G.vmCrouchK || 0;
 
@@ -3076,7 +3133,7 @@
     const aimT = (aiming() && !G.vmMelee) ? 1 : 0;
     G.vmAdsK = (G.vmAdsK || 0) + (aimT - (G.vmAdsK || 0)) * Math.min(1, (aimT ? 14 : 12) * step);
     const aimK = G.vmAdsK || 0;
-    const landDip = Math.min(0.07, (G.landKick || 0) * 0.82);
+    const landDip = Math.min(0.14, (G.landKick || 0) * 1.15);
 
     const aspect = G.camera.aspect || 1.7;
     const port = Math.min(1, aspect / 1.75);
@@ -3088,15 +3145,15 @@
     const baseZ = G.vmBase.z + aimK * 0.12 + (1 - port) * 0.2;
     const br = G.vmBaseRot || { x: 0, y: -0.02, z: 0 };
     mesh.position.set(
-      baseX + bobX - kick * 0.017 + airK * 0.012 + lx * 0.022,
-      baseY + bobY - kick * 0.012 + airLag - landDip - crouchK * 0.036
-        + ly * 0.016 + Math.sin(G.time * 1.55) * 0.0028 * (1 - aimK * 0.45),
-      baseZ + kick * 0.048 + airLag * 0.4
+      baseX + bobX - kick * 0.03 + airK * 0.022 + lx * 0.042,
+      baseY + bobY - kick * 0.022 + airLag - landDip - crouchK * 0.05
+        + ly * 0.03 + Math.sin(G.time * 2.0) * 0.0055 * (1 - aimK * 0.4),
+      baseZ + kick * 0.09 + airLag * 0.55 + bobZ
     );
     mesh.rotation.set(
-      br.x + kick * 0.34 + airK * 0.075 + landDip * 0.85 + ly * 0.045 + crouchK * 0.07,
-      br.y + bobX * 0.85 + lx * 0.05 + kickX * 0.1,
-      br.z + kickX * 0.34 + bobRoll + lx * 0.035 + crouchK * 0.045
+      br.x + kick * 0.66 + airK * 0.15 + landDip * 1.5 + ly * 0.085 + crouchK * 0.11 + bobPitch,
+      br.y + bobX * 1.1 + lx * 0.1 + kickX * 0.24,
+      br.z + kickX * 0.65 + bobRoll + lx * 0.085 + crouchK * 0.085
     );
 
     // дымок из ствола после выстрела (живёт в системе координат оружия)
@@ -3107,10 +3164,10 @@
         sm.userData.life -= step;
         if (sm.userData.life <= 0) { sm.visible = false; sm.material.opacity = 0; continue; }
         const sk = 1 - sm.userData.life / sm.userData.max;
-        sm.material.opacity = Math.sin(Math.PI * Math.min(1, sk * 1.15)) * 0.34;
-        sm.scale.setScalar(0.035 + sk * 0.17);
-        sm.position.z -= step * 0.12;
-        sm.position.y += step * 0.055;
+        sm.material.opacity = Math.sin(Math.PI * Math.min(1, sk * 1.15)) * 0.5;
+        sm.scale.setScalar(0.05 + sk * 0.26);
+        sm.position.z -= step * 0.18;
+        sm.position.y += step * 0.085;
       }
     }
 
@@ -3123,25 +3180,25 @@
       const magIn = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.5) / 0.24)));
       const rack = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.78) / 0.12)));
       const wob = Math.sin(Math.PI * 2 * t) * down;
-      mesh.position.x += -0.075 * down + 0.013 * wob;
-      mesh.position.y += -0.175 * down - 0.05 * magOut + 0.016 * magIn + 0.012 * rack;
-      mesh.position.z += 0.05 * down + 0.035 * rack;
-      mesh.rotation.x += -0.34 * down - 0.12 * magOut - 0.08 * magIn - 0.06 * rack;
-      mesh.rotation.y += 0.28 * down + 0.06 * wob;
-      mesh.rotation.z += 0.42 * down + 0.12 * wob - 0.08 * rack;
+      mesh.position.x += -0.125 * down + 0.022 * wob;
+      mesh.position.y += -0.27 * down - 0.075 * magOut + 0.03 * magIn + 0.022 * rack;
+      mesh.position.z += 0.085 * down + 0.06 * rack;
+      mesh.rotation.x += -0.58 * down - 0.2 * magOut - 0.14 * magIn - 0.13 * rack;
+      mesh.rotation.y += 0.46 * down + 0.1 * wob;
+      mesh.rotation.z += 0.68 * down + 0.2 * wob - 0.2 * rack;
     }
 
     // ---- граната: замах, нарастающая дрожь и импульс перед броском ----
     if (kind === 'grenade' && G.nadeCharge >= 0) {
       const ck = Math.max(0, Math.min(1, G.nadeCharge / NADE_CHARGE_MAX));
       const e = ck * ck * (3 - 2 * ck);
-      const tremor = Math.sin(G.time * (18 + 12 * ck)) * 0.0028 * e;
-      mesh.position.x += 0.028 * e + tremor;
-      mesh.position.y += -0.04 * e + Math.sin(G.time * 2.4) * 0.006 * (0.4 + e);
-      mesh.position.z += 0.095 * e;
-      mesh.rotation.x += -0.36 * e;
-      mesh.rotation.y += 0.2 * e;
-      mesh.rotation.z += 0.26 * e + tremor * 2.2;
+      const tremor = Math.sin(G.time * (18 + 12 * ck)) * 0.0045 * e;
+      mesh.position.x += 0.048 * e + tremor;
+      mesh.position.y += -0.068 * e + Math.sin(G.time * 2.4) * 0.01 * (0.4 + e);
+      mesh.position.z += 0.145 * e;
+      mesh.rotation.x += -0.56 * e;
+      mesh.rotation.y += 0.32 * e;
+      mesh.rotation.z += 0.42 * e + tremor * 3;
     }
 
     // ---- состояния когтей (раскрытие/втягивание/локальные движения лап) ----
@@ -3161,42 +3218,42 @@
       const rise = 1 - vmEaseOut(Math.min(1, t / 0.74));
       const settle = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.68) / 0.32)));
       if (kind === 'karambit') {
-        // керамбит: рука поднимается снизу-справа, кольцо прокручивается в плоскости экрана
+        // керамбит: рука взлетает снизу-справа, кольцо прокручивается в плоскости экрана
         const spin = vmEaseOut(Math.max(0, Math.min(1, (t - 0.08) / 0.62))) * Math.PI * 2;
-        mesh.position.x += 0.075 * rise + Math.sin(spin * 0.5) * 0.02 * rise;
-        mesh.position.y += -0.24 * rise + Math.sin(spin) * 0.03;
-        mesh.position.z += 0.08 * rise;
-        mesh.rotation.x += 0.55 * rise - 0.08 * Math.sin(spin * 0.5);
-        mesh.rotation.y += -0.12 * Math.sin(spin) + 0.2 * settle;
-        mesh.rotation.z += spin + 0.3 * rise - 0.12 * settle;
+        mesh.position.x += 0.11 * rise + Math.sin(spin * 0.5) * 0.03 * rise;
+        mesh.position.y += -0.33 * rise + Math.sin(spin) * 0.045;
+        mesh.position.z += 0.11 * rise;
+        mesh.rotation.x += 0.85 * rise - 0.12 * Math.sin(spin * 0.5);
+        mesh.rotation.y += -0.18 * Math.sin(spin) + 0.3 * settle;
+        mesh.rotation.z += spin + 0.46 * rise - 0.2 * settle;
       } else if (kind === 'claws') {
-        // когти: обе лапы поднимаются, пальцы раскрываются, когти выходят с пружиной
-        mesh.position.x += 0.065 * rise;
-        mesh.position.y += -0.245 * rise;
-        mesh.position.z += 0.085 * rise;
-        mesh.rotation.x += 0.55 * rise;
-        mesh.rotation.z += 0.25 * rise;
-        const eR = Math.max(0, Math.min(1.25, vmBackOut(Math.max(0, Math.min(1, (t - 0.05) / 0.58)), 1.5)));
-        const eL = Math.max(0, Math.min(1.25, vmBackOut(Math.max(0, Math.min(1, (t - 0.15) / 0.58)), 1.5)));
+        // когти: обе лапы взлетают, пальцы широко раскрываются с пружиной
+        mesh.position.x += 0.095 * rise;
+        mesh.position.y += -0.32 * rise;
+        mesh.position.z += 0.12 * rise;
+        mesh.rotation.x += 0.8 * rise;
+        mesh.rotation.z += 0.36 * rise;
+        const eR = Math.max(0, Math.min(1.35, vmBackOut(Math.max(0, Math.min(1, (t - 0.05) / 0.58)), 1.7)));
+        const eL = Math.max(0, Math.min(1.35, vmBackOut(Math.max(0, Math.min(1, (t - 0.15) / 0.58)), 1.7)));
         clawExtR = eR; clawExtL = eL;
-        clawSpR = 0.28 * Math.min(1, eR) + 0.38 * settle;
-        clawSpL = 0.28 * Math.min(1, eL) + 0.38 * settle;
-        pry += -0.015 * rise; ply += -0.01 * rise;
+        clawSpR = 0.38 * Math.min(1, eR) + 0.5 * settle;
+        clawSpL = 0.38 * Math.min(1, eL) + 0.5 * settle;
+        pry += -0.02 * rise; ply += -0.015 * rise;
       } else if (kind === 'knife') {
-        const flip = Math.sin(Math.PI * Math.max(0, Math.min(1, t / 0.78))) * Math.PI * 1.25;
-        mesh.position.x += 0.055 * rise;
-        mesh.position.y += -0.21 * rise;
-        mesh.position.z += 0.08 * rise;
-        mesh.rotation.x += 0.65 * rise;
-        mesh.rotation.z += 0.3 * rise + flip;
-        mesh.rotation.y += 0.22 * settle;
+        const flip = Math.sin(Math.PI * Math.max(0, Math.min(1, t / 0.78))) * Math.PI * 1.4;
+        mesh.position.x += 0.085 * rise;
+        mesh.position.y += -0.28 * rise;
+        mesh.position.z += 0.11 * rise;
+        mesh.rotation.x += 0.9 * rise;
+        mesh.rotation.z += 0.45 * rise + flip;
+        mesh.rotation.y += 0.3 * settle;
       } else {
-        mesh.position.x += 0.08 * rise;
-        mesh.position.y += -0.23 * rise + 0.014 * settle;
-        mesh.position.z += 0.07 * rise;
-        mesh.rotation.x += 0.68 * rise - 0.12 * settle;
-        mesh.rotation.y += -0.16 * rise;
-        mesh.rotation.z += 0.34 * rise + 0.1 * settle;
+        mesh.position.x += 0.125 * rise;
+        mesh.position.y += -0.34 * rise + 0.022 * settle;
+        mesh.position.z += 0.11 * rise;
+        mesh.rotation.x += 0.98 * rise - 0.2 * settle;
+        mesh.rotation.y += -0.25 * rise + 0.08 * settle;
+        mesh.rotation.z += 0.5 * rise + 0.16 * settle;
       }
     }
 
@@ -3247,12 +3304,12 @@
       } else {
         const q = vmKeysAt(VM_INSPECT_GUN_KEYS, t, [0, 0, 0, 0, 0, 0]);
         const sway = Math.sin(Math.PI * t) * Math.sin(t * Math.PI * 3);
-        mesh.position.x += q[0] + sway * 0.008;
-        mesh.position.y += q[1] + Math.sin(Math.PI * t * 2) * 0.006;
-        mesh.position.z += q[2];
-        mesh.rotation.x += q[3] + sway * 0.04;
-        mesh.rotation.y += q[4] + sway * 0.16;
-        mesh.rotation.z += q[5] + sway * 0.10;
+        mesh.position.x += q[0] * 1.35 + sway * 0.014;
+        mesh.position.y += q[1] * 1.35 + Math.sin(Math.PI * t * 2) * 0.01;
+        mesh.position.z += q[2] * 1.35;
+        mesh.rotation.x += q[3] * 1.35 + sway * 0.065;
+        mesh.rotation.y += q[4] * 1.35 + sway * 0.25;
+        mesh.rotation.z += q[5] * 1.35 + sway * 0.16;
       }
     }
 
@@ -3269,8 +3326,8 @@
         const rec = vm01((t - recT) / (1 - recT));
         const env = (t < windT ? wind : 1) * (1 - rec);
         const blend = t < windT ? 0 : strike;
-        const wx = 0.03 * side, wy = 0.03, wz = 0.025, wrx = 0.18, wry = -0.18 * side, wrz = 0.2 * side;
-        const sx = -0.045 * side, sy = -0.03, sz = -0.07, srx = -0.18, sry = 0.22 * side, srz = -0.4 * side;
+        const wx = 0.045 * side, wy = 0.042, wz = 0.038, wrx = 0.26, wry = -0.28 * side, wrz = 0.3 * side;
+        const sx = -0.07 * side, sy = -0.045, sz = -0.11, srx = -0.28, sry = 0.34 * side, srz = -0.62 * side;
         mesh.position.x += env * (wx * (1 - blend) + sx * blend);
         mesh.position.y += env * (wy * (1 - blend) + sy * blend);
         mesh.position.z += env * (wz * (1 - blend) + sz * blend);
@@ -3306,8 +3363,8 @@
         const rec = vm01((t - recT) / (1 - recT));
         const env = (t < windT ? wind : 1) * (1 - rec);
         const blend = t < windT ? 0 : strike;
-        const wx = 0.06 * side, wy = 0.055, wz = 0.03, wrx = 0.36, wry = -0.6 * side, wrz = 0.55 * side;
-        const sx = -0.16 * side, sy = -0.035, sz = -0.165, srx = -0.42, sry = 1.42 * side, srz = -1.15 * side;
+        const wx = 0.075 * side, wy = 0.065, wz = 0.045, wrx = 0.46, wry = -0.72 * side, wrz = 0.7 * side;
+        const sx = -0.22 * side, sy = -0.055, sz = -0.22, srx = -0.55, sry = 1.75 * side, srz = -1.5 * side;
         mesh.position.x += env * (wx * (1 - blend) + sx * blend);
         mesh.position.y += env * (wy * (1 - blend) + sy * blend);
         mesh.position.z += env * (wz * (1 - blend) + sz * blend);
@@ -3315,9 +3372,9 @@
         mesh.rotation.y += env * (wry * (1 - blend) + sry * blend);
         mesh.rotation.z += env * (wrz * (1 - blend) + srz * blend);
         const hook = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.16) / 0.62)));
-        mesh.rotation.z += side * 0.72 * hook;
-        mesh.rotation.x += 0.22 * hook;
-        mesh.position.y += 0.03 * hook;
+        mesh.rotation.z += side * 0.98 * hook;
+        mesh.rotation.x += 0.32 * hook;
+        mesh.position.y += 0.045 * hook;
       } else {
         const windT = 0.2, strikeT = 0.25, recT = 0.68;
         const wind = vm01(t / windT);
@@ -3325,8 +3382,8 @@
         const rec = vm01((t - recT) / (1 - recT));
         const env = (t < windT ? wind : 1) * (1 - rec);
         const blend = t < windT ? 0 : strike;
-        const wx = 0.05 * side, wy = 0.05, wz = 0.025, wrx = 0.22, wry = -0.45 * side, wrz = 0.34 * side;
-        const sx = -0.135 * side, sy = -0.045, sz = -0.16, srx = -0.3, sry = 1.12 * side, srz = -0.92 * side;
+        const wx = 0.065 * side, wy = 0.06, wz = 0.04, wrx = 0.32, wry = -0.58 * side, wrz = 0.45 * side;
+        const sx = -0.19 * side, sy = -0.065, sz = -0.21, srx = -0.42, sry = 1.45 * side, srz = -1.22 * side;
         mesh.position.x += env * (wx * (1 - blend) + sx * blend);
         mesh.position.y += env * (wy * (1 - blend) + sy * blend);
         mesh.position.z += env * (wz * (1 - blend) + sz * blend);
@@ -3550,20 +3607,36 @@
     }
     if (p.dead) {
       p.deathT += dt;
-      const k = Math.min(1, p.deathT / 0.5);
-      const ke = 1 - Math.pow(1 - k, 3);
-      const bounce = Math.sin(Math.PI * Math.max(0, Math.min(1, (p.deathT - 0.28) / 0.42))) * 0.035;
-      const side = (String(p.id).length % 2 === 0) ? 1 : -1;
+      const tD = p.deathT;
+      const fallK = 1 - Math.pow(1 - Math.min(1, tD / 0.68), 3);
+      const hitK = Math.max(0, 1 - tD / 0.18);
+      const bounce = Math.sin(Math.PI * Math.max(0, Math.min(1, (tD - 0.46) / 0.5))) * 0.09;
+      const side = (p.deathSide !== undefined) ? p.deathSide : (String(p.id).length % 2 === 0 ? 1 : -1);
+      p.deathSide = side;
       const dp = p.model.userData.parts;
-      dp.body.rotation.x = -Math.PI / 2.1 * ke + Math.sin(Math.PI * k) * 0.05;
-      dp.body.rotation.z = side * 0.12 * ke;
-      dp.body.position.y = -0.02 * ke;
-      if (dp.legL) dp.legL.rotation.x = -0.32 * ke;
-      if (dp.legR) dp.legR.rotation.x = 0.22 * ke;
-      if (dp.armL) { dp.armL.rotation.x = 0.55 * ke; dp.armL.rotation.z = 0.4 + side * 0.35 * ke; }
-      if (dp.armR) { dp.armR.rotation.x = 0.5 * ke; dp.armR.rotation.z = -0.2 - side * 0.3 * ke; }
-      if (dp.head) dp.head.rotation.x = 0.16 * ke;
-      p.model.position.y = p.pos.y + Math.max(0, 0.25 * (1 - ke)) + bounce;
+      dp.body.rotation.x = -Math.PI / 2.05 * fallK + 0.26 * hitK;
+      dp.body.rotation.y = side * 0.35 * fallK + Math.sin(tD * 34) * 0.04 * hitK;
+      dp.body.rotation.z = side * (0.3 * fallK + 0.12 * hitK);
+      dp.body.position.y = -0.04 * fallK + bounce * 0.35;
+      dp.body.position.x = -side * 0.08 * hitK;
+      if (dp.body.scale) {
+        const sq = 1 + 0.07 * hitK - 0.04 * fallK;
+        const sxz = 1 / Math.sqrt(Math.max(0.5, sq));
+        dp.body.scale.set(sxz, sq, sxz);
+      }
+      if (dp.legL) { dp.legL.rotation.x = -0.75 * fallK - 0.45 * hitK; dp.legL.rotation.z = 0.15 + 0.18 * fallK; }
+      if (dp.legR) { dp.legR.rotation.x = 0.55 * fallK + 0.35 * hitK; dp.legR.rotation.z = -0.15 - 0.14 * fallK; }
+      if (dp.armL) { dp.armL.rotation.x = 0.95 * fallK + 0.3 * hitK; dp.armL.rotation.z = 0.45 + side * 0.55 * fallK; }
+      if (dp.armR) { dp.armR.rotation.x = 0.8 * fallK - 0.2 * hitK; dp.armR.rotation.z = -0.22 - side * 0.48 * fallK; }
+      if (dp.elbowL) dp.elbowL.rotation.x = 0.78 + 0.4 * fallK;
+      if (dp.elbowR) dp.elbowR.rotation.x = 0.78 - 0.3 * fallK;
+      if (dp.head) { dp.head.rotation.x = -0.35 * fallK + 0.25 * hitK; dp.head.rotation.z = side * 0.22 * fallK; }
+      if (dp.tailSegs) {
+        for (let i = 0; i < dp.tailSegs.length; i++) {
+          dp.tailSegs[i].rotation.x = dp.tailSegs[i].userData.baseX - side * 0.045 * fallK * (i + 1);
+        }
+      }
+      p.model.position.y = p.pos.y + Math.max(0, 0.34 * (1 - fallK)) + bounce;
       if (p.deathT > 4.5) p.model.visible = false;
       return;
     }
@@ -3585,57 +3658,66 @@
     p._landA = Math.max(0, (p._landA || 0) - dt);
     const landK = p._landA > 0 ? Math.sin((1 - p._landA / 0.24) * Math.PI) : 0;
 
-    p.walkPhase += Math.min(spd, 6) * dt * 2.25;
+    p.walkPhase += Math.min(spd, 7.2) * dt * 2.5;
     const parts = p.model.userData.parts;
     const runK = Math.min(1, spd / 5.0);
-    const moveK = Math.min(1, spd / 0.45);
+    const moveK = Math.min(1, spd / 0.4);
     const ph = p.walkPhase;
-    const swing = Math.sin(ph) * (0.42 + 0.36 * runK) * moveK;
+    const swing = Math.sin(ph) * (0.56 + 0.52 * runK) * moveK;
 
-    // присед: ноги поджимаются, корпус опускается; приземление даёт мягкую просадку
+    // присед: ноги поджимаются, корпус опускается; приземление даёт сильную просадку
     const crouch = p.crouchAmt || 0;
-    const bob = Math.abs(Math.cos(ph)) * (0.022 + 0.036 * runK) * moveK * (1 - airK);
-    const idle = Math.sin(G.time * 1.7 + ((p.palette | 0) * 1.3)) * 0.008 * (1 - moveK);
-    parts.legL.rotation.x = swing * (1 - airK) - airK * 0.58 + crouch * 0.25 + landK * 0.16;
-    parts.legR.rotation.x = -swing * (1 - airK) + airK * 0.38 + crouch * 0.25 + landK * 0.16;
-    parts.legL.rotation.z = 0.015 + airK * 0.07;
-    parts.legR.rotation.z = -0.015 - airK * 0.07;
+    const bob = Math.abs(Math.cos(ph)) * (0.034 + 0.06 * runK) * moveK * (1 - airK);
+    const idle = Math.sin(G.time * 2.1 + ((p.palette | 0) * 1.3)) * 0.014 * (1 - moveK);
+    p.hurtT = Math.max(0, (p.hurtT || 0) - dt);
+    const hurtEnv = p.hurtT > 0 ? Math.sin(Math.min(1, p.hurtT / 0.34) * Math.PI) : 0;
+    const hside = p.hurtSide || 1;
+
+    parts.body.rotation.set(
+      Math.sin(ph * 2) * 0.02 * runK * moveK + landK * 0.12,
+      Math.sin(ph) * 0.13 * runK * moveK * (1 - airK),
+      0
+    );
+    parts.body.scale.set(1 + landK * 0.04, 1 - landK * 0.08 + airK * 0.03, 1 + landK * 0.04);
+    parts.legL.rotation.x = swing * (1 - airK) - airK * 0.9 + crouch * 0.3 + landK * 0.3;
+    parts.legR.rotation.x = -swing * (1 - airK) + airK * 0.58 + crouch * 0.3 + landK * 0.3;
+    parts.legL.rotation.z = 0.02 + airK * 0.12 + Math.sin(ph) * 0.035 * runK * moveK * (1 - airK);
+    parts.legR.rotation.z = -0.02 - airK * 0.12 - Math.sin(ph) * 0.035 * runK * moveK * (1 - airK);
     if (parts.legL.scale) {
-      const legS = 1 - crouch * 0.38 - airK * 0.06 - landK * 0.08;
+      const legS = 1 - crouch * 0.44 - airK * 0.1 - landK * 0.18;
       parts.legL.scale.y = legS;
       parts.legR.scale.y = legS;
     }
-    parts.body.position.y = bob - crouch * 0.36 + idle + airK * 0.05 - landK * 0.09;
-    parts.body.position.x = Math.sin(ph) * 0.012 * runK * moveK * (1 - airK);
-    parts.body.rotation.x = 0;
-    parts.body.rotation.z = 0;
+    parts.body.position.y = bob - crouch * 0.42 + idle + airK * 0.09 - landK * 0.17;
+    parts.body.position.x = Math.sin(ph) * 0.024 * runK * moveK * (1 - airK) - hside * hurtEnv * 0.055;
 
-    // корпус наклоняется по прицелу, при беге, приседе и приземлении
+    // корпус наклоняется по прицелу, при беге, приседе, приземлении и попадании
     if (parts.upper) {
-      parts.upper.position.y = 0.95 - crouch * 0.06 - landK * 0.03;
-      parts.upper.rotation.x = (p.pitch || 0) * 0.55 + crouch * 0.1 + runK * 0.14 * moveK * (1 - airK) - airK * 0.06 + landK * 0.08;
-      parts.upper.rotation.z = Math.sin(ph) * 0.06 * runK * moveK * (1 - airK) + landK * 0.04;
+      parts.upper.position.y = 0.95 - crouch * 0.07 - landK * 0.055 - hurtEnv * 0.015;
+      parts.upper.rotation.x = (p.pitch || 0) * 0.65 + crouch * 0.12 + runK * 0.22 * moveK * (1 - airK) - airK * 0.1 + landK * 0.16 - hurtEnv * 0.26;
+      parts.upper.rotation.z = Math.sin(ph) * 0.1 * runK * moveK * (1 - airK) + landK * 0.07 + hside * hurtEnv * 0.34;
     }
 
     if (parts.armL && parts.armR) {
-      parts.armL.rotation.x = 0.58 - swing * 0.12 - crouch * 0.05 - airK * 0.14 - landK * 0.05;
-      parts.armR.rotation.x = 0.52 + swing * 0.08 - crouch * 0.03 - airK * 0.1 - landK * 0.05;
+      parts.armL.rotation.x = 0.58 - swing * 0.26 - crouch * 0.09 - airK * 0.26 - landK * 0.13 - hurtEnv * 0.25;
+      parts.armR.rotation.x = 0.52 + swing * 0.2 - crouch * 0.06 - airK * 0.2 - landK * 0.1 - hurtEnv * 0.18;
     }
 
-    // голова: лёгкий кивок на бегу и наклон за прицелом
+    // голова: кивок на бегу, наклон за прицелом и флинч от попадания
     if (parts.head) {
-      parts.head.rotation.x = -(p.pitch || 0) * 0.22 + Math.sin(ph * 2) * 0.022 * runK * moveK - airK * 0.06 - landK * 0.05;
-      parts.head.rotation.y = Math.sin(ph) * 0.045 * runK * moveK;
+      parts.head.rotation.x = -(p.pitch || 0) * 0.26 + Math.sin(ph * 2) * 0.045 * runK * moveK - airK * 0.1 - landK * 0.1 + hurtEnv * 0.22;
+      parts.head.rotation.y = Math.sin(ph) * 0.09 * runK * moveK - hside * hurtEnv * 0.18;
+      parts.head.rotation.z = hside * hurtEnv * 0.2;
     }
 
-    // хвост живёт своей жизнью: на бегу волна бежит быстрее, при прыжке поджимается
+    // хвост: быстрая волна на бегу, поджимается в прыжке и от попадания
     if (parts.tailSegs) {
-      const t = G.time * (2.2 + runK * 1.8) + ph * 0.5;
-      const amp = 0.07 + runK * 0.05 + landK * 0.025;
+      const t = G.time * (2.6 + runK * 2.4) + ph * 0.5;
+      const amp = 0.11 + runK * 0.08 + landK * 0.05 + hurtEnv * 0.06;
       for (let i = 0; i < parts.tailSegs.length; i++) {
         const s = parts.tailSegs[i];
-        s.rotation.z = Math.sin(t - i * 0.5) * (amp + i * 0.008);
-        s.rotation.x = s.userData.baseX + Math.sin(t * 0.7 - i * 0.4) * (0.045 + runK * 0.03) - airK * 0.025 * (i + 1);
+        s.rotation.z = Math.sin(t - i * 0.5) * (amp + i * 0.012);
+        s.rotation.x = s.userData.baseX + Math.sin(t * 0.7 - i * 0.4) * (0.07 + runK * 0.05) - airK * 0.06 * (i + 1) - hside * hurtEnv * 0.035 * (i + 1);
       }
     }
 
@@ -3684,8 +3766,8 @@
   function charWeaponFire(p) {
     const a = charWeaponAnim(p);
     if (!a) return;
-    a.kick = Math.min(1.7, (a.kick || 0) + 1);
-    a.kickSide = (Math.random() - 0.5) * 1.1;
+    a.kick = Math.min(2.4, (a.kick || 0) + 1.9);
+    a.kickSide = (Math.random() - 0.5) * 2.4;
   }
   function charWeaponReload(p, dur) {
     const a = charWeaponAnim(p);
@@ -3729,8 +3811,8 @@
     if (!mount.userData.base) mount.userData.base = mount.position.clone();
     const base = mount.userData.base;
 
-    a.kick = Math.max(0, (a.kick || 0) - step * 7.5);
-    if (a.kickSide) a.kickSide *= Math.pow(0.02, step);
+    a.kick = Math.max(0, (a.kick || 0) - step * 8.5);
+    if (a.kickSide) a.kickSide *= Math.pow(0.015, step);
 
     // базовые углы рук и локтей и сброс скручивания корпуса
     if (parts.armL) parts.armL.rotation.z = parts.armL.userData.baseRotZ !== undefined ? parts.armL.userData.baseRotZ : 0.35;
@@ -3848,14 +3930,14 @@
       const magIn = Math.sin(Math.PI * Math.max(0, Math.min(1, (u - 0.5) / 0.24)));
       const rack = Math.sin(Math.PI * Math.max(0, Math.min(1, (u - 0.78) / 0.12)));
       const wob = Math.sin(Math.PI * 2 * u) * down;
-      px += -0.06 * down + 0.012 * wob;
-      py += -0.16 * down - 0.045 * magOut + 0.015 * magIn + 0.011 * rack;
-      pz += 0.05 * down + 0.03 * rack;
-      prx += -0.3 * down - 0.11 * magOut - 0.07 * magIn - 0.05 * rack;
-      pry += 0.25 * down + 0.05 * wob;
-      prz += 0.38 * down + 0.1 * wob - 0.07 * rack;
-      extraArmL -= down * 0.35 + magOut * 0.12;
-      extraArmR -= down * 0.1;
+      px += -0.11 * down + 0.022 * wob;
+      py += -0.25 * down - 0.075 * magOut + 0.03 * magIn + 0.022 * rack;
+      pz += 0.08 * down + 0.055 * rack;
+      prx += -0.52 * down - 0.2 * magOut - 0.14 * magIn - 0.13 * rack;
+      pry += 0.42 * down + 0.1 * wob;
+      prz += 0.64 * down + 0.2 * wob - 0.19 * rack;
+      extraArmL -= down * 0.62 + magOut * 0.24;
+      extraArmR -= down * 0.18;
     }
 
     const moving = Math.min(1, (spd || 0) / 5.35);
@@ -3876,13 +3958,13 @@
       }
     } else {
       mount.position.set(
-        base.x + bobX + px + kickSide * 0.018,
-        base.y + bobY + py - sw * 0.16 - kick * 0.012,
-        base.z + pz + kick * 0.055 + sw * 0.05
+        base.x + bobX * 1.4 + px + kickSide * 0.035,
+        base.y + bobY * 1.5 + py - sw * 0.28 - kick * 0.026,
+        base.z + pz + kick * 0.11 + sw * 0.1
       );
-      let mrx = kick * 0.16 + prx - sw * 0.55;
-      let mry = -0.03 + pry + kickSide * 0.08;
-      let mrz = prz - sw * 0.22 + kickSide * 0.14;
+      let mrx = kick * 0.36 + prx - sw * 0.95;
+      let mry = -0.03 + pry + kickSide * 0.17;
+      let mrz = prz - sw * 0.42 + kickSide * 0.28;
       if (isKarambit && sw > 0) {
         const u = Math.max(0, Math.min(1, 1 - a.switchT / (a.switchDur || 0.5)));
         const spin = vmEaseOut(Math.max(0, Math.min(1, (u - 0.05) / 0.7))) * Math.PI * 2;
@@ -3890,11 +3972,15 @@
         mrz += spin * 0.55;
       }
       mount.rotation.set(mrx, mry, mrz);
-      if (parts.armR) parts.armR.rotation.x += extraArmR + (isKnife ? -prx * 0.25 : 0);
-      if (parts.armL) parts.armL.rotation.x += extraArmL;
-      if (parts.elbowR) parts.elbowR.rotation.x += extraElbR;
-      if (parts.elbowL) parts.elbowL.rotation.x += extraElbL;
-      if (parts.upper) parts.upper.rotation.y += bodyTwist;
+      if (parts.armR) parts.armR.rotation.x += extraArmR + (isKnife ? -prx * 0.25 : 0) + kick * 0.3;
+      if (parts.armL) parts.armL.rotation.x += extraArmL + kick * 0.16;
+      if (parts.elbowR) parts.elbowR.rotation.x += extraElbR - kick * 0.26;
+      if (parts.elbowL) parts.elbowL.rotation.x += extraElbL - kick * 0.12;
+      if (parts.upper) {
+        parts.upper.rotation.y += bodyTwist - kickSide * 0.045;
+        parts.upper.rotation.x += kick * 0.075;
+        parts.upper.rotation.z += kickSide * 0.05;
+      }
     }
   }
 

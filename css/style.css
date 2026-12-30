@@ -110,12 +110,18 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;background:
 #crosshair.enemy .ch{background:#ff5a45}
 #hitmarker{
   position:absolute;left:-16px;top:-16px;width:32px;height:32px;
-  opacity:0;transition:opacity .08s linear;
-  stroke:#fff;stroke-width:2.6;fill:none;filter:drop-shadow(0 0 3px rgba(0,0,0,.9));
+  opacity:0;transition:opacity .07s linear;
+  stroke:#fff;stroke-width:2.8;fill:none;filter:drop-shadow(0 0 4px rgba(0,0,0,.95));
+  transform-origin:center;will-change:transform,opacity;
 }
-#hitmarker.on{opacity:1}
+#hitmarker.on{opacity:1;animation:hitmarkerPop .18s cubic-bezier(.16,1.55,.3,1) both}
 #hitmarker.kill{stroke:#ff4b3e}
 #hitmarker.head{stroke:#ffd166}
+@keyframes hitmarkerPop{
+  0%{transform:scale(.45) rotate(-12deg);opacity:.3}
+  42%{transform:scale(1.42) rotate(4deg);opacity:1}
+  100%{transform:scale(1.12) rotate(0);opacity:1}
+}
 
 /* индикатор направления урона */
 #dmgDir{
@@ -547,9 +553,10 @@ html.editing-controls .tbtn.sel{outline:2px solid var(--accent);box-shadow:0 0 0
     rgba(10,20,28,0) 0 31.4vmin,
     rgba(6,12,18,.55) 32.2vmin,
     rgba(3,6,9,.988) 33.4vmin);
-  animation:scopeIn .12s ease-out;
+  transform-origin:50% 50%;will-change:transform,opacity;
+  animation:scopeIn .18s cubic-bezier(.16,1.25,.3,1);
 }
-@keyframes scopeIn{from{opacity:0}to{opacity:1}}
+@keyframes scopeIn{from{opacity:0;transform:scale(1.14)}to{opacity:1;transform:scale(1)}}
 #scope .scope-reticle{
   position:absolute;left:50%;top:50%;width:64.4vmin;height:64.4vmin;
   transform:translate(-50%,-50%);
