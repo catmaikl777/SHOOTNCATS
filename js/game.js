@@ -5425,7 +5425,8 @@
       const rtcOk = !!(window.RTC && RTC.supported && RTC.supported());
       const onRelay = !!(window.RTC && RTC.relay);
       if (onRelay) {
-        setTxt(el.netVal, 'РЕЛЕЙ');
+        const rp = (RTC.relayRtt && isFinite(RTC.relayRtt)) ? Math.round(RTC.relayRtt) : 0;
+        setTxt(el.netVal, 'РЕЛЕЙ' + (rp ? ' ' + rp + ' мс' : ''));
         if (el.netVal._cls !== 'net-wait') { el.netVal._cls = 'net-wait'; el.netVal.className = 'net-wait'; }
       } else if (rtcOk && RTC.active && RTC.ready) {
         setTxt(el.netVal, 'P2P ' + Math.round(RTC.rtt) + ' мс' + (RTC.jitter > 12 ? ' ±' + Math.round(RTC.jitter) : ''));

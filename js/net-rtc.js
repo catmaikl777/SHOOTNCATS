@@ -14,6 +14,8 @@
 // ============================================================
 window.RTC = (function () {
   const FAST_TYPES = { state: 1, shot: 1 };
+  // Бесплатный WebSocket-релей на Cloudflare Workers + Durable Objects (SQLite, free plan).
+  const WS_RELAY_URL = 'wss://shootncats-relay.cat743000.workers.dev/ws';
   const PENDING_TTL = 3000;
   const PENDING_MAX = 120;
   const SIG_RETRY_MS = 2200;
@@ -48,7 +50,13 @@ window.RTC = (function () {
   const seen = new Map();      // peerId -> Set(id сообщений)
   const pending = new Map();   // peerId -> [{ text, ts }] надёжные сообщения в ожидании канала
   const earlyIce = new Map();  // peerId -> ICE-кандидаты, пришедшие раньше оффера
-  const relayFallback = new Map(); // peerId -> время включения резервного релея Firebase
+  const relayFallback = new Map(); // peerId -> время включения резервного релея
+  let relayWs = null;
+  let relayWsOpen = false;
+  let relayWsNextTry = 0;
+  let relayWsAt = 0;
+  let relayRtt = 0;
+  let relayPingAt = 0;
   const rttList = [];
   const stats = { sent: 0, recv: 0, dropped: 0, queued: 0, relayed: 0, rtt: 0, raw: 0, jitter: 0, ok: false };
 
@@ -82,13 +90,106 @@ window.RTC = (function () {
     return !!(e && e.dcRel && e.dcRel.readyState === 'open');
   }
 
-  function relayAvailable() {
+  function fbRelayAvailable() {
     return !!(origSend && window.Net && Net.connected);
+  }
+
+  function relayWsConnected() {
+    return !!(relayWs && relayWs.readyState === 1 && relayWsOpen);
+  }
+
+  function relayAvailable() {
+    return relayWsConnected() || fbRelayAvailable();
+  }
+
+  function closeRelayWs() {
+    const ws = relayWs;
+    relayWs = null;
+    relayWsOpen = false;
+    relayWsAt = 0;
+    relayRtt = 0;
+    relayPingAt = 0;
+    if (ws) {
+      try { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); } catch (e) { }
+    }
+  }
+
+  function onRelayWsMessage(raw) {
+    let msg = null;
+    try { msg = JSON.parse(raw); } catch (e) { return; }
+    if (!msg || typeof msg.t !== 'string') return;
+    if (msg.t === '__pong') {
+      if (msg.ts) {
+        const r = Math.max(0, Date.now() - msg.ts);
+        relayRtt = relayRtt ? Math.round(relayRtt * 0.6 + r * 0.4) : r;
+      }
+      return;
+    }
+    if (!enabled || msg.f === myId()) return;
+    if (isDup(msg.f, msg._m)) return;
+    if (!msg.ts) msg.ts = Date.now();
+    stats.recv++;
+    if (gameOnMessage) gameOnMessage(msg);
+  }
+
+  function ensureRelayWs() {
+    const now = Date.now();
+    if (relayWs) {
+      if (relayWs.readyState === 1) return;
+      if (relayWs.readyState === 0) {
+        // не даём зависшему соединению блокировать переподключение
+        if (now - relayWsAt < 6000) return;
+        try { relayWs.onopen = relayWs.onmessage = relayWs.onerror = relayWs.onclose = null; relayWs.close(); } catch (e) { }
+        relayWs = null;
+        relayWsOpen = false;
+        relayWsNextTry = now + 12000;
+      } else {
+        relayWs = null;
+        relayWsOpen = false;
+      }
+    }
+    if (typeof WebSocket !== 'function') return;
+    const room = String((window.Net && Net.room) || '').toUpperCase();
+    const me = myId();
+    if (!room || !me) return;
+    if (now < relayWsNextTry) return;
+    let ws;
+    try {
+      ws = new WebSocket(WS_RELAY_URL + '?room=' + encodeURIComponent(room) + '&id=' + encodeURIComponent(String(me)));
+    } catch (e) {
+      relayWsNextTry = now + 10000;
+      return;
+    }
+    relayWs = ws;
+    relayWsOpen = false;
+    relayWsAt = now;
+    ws.onopen = function () {
+      if (relayWs !== ws) return;
+      relayWsOpen = true;
+      relayWsAt = 0;
+      relayWsNextTry = 0;
+      relayRtt = 0;
+      relayPingAt = 0;
+    };
+    ws.onmessage = function (ev) {
+      if (relayWs !== ws) return;
+      onRelayWsMessage(ev.data);
+    };
+    ws.onerror = function () { };
+    ws.onclose = function () {
+      if (relayWs !== ws) return;
+      relayWs = null;
+      relayWsOpen = false;
+      relayWsAt = 0;
+      relayRtt = 0;
+      relayWsNextTry = Date.now() + 8000;
+    };
   }
 
   function markRelay(id) {
     if (!id || relayFallback.has(id)) return false;
     relayFallback.set(id, Date.now());
+    ensureRelayWs();
     return true;
   }
 
@@ -260,6 +361,7 @@ window.RTC = (function () {
     pending.clear();
     earlyIce.clear();
     relayFallback.clear();
+    closeRelayWs();
     stats.ok = false;
   }
 
@@ -608,6 +710,18 @@ window.RTC = (function () {
         }
       }
     }
+    // заранее открываем WebSocket-релей, пока прямой P2P ещё пробуется
+    const idsNow = others();
+    for (let j = 0; j < idsNow.length; j++) {
+      if (!directOpen(idsNow[j])) { ensureRelayWs(); break; }
+    }
+    if (relayNeeded()) {
+      ensureRelayWs();
+      if (relayWsConnected() && now - relayPingAt > 2000) {
+        relayPingAt = now;
+        try { relayWs.send(JSON.stringify({ t: '__ping', ts: now })); } catch (x) { }
+      }
+    }
     if (now - pingT < 1000) return;
     pingT = now;
     const text = JSON.stringify({ t: 'rtc-ping', ts: now });
@@ -650,11 +764,24 @@ window.RTC = (function () {
       // P2P не поднялся, дублируем сообщение через резервный релей Firebase.
       const r = channelSend(obj);
       let relayed = false;
-      if (relayNeeded() && relayAvailable()) {
-        try {
-          relayed = !!origSend(obj);
-          if (relayed) stats.relayed++;
-        } catch (e) { relayed = false; }
+      if (relayNeeded()) {
+        // быстрый путь — Cloudflare WebSocket-релей
+        if (relayWsConnected()) {
+          try {
+            relayWs.send(JSON.stringify(obj));
+            stats.relayed++;
+            relayed = true;
+          } catch (e) {
+            try { closeRelayWs(); } catch (e2) { }
+            relayWsNextTry = Date.now() + 8000;
+          }
+        }
+        // страховка/резерв — Firebase RTDB (и дубль-доставка на случай обрыва WS)
+        if (fbRelayAvailable()) {
+          try {
+            if (origSend(obj)) { stats.relayed++; relayed = true; }
+          } catch (e) { }
+        }
       }
       return r.sent > 0 || r.queued > 0 || relayed;
     };
@@ -679,6 +806,8 @@ window.RTC = (function () {
     get active() { return active(); },
     get ready() { return ready(); },
     get relay() { return relayNeeded(); },
+    get relayRtt() { return relayWsConnected() ? relayRtt : 0; },
+    get relayKind() { return relayNeeded() ? (relayWsConnected() ? 'ws' : 'firebase') : ''; },
     get rtt() { return stats.rtt; },
     get jitter() { return stats.jitter; },
     get stats() { return stats; },
@@ -691,7 +820,8 @@ window.RTC = (function () {
           rel: e.dcRel ? e.dcRel.readyState : 'none',
           fast: e.dcFast ? e.dcFast.readyState : 'none',
           pc: e.pc ? e.pc.connectionState : 'none',
-          relay: relayFallback.has(id)
+          relay: relayFallback.has(id),
+          relayKind: relayWsConnected() ? 'ws' : 'firebase'
         });
       });
       return out;
