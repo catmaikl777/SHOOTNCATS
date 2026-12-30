@@ -368,6 +368,8 @@ window.Auth = (function () {
       let task;
       if (mode === 'reg') {
         const nick = String(nameEl && nameEl.value || '').trim().slice(0, 24);
+        // позывной сохраняем в профиль (он синхронизируется с облаком и карточкой друзей)
+        if (nick && window.Profile && Profile.setName) { try { Profile.setName(nick); } catch (e) { } }
         task = auth.createUserWithEmailAndPassword(email, pass).then(function (cred) {
           if (nick && cred && cred.user && cred.user.updateProfile) {
             return cred.user.updateProfile({ displayName: nick }).catch(function () { }).then(function () { return cred; });

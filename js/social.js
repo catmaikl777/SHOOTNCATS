@@ -269,8 +269,12 @@ window.Social = (function () {
   }
 
   function myName() {
+    if (window.Profile && Profile.data && Profile.data.name) {
+      const pn = String(Profile.data.name).trim().slice(0, 24);
+      if (pn) return pn;
+    }
     const inp = $('nameInput');
-    const n = inp ? String(inp.value || '').trim().slice(0, 12) : '';
+    const n = inp ? String(inp.value || '').trim().slice(0, 24) : '';
     return n || 'КОТ';
   }
 
@@ -292,7 +296,7 @@ window.Social = (function () {
     const c = state.cards[fid];
     if (c) return c;
     const f = state.friends[fid];
-    return { uid: fid, name: (f && f.name) || fid, lvl: 1 };
+    return { uid: fid, name: (f && f.name) || 'ИГРОК', lvl: 1 };
   }
 
   function isOnline(fid) {
@@ -366,13 +370,12 @@ window.Social = (function () {
     const li = window.Profile ? Profile.levelInfo() : { level: 1, total: 0 };
     const d = window.Profile ? Profile.data : {};
     const kd = window.Profile ? Profile.kd() : 0;
-    return {
+    const card = {
       uid: uid,
       name: myName(),
       lvl: li.level || 1,
       xp: li.total || 0,
       cat: myCat(),
-      avatar: safeAvatar(d),
       bio: String(d.bio || '').slice(0, 80),
       kills: d.kills || 0,
       deaths: d.deaths || 0,
@@ -382,6 +385,11 @@ window.Social = (function () {
       kd: Math.round(kd * 100) / 100,
       updatedAt: Date.now()
     };
+    const av = safeAvatar(d);
+    // пустую строку avatar правило базы не принимает: без аватара просто не шлём поле
+    if (av) card.avatar = av;
+    if (!card.bio) delete card.bio;
+    return card;
   }
 
   function publishProfile() {
@@ -478,7 +486,26 @@ window.Social = (function () {
       friendSubs[fid] = sub;
       sub.cardOff = on(db.ref(BASE + '/users/' + fid), 'value', function (snap) {
         const v = snap.val();
-        if (v) state.cards[fid] = v;
+        if (v) {
+          state.cards[fid] = v;
+          renderFriends();
+          if (state.active === fid) renderChat();
+          return;
+        }
+        // карточка могла не записаться раньше — подставляем имя из заявки/аккаунта рынка
+        const f = state.friends[fid];
+        if (!state.cards[fid] && f && f.name) {
+          state.cards[fid] = { uid: fid, name: f.name, lvl: 1, cat: 0 };
+        }
+        db.ref('market/users/' + fid).once('value').then(function (s2) {
+          const mu = s2.val();
+          if (!mu || !mu.name) return;
+          const cur = state.cards[fid];
+          if (cur && cur.name && cur.name !== 'ИГРОК') return;
+          state.cards[fid] = Object.assign({ uid: fid, lvl: 1, cat: 0 }, cur || {}, { name: mu.name });
+          renderFriends();
+          if (state.active === fid) renderChat();
+        }).catch(function () { });
         renderFriends();
         if (state.active === fid) renderChat();
       });
@@ -633,9 +660,10 @@ window.Social = (function () {
   function acceptRequest(from) {
     if (!db || !from) return;
     const now = Date.now();
+    const req = (state.requests && state.requests[from]) || {};
     const upd = {};
-    upd[BASE + '/friends/' + uid + '/' + from] = { id: from, since: now };
-    upd[BASE + '/friends/' + from + '/' + uid] = { id: uid, since: now };
+    upd[BASE + '/friends/' + uid + '/' + from] = { id: from, since: now, name: req.name || cardOf(from).name || 'ИГРОК' };
+    upd[BASE + '/friends/' + from + '/' + uid] = { id: uid, since: now, name: myName() };
     upd[BASE + '/requests/' + uid + '/' + from] = null;
     upd[BASE + '/outgoing/' + from + '/' + uid] = null;
     // если заявки были взаимными — убираем и встречную
@@ -841,14 +869,15 @@ window.Social = (function () {
       const un = unreadOf(fid);
       const chat = state.chats[fid];
       const lastTxt = chat && chat.last ? (chat.last.f === uid ? 'Вы: ' : '') + chat.last.t : '';
+      const fname = c.name || (state.friends[fid] && state.friends[fid].name) || 'ИГРОК';
       return '<div class="fr-friend' + (state.active === fid ? ' on' : '') + (on ? ' online' : '') + '" data-act="chat" data-id="' + esc(fid) + '">' +
         favaHtml(c) +
         '<span class="fr-fmain">' +
-          '<span class="fr-fname">' + esc(c.name || fid) + '<em>ур. ' + (c.lvl || 1) + '</em>' +
+          '<span class="fr-fname">' + esc(fname) + '<em>ур. ' + (c.lvl || 1) + '</em>' +
             '<span class="fr-fdot' + (on ? ' on' : '') + '"></span>' +
             (on ? '<span class="fr-fst">' + esc(p.st || 'В сети') + '</span>' : '<span class="fr-fst off">Не в сети</span>') +
           '</span>' +
-          '<span class="fr-flast">' + esc(lastTxt || (fid)) + '</span>' +
+          '<span class="fr-flast">' + esc(lastTxt || (c.bio ? c.bio : 'Нет сообщений')) + '</span>' +
         '</span>' +
         (un ? '<span class="fr-unread">' + un + '</span>' : '') +
         '<span class="fr-fbtns">' +
@@ -907,7 +936,7 @@ window.Social = (function () {
     fbox.innerHTML = '<div class="fr-found">' +
       favaHtml(c) +
       '<span class="fr-fmain">' +
-        '<span class="fr-fname">' + esc(c.name || c.uid) + '<em>ID ' + esc(c.uid) + ' · ур. ' + (c.lvl || 1) + '</em></span>' +
+        '<span class="fr-fname">' + esc(c.name || 'ИГРОК') + '<em>ID ' + esc(c.uid) + ' · ур. ' + (c.lvl || 1) + '</em></span>' +
         '<span class="fr-flast">' + (c.bio ? esc(c.bio) : ('Убийств: ' + (c.kills || 0) + ' · Побед: ' + (c.wins || 0))) + '</span>' +
       '</span>' +
       '<span class="fr-fbtns">' +
@@ -991,7 +1020,7 @@ window.Social = (function () {
       ava.style.setProperty('--ac', catTint(c.cat));
       ava.style.backgroundImage = av ? 'url(' + av + ')' : '';
     }
-    if (nm) nm.textContent = c.name || id || 'ИГРОК';
+    if (nm) nm.textContent = c.name || 'ИГРОК';
     if (sub) sub.textContent = 'ID ' + id + ' · УР. ' + (c.lvl || 1) + ' · ' + (c.xp || 0) + ' XP';
     if (st) {
       const online = isOnline(id) || !!(pres && pres.t && (Date.now() - pres.t < ONLINE_MS));

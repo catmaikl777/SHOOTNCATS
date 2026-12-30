@@ -8,6 +8,9 @@ window.Profile = (function () {
   'use strict';
 
   const KEY = 'dustyard.profile.v1';
+  const SETTINGS_KEY = 'dustyard.settings.v1';
+  const CTL_KEY = 'shootncats.controls.v1';
+  const CTL_IDS = ['fire', 'aim', 'jump', 'crouch', 'switch', 'drop'];
 
   const WEAPON_UNLOCK = { ak: 1, pistol: 1, smg: 3, shotgun: 5 };
 
@@ -37,8 +40,11 @@ window.Profile = (function () {
     skinSeq: 0,
     starterGranted: false,
     debug: false,
+    name: 'КОТ',
     avatar: '',
     bio: '',
+    settings: null,
+    touchLayout: null,
     history: [],
     bestKills: 0,
     bestStreak: 0
@@ -47,6 +53,49 @@ window.Profile = (function () {
   const KNIFE_IDS = ['knife', 'claws', 'karambit'];
 
   let data = Object.assign({}, defaults);
+
+  function cleanName(v) {
+    const s = String(v === undefined || v === null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 24);
+    return s || 'КОТ';
+  }
+
+  function clampNum(v, min, max, def) {
+    const n = Number(v);
+    if (!isFinite(n)) return def;
+    return Math.min(max, Math.max(min, n));
+  }
+
+  function cleanSettings(src) {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
+    const out = {};
+    if (src.sens !== undefined) out.sens = clampNum(src.sens, 0.1, 10, 1);
+    if (src.quality !== undefined) out.quality = Math.round(clampNum(src.quality, 0, 3, 1));
+    if (src.vol !== undefined) out.vol = clampNum(src.vol, 0, 1, 0.9);
+    if (src.fov !== undefined) out.fov = Math.round(clampNum(src.fov, 50, 120, 74));
+    if (src.invert !== undefined) out.invert = !!src.invert;
+    if (src.dmg !== undefined) out.dmg = !!src.dmg;
+    if (src.ch !== undefined) out.ch = String(src.ch || '').slice(0, 16);
+    if (src.controls !== undefined) out.controls = (src.controls === 'on' || src.controls === 'off') ? src.controls : 'auto';
+    return Object.keys(out).length ? out : null;
+  }
+
+  function cleanTouchLayout(src) {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
+    const out = {};
+    let any = false;
+    CTL_IDS.forEach(function (id) {
+      const b = src[id];
+      if (!b || typeof b !== 'object') return;
+      if (!isFinite(b.x) || !isFinite(b.y) || !isFinite(b.s)) return;
+      any = true;
+      out[id] = {
+        x: clampNum(b.x, 3, 97, 50),
+        y: clampNum(b.y, 4, 96, 50),
+        s: clampNum(b.s, 10, 600, 50)
+      };
+    });
+    return any ? out : null;
+  }
 
   function cleanItem(it) {
     if (!it || typeof it !== 'object') return null;
@@ -63,16 +112,36 @@ window.Profile = (function () {
 
   function load() {
     let savedSynced = false;
+    let savedName = '';
+    let savedSettings = null;
+    let savedTouch = null;
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const s = JSON.parse(raw);
         if (s && typeof s === 'object') {
           savedSynced = Array.isArray(s.syncedIids);
+          savedName = typeof s.name === 'string' ? s.name : '';
+          savedSettings = (s.settings && typeof s.settings === 'object' && !Array.isArray(s.settings)) ? s.settings : null;
+          savedTouch = (s.touchLayout && typeof s.touchLayout === 'object' && !Array.isArray(s.touchLayout)) ? s.touchLayout : null;
           data = Object.assign({}, defaults, s);
         }
       }
     } catch (e) { }
+    // при первом запуске новой версии подхватываем имя и настройки, которые
+    // раньше хранились только в localStorage (dustyard.settings.v1 и раскладка кнопок)
+    let localSettings = null;
+    try {
+      const st = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      if (st && typeof st === 'object') localSettings = st;
+    } catch (e) { }
+    if (!savedName && localSettings && typeof localSettings.name === 'string') savedName = localSettings.name;
+    data.name = cleanName(savedName);
+    data.settings = savedSettings ? cleanSettings(savedSettings) : cleanSettings(localSettings);
+    data.touchLayout = savedTouch ? cleanTouchLayout(savedTouch) : null;
+    if (!data.touchLayout) {
+      try { data.touchLayout = cleanTouchLayout(JSON.parse(localStorage.getItem(CTL_KEY) || 'null')); } catch (e) { data.touchLayout = null; }
+    }
     if (typeof data.fish !== 'number' || !isFinite(data.fish)) data.fish = FISH_START;
     if (!Array.isArray(data.inv)) data.inv = [];
     if (!data.equipped || typeof data.equipped !== 'object') data.equipped = {};
@@ -136,6 +205,10 @@ window.Profile = (function () {
     if (window.CloudSync && CloudSync.onProfileChange) {
       try { CloudSync.onProfileChange(); } catch (e) { }
     }
+    // публичная карточка для друзей (имя, аватар, статистика)
+    if (window.Social && Social.syncSoon) {
+      try { Social.syncSoon(); } catch (e) { }
+    }
   }
 
   // Аватар — сжатая картинка data:image/...;base64 (не больше 60 КБ)
@@ -144,6 +217,32 @@ window.Profile = (function () {
     if (!v || v.length > 60000) return '';
     if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) return '';
     return v;
+  }
+
+  function setName(v) {
+    const n = cleanName(v);
+    if (data.name === n) return data.name;
+    data.name = n;
+    save();
+    return data.name;
+  }
+
+  function setSettings(obj) {
+    const s = cleanSettings(obj);
+    if (!s) return false;
+    if (JSON.stringify(s) === JSON.stringify(data.settings || null)) return false;
+    data.settings = s;
+    save();
+    return true;
+  }
+
+  function setTouchLayout(obj) {
+    const l = cleanTouchLayout(obj);
+    if (!l) return false;
+    if (JSON.stringify(l) === JSON.stringify(data.touchLayout || null)) return false;
+    data.touchLayout = l;
+    save();
+    return true;
   }
 
   function setAvatar(v) {
@@ -576,7 +675,7 @@ window.Profile = (function () {
   // Рыбки и инвентарь синхронизирует рынок (market/users/<uid>), поэтому
   // в облачный профиль пишем опыт, статистику, кейсы, экипировку и историю.
   const CLOUD_NUMS = ['xp', 'kills', 'deaths', 'headshots', 'matches', 'wins', 'skin', 'cat', 'skinSeq', 'bestKills', 'bestStreak'];
-  const CLOUD_FIELDS = CLOUD_NUMS.concat(['primary', 'equipped', 'cases', 'bio', 'avatar', 'history', 'seenTutorial', 'map', 'mode', 'starterGranted']);
+  const CLOUD_FIELDS = CLOUD_NUMS.concat(['name', 'primary', 'equipped', 'cases', 'bio', 'avatar', 'settings', 'touchLayout', 'history', 'seenTutorial', 'map', 'mode', 'starterGranted']);
 
   function cloneJson(v) {
     try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; }
@@ -587,6 +686,12 @@ window.Profile = (function () {
     CLOUD_FIELDS.forEach(function (k) {
       if (Object.prototype.hasOwnProperty.call(data, k) && data[k] !== undefined) out[k] = cloneJson(data[k]);
     });
+    // пустой avatar нельзя писать в базу: правило проверяет data:image/ (пустая строка не проходит)
+    if (!out.avatar) delete out.avatar;
+    if (!out.bio) delete out.bio;
+    if (!out.settings) delete out.settings;
+    if (!out.touchLayout) delete out.touchLayout;
+    out.name = cleanName(out.name);
     return out;
   }
 
@@ -597,9 +702,19 @@ window.Profile = (function () {
       const n = Number(src[k]);
       if (isFinite(n)) data[k] = Math.max(0, Math.floor(n));
     });
+    if (typeof src.name === 'string') data.name = cleanName(src.name);
     if (typeof src.primary === 'string' && WEAPON_UNLOCK[src.primary]) data.primary = src.primary;
     if (typeof src.bio === 'string') data.bio = src.bio.replace(/\s+/g, ' ').trim().slice(0, 80);
-    if (typeof src.avatar === 'string') data.avatar = cleanAvatar(src.avatar);
+    else data.bio = '';
+    data.avatar = typeof src.avatar === 'string' ? cleanAvatar(src.avatar) : '';
+    if (src.settings && typeof src.settings === 'object') {
+      const cs = cleanSettings(src.settings);
+      if (cs) data.settings = cs;
+    }
+    if (src.touchLayout && typeof src.touchLayout === 'object') {
+      const cl = cleanTouchLayout(src.touchLayout);
+      if (cl) data.touchLayout = cl;
+    }
     if (typeof src.seenTutorial === 'boolean') data.seenTutorial = src.seenTutorial;
     if (typeof src.starterGranted === 'boolean') data.starterGranted = src.starterGranted;
     if (typeof src.map === 'string') data.map = src.map.slice(0, 24);
@@ -706,6 +821,10 @@ window.Profile = (function () {
     exportCloud: exportCloud,
     applyCloud: applyCloud,
     cleanAvatar: cleanAvatar,
+    cleanName: cleanName,
+    setName: setName,
+    setSettings: setSettings,
+    setTouchLayout: setTouchLayout,
     setAvatar: setAvatar,
     clearAvatar: clearAvatar,
     localOnlyItems: localOnlyItems,

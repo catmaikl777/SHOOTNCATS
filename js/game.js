@@ -7540,8 +7540,17 @@
 
   function loadSettings() {
     try {
-      const s = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
-      if (s.name) $('nameInput').value = s.name;
+      const stored = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+      const ps = (window.Profile && Profile.data && Profile.data.settings && typeof Profile.data.settings === 'object') ? Profile.data.settings : {};
+      const s = Object.assign({}, stored, ps);
+      const pname = (window.Profile && Profile.data && Profile.data.name) ? Profile.data.name : '';
+      const nm = pname || stored.name;
+      if (nm) {
+        const ni = $('nameInput'); if (ni) ni.value = nm;
+        const pni = $('profNameInput'); if (pni) pni.value = nm;
+        const disp = $('profNameDisp'); if (disp) disp.textContent = String(nm).trim().slice(0, 12) || 'КОТ';
+        const pn = $('pbName'); if (pn) pn.textContent = String(nm).trim().slice(0, 12) || 'КОТ';
+      }
       if (s.sens) { G.sens = s.sens; $('sensInput').value = s.sens; $('sensVal').textContent = (+s.sens).toFixed(2); }
       if (s.quality !== undefined) { G.quality = s.quality; $('qualInput').value = s.quality; }
       if (s.vol !== undefined) { G.vol = s.vol; $('volInput').value = s.vol; }
@@ -7554,12 +7563,92 @@
     syncSettingsUi();
   }
   function saveSettings() {
+    const nameVal = $('nameInput') ? $('nameInput').value : '';
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
-        name: $('nameInput').value, sens: G.sens, quality: G.quality,
+        name: nameVal, sens: G.sens, quality: G.quality,
         vol: G.vol, fov: G.fov, invert: G.invertY, dmg: G.showDmg !== false, ch: G.chColor, controls: G.controlsMode || 'auto'
       }));
     } catch (e) { }
+    if (window.Profile && Profile.setSettings) {
+      try {
+        if (Profile.setName) Profile.setName(nameVal);
+        Profile.setSettings({
+          sens: G.sens, quality: G.quality, vol: G.vol, fov: G.fov,
+          invert: !!G.invertY, dmg: G.showDmg !== false, ch: G.chColor || '#eafff0', controls: G.controlsMode || 'auto'
+        });
+      } catch (e) { }
+    }
+  }
+
+  function writeSettingsStore() {
+    try {
+      const ni = $('nameInput');
+      const nm = (window.Profile && Profile.data && Profile.data.name) || (ni && ni.value) || 'КОТ';
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        name: nm, sens: G.sens, quality: G.quality,
+        vol: G.vol, fov: G.fov, invert: G.invertY, dmg: G.showDmg !== false, ch: G.chColor || '#eafff0', controls: G.controlsMode || 'auto'
+      }));
+    } catch (e) { }
+  }
+
+  // Применить настройки, имя и раскладку из облачного профиля (после входа/синхронизации)
+  function applyCloudSettings() {
+    if (!window.Profile) return;
+    const d = Profile.data || {};
+    if (!G.camera) { writeSettingsStore(); return; }
+    const cs = d.settings;
+    if (cs && typeof cs === 'object') {
+      if (typeof cs.sens === 'number' && isFinite(cs.sens)) {
+        G.sens = cs.sens;
+        if ($('sensInput')) $('sensInput').value = cs.sens;
+        if ($('sensVal')) $('sensVal').textContent = (+cs.sens).toFixed(2);
+      }
+      if (cs.quality !== undefined && isFinite(cs.quality)) {
+        G.quality = Math.max(0, Math.min(3, cs.quality | 0));
+        if ($('qualInput')) $('qualInput').value = G.quality;
+        applyQuality(G.quality);
+      }
+      if (typeof cs.vol === 'number' && isFinite(cs.vol)) {
+        G.vol = cs.vol;
+        if ($('volInput')) $('volInput').value = cs.vol;
+        if (window.Snd && Snd.setVolume) Snd.setVolume(cs.vol);
+      }
+      if (typeof cs.fov === 'number' && isFinite(cs.fov)) {
+        G.fov = cs.fov;
+        if ($('fovInput')) $('fovInput').value = cs.fov;
+        applyFov();
+      }
+      if (typeof cs.invert === 'boolean') G.invertY = cs.invert;
+      if (typeof cs.dmg === 'boolean') G.showDmg = cs.dmg;
+      if (typeof cs.ch === 'string' && cs.ch) G.chColor = cs.ch;
+      if (typeof cs.controls === 'string') G.controlsMode = cs.controls;
+      applyTouchUi();
+      syncSettingsUi();
+    }
+    const tl = d.touchLayout;
+    if (tl && typeof tl === 'object') {
+      const n = ctlNormalize(tl);
+      if (n) {
+        ctlSaved = n;
+        ctlLayout = JSON.parse(JSON.stringify(n));
+      try { localStorage.setItem(CTL_KEY, JSON.stringify(ctlSaved)); } catch (e) { }
+      if (window.Profile && Profile.setTouchLayout) { try { Profile.setTouchLayout(ctlSaved); } catch (e) { } }
+        ctlApply(ctlSaved);
+      }
+    }
+    const nm = d.name || '';
+    if (nm) {
+      const ni = $('nameInput'); if (ni) ni.value = nm;
+      const pni = $('profNameInput'); if (pni && document.activeElement !== pni) pni.value = nm;
+      const disp = $('profNameDisp'); if (disp) disp.textContent = String(nm).trim().slice(0, 12) || 'КОТ';
+      const pn = $('pbName'); if (pn) pn.textContent = String(nm).trim().slice(0, 12) || 'КОТ';
+      if (G.me) G.me.name = String(nm).trim().slice(0, 12) || 'КОТ';
+    }
+    writeSettingsStore();
+    renderProfileBar();
+    const prof = $('profile');
+    if (prof && !prof.classList.contains('hidden')) renderProfileScreen();
   }
 
   // транспорт один — Firebase Realtime Database; MQTT остаётся в коде как резерв
@@ -7987,6 +8076,7 @@
     if (profNameInp) {
       const applyProfName = function () {
         nameInput.value = String(profNameInp.value || '').slice(0, 24);
+        if (window.Profile && Profile.setName) Profile.setName(nameInput.value);
         const nm = (profNameInp.value || 'КОТ').trim().slice(0, 12) || 'КОТ';
         const disp = $('profNameDisp'); if (disp) disp.textContent = nm;
         const pn = $('pbName'); if (pn) pn.textContent = nm;
@@ -8088,6 +8178,8 @@
       const disp = $('profNameDisp'); if (disp) disp.textContent = nm;
       const pn = $('pbName'); if (pn) pn.textContent = nm;
       const pni = $('profNameInput'); if (pni && document.activeElement !== pni) pni.value = nameInput.value;
+      if (window.Profile && Profile.setName) Profile.setName(nameInput.value);
+      saveSettings();
       if (window.Social && Social.syncSoon) Social.syncSoon();
     });
 
@@ -8857,6 +8949,10 @@
     loadSettings();
     applyTouchUi();
     ctlSaved = ctlRead();
+    if (window.Profile && Profile.data && Profile.data.touchLayout) {
+      const pcl = ctlNormalize(Profile.data.touchLayout);
+      if (pcl) { ctlSaved = pcl; try { localStorage.setItem(CTL_KEY, JSON.stringify(ctlSaved)); } catch (e) { } }
+    }
     ctlLayout = ctlSaved || ctlDefaults();
     ctlApply(ctlLayout);
     setupControlsEditor();
@@ -8966,6 +9062,7 @@
   G._spawnPoint = spawnPoint;
   G._renderProfileBar = renderProfileBar;
   G._renderProfileScreen = renderProfileScreen;
+  G._applyCloudSettings = applyCloudSettings;
   G._showScreen = showScreen;
   G._socialPrepareRoom = socialPrepareRoom;
   G._socialJoinRoom = socialJoinRoom;

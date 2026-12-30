@@ -51,11 +51,42 @@ window.CloudSync = (function () {
 
   function refreshUi() {
     try {
+      if (window.Game && Game._applyCloudSettings) Game._applyCloudSettings();
       if (window.Game && Game._renderProfileBar) Game._renderProfileBar();
       const prof = document.getElementById('profile');
       if (window.Game && Game._renderProfileScreen && prof && !prof.classList.contains('hidden')) Game._renderProfileScreen();
       if (window.Social && Social.syncSoon) Social.syncSoon();
     } catch (e) { }
+  }
+
+  // В старых облачных профилях нет имени (раньше оно хранилось только локально).
+  // Подставляем позывной из публичной карточки social/users или из аккаунта Auth.
+  function fillMissingName(remote) {
+    if (remote && typeof remote.name === 'string' && remote.name.trim()) return Promise.resolve();
+    const applyName = function (nm) {
+      if (!nm) return;
+      if (window.Profile && Profile.setName) {
+        try {
+          Profile.setName(nm);
+          refreshUi();
+          schedule(200);
+        } catch (e) { }
+      }
+    };
+    return db.ref('social/users/' + uid).once('value').then(function (snap) {
+      const c = snap.val();
+      if (c && c.name) { applyName(c.name); return; }
+      throw new Error('no-name');
+    }).catch(function () {
+      let guess = '';
+      try {
+        if (window.Auth) {
+          if (Auth.user && Auth.user.displayName) guess = Auth.user.displayName;
+          else if (Auth.email) guess = Auth.email.split('@')[0];
+        }
+      } catch (e) { }
+      applyName(guess);
+    });
   }
 
   function applyRemote(remote) {
@@ -83,6 +114,41 @@ window.CloudSync = (function () {
     return snap;
   }
 
+  // profile — прежние поля (рыбки/статистика/экипировка/аватар),
+  // extra — имя, настройки и раскладка кнопок. Отдельная ветка не требует
+  // менять правила profile и работает вместе со старыми правилами базы.
+  const EXTRA_KEYS = ['name', 'settings', 'touchLayout'];
+
+  function splitData(data) {
+    const profile = Object.assign({}, data);
+    const extra = {};
+    EXTRA_KEYS.forEach(function (k) {
+      if (profile[k] !== undefined) {
+        extra[k] = profile[k];
+        delete profile[k];
+      }
+    });
+    return { profile: profile, extra: extra };
+  }
+
+  function mergeExtra(profile, extra) {
+    if (!profile && !extra) return null;
+    const out = Object.assign({}, profile || {});
+    if (extra && typeof extra === 'object') {
+      EXTRA_KEYS.forEach(function (k) {
+        if (extra[k] !== undefined) out[k] = extra[k];
+      });
+    }
+    return out;
+  }
+
+  function writeSnapshot(u, data) {
+    const parts = splitData(data);
+    const upd = { profile: parts.profile };
+    upd.extra = Object.keys(parts.extra).length ? parts.extra : null;
+    return db.ref(BASE + '/' + u).update(upd);
+  }
+
   function schedule(ms) {
     clearTimeout(timer);
     timer = setTimeout(function () { timer = null; pushNow(); }, ms === undefined ? PUSH_DELAY : ms);
@@ -98,7 +164,7 @@ window.CloudSync = (function () {
     const data = snapshot();
     const at = data.updatedAt;
     setStatus('СОХРАНЕНИЕ В ОБЛАКО…', 'wait');
-    return db.ref(BASE + '/' + u + '/profile').set(data).then(function () {
+    return writeSnapshot(u, data).then(function () {
       saving = false;
       if (uid !== u) return false;
       metaTs = at;
@@ -140,30 +206,35 @@ window.CloudSync = (function () {
     starting = (window.NetFB && NetFB.ensureDb ? NetFB.ensureDb() : Promise.reject(new Error('Firebase недоступен')))
       .then(function (database) {
         db = database;
-        const refNew = db.ref(BASE + '/' + u + '/profile');
-        return refNew.once('value').then(function (snap) {
-          if (snap.exists()) return { snap: snap, legacy: false };
+        return db.ref(BASE + '/' + u).once('value').then(function (snap) {
+          const val = snap.val() || {};
+          if (val.profile && typeof val.profile === 'object') {
+            return { remote: mergeExtra(val.profile, val.extra), legacy: false };
+          }
           // старый путь market/accounts (до закрытия правил) — переносим один раз
           return db.ref('market/accounts/' + u + '/profile').once('value').then(function (old) {
-            if (old.exists()) return { snap: old, legacy: true };
-            return { snap: snap, legacy: false };
-          }).catch(function () { return { snap: snap, legacy: false }; });
+            if (old.exists()) return { remote: mergeExtra(old.val(), val.extra), legacy: true };
+            if (val.extra && typeof val.extra === 'object') return { remote: mergeExtra({}, val.extra), legacy: false };
+            return { remote: null, legacy: false };
+          }).catch(function () {
+            if (val.extra && typeof val.extra === 'object') return { remote: mergeExtra({}, val.extra), legacy: false };
+            return { remote: null, legacy: false };
+          });
         });
       })
       .then(function (res) {
         if (uid !== u) return false;
         starting = null;
         ready = true;
-        const snap = res && res.snap;
         const legacy = !!(res && res.legacy);
-        const remote = snap && snap.val();
+        const remote = res && res.remote;
         const cleanupLegacy = function () {
           if (!legacy) return Promise.resolve();
           return db.ref('market/accounts/' + u).remove().catch(function () { });
         };
         const migrateNew = function () {
           if (!legacy) return Promise.resolve(true);
-          return db.ref(BASE + '/' + u + '/profile').set(remote).then(cleanupLegacy).catch(function () {
+          return writeSnapshot(u, remote).then(cleanupLegacy).catch(function () {
             setStatus('НЕ УДАЛОСЬ ПЕРЕНЕСТИ ПРОФИЛЬ', 'bad');
             return false;
           });
@@ -184,8 +255,12 @@ window.CloudSync = (function () {
             });
           }
           const applied = applyRemote(remote);
-          if (legacy && applied) return migrateNew();
-          return applied;
+          if (!applied) return applied;
+          const after = legacy ? migrateNew() : Promise.resolve(true);
+          return after.then(function (ok) {
+            if (!ok) return ok;
+            return fillMissingName(remote).then(function () { return true; });
+          });
         }
         // первого облачного сохранения ещё нет — переносим текущий прогресс
         return pushNow();

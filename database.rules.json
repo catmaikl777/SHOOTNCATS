@@ -165,7 +165,28 @@
           "bestStreak": { ".validate": "newData.isNumber() && newData.val() >= 0" },
           "primary": { ".validate": "newData.isString() && newData.val().length <= 24" },
           "bio": { ".validate": "newData.isString() && newData.val().length <= 80" },
-          "avatar": { ".validate": "newData.isString() && newData.val().length <= 60000 && (newData.val() == '' || newData.val().beginsWith('data:image/'))" },
+          "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24" },
+          "settings": {
+            "sens": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+            "quality": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3" },
+            "vol": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" },
+            "fov": { ".validate": "newData.isNumber() && newData.val() >= 30 && newData.val() <= 150" },
+            "invert": { ".validate": "newData.isBoolean()" },
+            "dmg": { ".validate": "newData.isBoolean()" },
+            "ch": { ".validate": "newData.isString() && newData.val().length <= 16" },
+            "controls": { ".validate": "newData.isString() && newData.val().length <= 8" },
+            "$other": { ".validate": false }
+          },
+          "touchLayout": {
+            "$b": {
+              ".validate": "$b.matches(/^(fire|aim|jump|crouch|switch|drop)$/)",
+              "x": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+              "y": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+              "s": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000" },
+              "$other": { ".validate": false }
+            }
+          },
+          "avatar": { ".validate": "newData.isString() && newData.val().length <= 60000 && newData.val().beginsWith('data:image/')" },
           "seenTutorial": { ".validate": "newData.isBoolean()" },
           "starterGranted": { ".validate": "newData.isBoolean()" },
           "map": { ".validate": "newData.isString() && newData.val().length <= 24" },
@@ -198,7 +219,7 @@
           "xp": { ".validate": "newData.isNumber() && newData.val() >= 0" },
           "cat": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 15" },
           "bio": { ".validate": "newData.isString() && newData.val().length <= 80" },
-          "avatar": { ".validate": "newData.isString() && newData.val().length <= 60000 && (newData.val() == '' || newData.val().beginsWith('data:image/'))" },
+          "avatar": { ".validate": "newData.isString() && newData.val().length <= 60000 && newData.val().beginsWith('data:image/')" },
           "kills": { ".validate": "newData.isNumber() && newData.val() >= 0" },
           "deaths": { ".validate": "newData.isNumber() && newData.val() >= 0" },
           "hs": { ".validate": "newData.isNumber() && newData.val() >= 0" },
