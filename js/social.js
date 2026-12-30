@@ -109,6 +109,10 @@ window.Social = (function () {
   function systemNotify(title, body, data) {
     if (notifyPerm() !== 'granted' || state.notify === false) return false;
     data = data || {};
+    // В нативном APK service worker не регистрируется — показываем баннер внутри приложения
+    if (window.Push && Push.isNativePlatform && Push.isNativePlatform() && Push.showNote) {
+      try { Push.showNote(title, body, data); return true; } catch (e) { }
+    }
     const opts = {
       body: body || '',
       icon: 'icons/icon-192.png',

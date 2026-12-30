@@ -266,8 +266,15 @@ window.Push = (function () {
   }
 
   // Всплывающее уведомление внутри открытого приложения/вкладки
+  let lastNoteText = '';
+  let lastNoteAt = 0;
   function showInAppNote(title, body, data) {
     try {
+      const t = String(title || 'SHOOT\'N\'CATS');
+      const b = String(body || '');
+      const key = t + '\n' + b;
+      if (key === lastNoteText && Date.now() - lastNoteAt < 5000) return;
+      lastNoteText = key; lastNoteAt = Date.now();
       const old = document.getElementById('pushToast');
       if (old && old.parentNode) old.parentNode.removeChild(old);
       const d = data || {};
@@ -278,8 +285,8 @@ window.Push = (function () {
         'background:rgba(12,16,22,.96);color:#f3efe6;font:600 13px/1.35 system-ui,Segoe UI,Arial,sans-serif;' +
         'box-shadow:0 10px 30px rgba(0,0,0,.55);cursor:pointer;';
       el.innerHTML = '<div style="color:#ffb347;font-size:11px;letter-spacing:.06em;margin-bottom:2px"></div><div style="font-weight:500"></div>';
-      el.firstChild.textContent = String(title || 'SHOOT\'N\'CATS');
-      el.lastChild.textContent = String(body || '');
+      el.firstChild.textContent = t;
+      el.lastChild.textContent = b;
       el.addEventListener('click', function () {
         try { el.remove(); } catch (e) { }
         try { if (window.Social && Social.open) Social.open(); } catch (e) { }
@@ -323,9 +330,11 @@ window.Push = (function () {
       } catch (e) { }
     });
     addNativeListener(p, 'pushNotificationReceived', function (ev) {
-      const n = (ev && ev.notification) || {};
-      const d = n.data || {};
-      if (n.title || n.body) showInAppNote(n.title || d.title, n.body || d.body || '', d);
+      // Capacitor присылает объект уведомления напрямую (title/body/data),
+      // а не в обёртке {notification: ...} — поддерживаем оба варианта
+      const n = (ev && (ev.notification || ev)) || {};
+      const d = n.data || (ev && ev.data) || {};
+      showInAppNote(n.title || d.title || 'SHOOT\'N\'CATS', n.body || d.body || '', d);
       if (window.Social && Social.refreshNotifyUi) { try { Social.refreshNotifyUi(); } catch (e) { } }
     });
   }
@@ -548,6 +557,7 @@ window.Push = (function () {
     init: init,
     sync: sync,
     sendTo: sendTo,
+    showNote: showInAppNote,
     isSupported: isSupported,
     isActive: isActive,
     isConfigured: function () { return isNativeApp() || hasVapid(); },

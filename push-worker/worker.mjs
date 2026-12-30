@@ -108,13 +108,13 @@ export default {
       if (!/^[A-Z0-9_-]{3,12}$/.test(room)) return json({ ok: false, error: 'bad room' }, 400);
       title = 'Приглашение сыграть';
       text = name + ' зовёт в комнату ' + room;
-      data = { kind: 'invite', title: title, body: text, sender: from, name: name, room: room, tag: 'invite-' + from };
+      data = { kind: 'invite', title: title, body: text, sender: from || 'unknown', name: name, room: room, tag: 'invite-' + (from || 'unknown') };
     } else {
       const msg = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
       if (!msg) return json({ ok: false, error: 'empty text' }, 400);
       title = 'Сообщение от ' + name;
       text = msg;
-      data = { kind: 'msg', title: title, body: text, sender: from, name: name, room: '', tag: 'msg-' + from };
+      data = { kind: 'msg', title: title, body: text, sender: from || 'unknown', name: name, tag: 'msg-' + (from || 'unknown') };
     }
 
     // OAuth-токен с доступом и к FCM, и к Realtime Database (ветка push закрыта правилами)
@@ -155,7 +155,7 @@ export default {
           data: data,
           android: {
             priority: 'HIGH',
-            notification: { channel_id: 'shootncats', sound: 'default' }
+            notification: { channel_id: 'shootncats_v2', sound: 'default' }
           }
         }
       } : {
@@ -174,8 +174,8 @@ export default {
       let err = '';
       try { err = await r.text(); } catch (e) { }
       errors.push(String(err).slice(0, 180));
-      // протухший токен — удаляем из базы
-      if (r.status === 404 || /UNREGISTERED|INVALID_ARGUMENT/i.test(err)) {
+      // протухший токен — удаляем из базы (только по явным признакам невалидного токена)
+      if (r.status === 404 || /UNREGISTERED|NotRegistered|registration token is not a valid/i.test(err)) {
         try {
           await fetch(dbUrl + '/push/' + to + '/' + item.key + '.json', { method: 'DELETE', headers: authHeaders });
         } catch (e) { }
