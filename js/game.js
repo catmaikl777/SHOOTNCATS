@@ -270,42 +270,85 @@
   const JUMP_V = 8.6;
 
   // ============================================================
-  //  МОДИФИКАТОРЫ БОЯ (включает только хост в лобби)
+  //  МОДИФИКАТОРЫ БОЯ (включает и настраивает только хост в лобби)
   // ============================================================
+  // Значения подобраны с запасом «больших чисел», но в безопасных пределах,
+  // чтобы не ломались физика, HUD, урон и сеть.
   const MODIFIERS = [
-    { id: 'jump', name: 'ПРЫЖОК', sub: '×1.5' },
-    { id: 'hp', name: 'ЗДОРОВЬЕ', sub: '200 HP' },
-    { id: 'ammo', name: 'ПАТРОНЫ', sub: 'магазин ×2' },
-    { id: 'money', name: 'ДЕНЬГИ', sub: 'старт $4000' },
-    { id: 'nades', name: 'ГРАНАТЫ', sub: 'бесконечные' },
-    { id: 'speed', name: 'СКОРОСТЬ', sub: '×1.35' }
+    { id: 'dmg', name: 'УРОН', def: 2, values: [1.5, 2, 3, 4, 5, 6, 8, 10],
+      fmt: function (v) { return '×' + fmtNum(v); } },
+    { id: 'jump', name: 'ПРЫЖОК', def: 1.5, values: [1.2, 1.35, 1.5, 1.65, 1.8],
+      fmt: function (v) { return '×' + fmtNum(v); } },
+    { id: 'hp', name: 'ЗДОРОВЬЕ', def: 200, values: [150, 200, 300, 400, 500, 750, 1000],
+      fmt: function (v) { return v + ' HP'; } },
+    { id: 'ammo', name: 'ПАТРОНЫ', def: 2, values: [1.5, 2, 3, 4, 5],
+      fmt: function (v) { return 'магазин ×' + fmtNum(v); } },
+    { id: 'money', name: 'ДЕНЬГИ', def: 4000, values: [2000, 4000, 8000, 12000, 20000, 50000],
+      fmt: function (v) { return 'старт $' + v; } },
+    { id: 'nades', name: 'ГРАНАТЫ', def: 99, values: [3, 5, 10, 25, 50, 99],
+      fmt: function (v) { return v >= 99 ? '∞' : (v + ' шт'); } },
+    { id: 'speed', name: 'СКОРОСТЬ', def: 1.35, values: [1.15, 1.25, 1.35, 1.5, 1.7, 1.9],
+      fmt: function (v) { return '×' + fmtNum(v); } }
   ];
-  function modsList(mods) {
-    const out = [];
-    MODIFIERS.forEach(function (m) { if (mods && mods[m.id]) out.push(m.id); });
+  const NADE_INF = 99;
+  function fmtNum(v) {
+    return String(Math.round((+v || 0) * 100) / 100);
+  }
+  function modById(id) {
+    for (let i = 0; i < MODIFIERS.length; i++) if (MODIFIERS[i].id === id) return MODIFIERS[i];
+    return null;
+  }
+  function modClamp(m, v) {
+    if (!m) return 0;
+    let x = +v;
+    if (!isFinite(x)) x = m.def;
+    const vals = m.values;
+    if (!vals || !vals.length) return x;
+    let best = vals[0], bd = Infinity;
+    for (let i = 0; i < vals.length; i++) {
+      const d = Math.abs(vals[i] - x);
+      if (d < bd) { bd = d; best = vals[i]; }
+    }
+    return best;
+  }
+  function modsPack(mods) {
+    const out = {};
+    if (!mods) return out;
+    MODIFIERS.forEach(function (m) {
+      const v = mods[m.id];
+      if (v === undefined || v === null || v === false || v === 0) return;
+      out[m.id] = modClamp(m, v === true ? m.def : v);
+    });
     return out;
   }
   function modsParse(src) {
-    const out = {};
-    if (!src) return out;
-    const arr = Array.isArray(src) ? src : Object.keys(src).filter(function (k) { return src[k]; });
-    MODIFIERS.forEach(function (m) { if (arr.indexOf(m.id) >= 0) out[m.id] = 1; });
-    return out;
+    if (!src) return {};
+    if (Array.isArray(src)) {
+      const out = {};
+      MODIFIERS.forEach(function (m) { if (src.indexOf(m.id) >= 0) out[m.id] = m.def; });
+      return out;
+    }
+    if (typeof src === 'object') return modsPack(src);
+    return {};
   }
-  function modOn(id) { return !!(G && G.mods && G.mods[id]); }
+  function modOn(id) { return !!(G && G.mods && G.mods[id] !== undefined && +G.mods[id] > 0); }
+  function modVal(id) { return (G && G.mods && G.mods[id] !== undefined && isFinite(+G.mods[id])) ? +G.mods[id] : 0; }
   function modsActive() {
     if (!G || !G.mods) return false;
-    for (const k in G.mods) if (G.mods[k]) return true;
+    for (const k in G.mods) if (G.mods[k] !== undefined && +G.mods[k] > 0) return true;
     return false;
   }
   function roomModsActive() {
     if (!G || !G.roomMods) return false;
-    for (const k in G.roomMods) if (G.roomMods[k]) return true;
+    for (const k in G.roomMods) if (G.roomMods[k] !== undefined && +G.roomMods[k] > 0) return true;
     return false;
   }
-  function maxHp() { return modOn('hp') ? 200 : 100; }
-  function magOf(w) { return (w && w.mag) ? Math.max(1, Math.round(w.mag * (modOn('ammo') ? 2 : 1))) : 1; }
-  function reserveOf(w) { return (w && w.reserve) ? Math.round(w.reserve * (modOn('ammo') ? 2 : 1)) : 0; }
+  function maxHp() { return modOn('hp') ? Math.round(modVal('hp')) : 100; }
+  function magOf(w) { return (w && w.mag) ? Math.max(1, Math.round(w.mag * (modOn('ammo') ? modVal('ammo') : 1))) : 1; }
+  function reserveOf(w) { return (w && w.reserve) ? Math.round(w.reserve * (modOn('ammo') ? modVal('ammo') : 1)) : 0; }
+  function dmgMul() { return modOn('dmg') ? Math.max(1, modVal('dmg')) : 1; }
+  function nadeInf() { return modOn('nades') && modVal('nades') >= NADE_INF; }
+  function nadeModCount() { return Math.max(1, Math.round(modVal('nades') || 1)); }
 
   // ============================================================
   //  СОСТОЯНИЕ
@@ -335,7 +378,8 @@
     endT: 0,
     gameMode: 'dm',
     roomMode: null,
-    roomMods: {},               // выбранные модификаторы в лобби (меняет только хост)
+    roomMods: {},               // выбранные модификаторы в лобби (значение = включён)
+    roomModVals: {},            // запомненные значения для повторного включения
     mods: {},                   // снимок модификаторов текущего матча
     bomb: null,
     teamWins: { atk: 0, def: 0 },
@@ -1126,7 +1170,7 @@
     if (wl > 1) { wx /= wl; wz /= wl; }
 
     let speed = p.crouch ? 2.35 : 5.35;
-    if (modOn('speed')) speed *= 1.35;
+    if (modOn('speed')) speed *= modVal('speed');
     const wMove = WEAPONS[p.weapon] ? (WEAPONS[p.weapon].moveMul || 1) : 1;
     speed *= wMove;
     if (p.phaseFreeze) speed = 0;
@@ -1153,7 +1197,7 @@
       G.jumpBuf = Math.max(0, (G.jumpBuf || 0) - dt);
     }
     if (G.jumpBuf > 0 && G.coyote > 0) {
-      p.vel.y = JUMP_V * (modOn('jump') ? 1.5 : 1);
+      p.vel.y = JUMP_V * (modOn('jump') ? modVal('jump') : 1);
       p.onGround = false;
       G.coyote = 0;
       G.jumpBuf = 0;
@@ -1268,7 +1312,7 @@
     p.nextShot = 0;
     p.fireLatch = false;
     p.nadeType = null; p.nadeCount = 0; p._prevWeapon = null;
-    if (modOn('nades')) { p.nadeType = 'he'; p.nadeCount = 1; }
+    if (modOn('nades')) { p.nadeType = 'he'; p.nadeCount = nadeModCount(); }
   }
 
   // пополнить патроны и сохранить купленное между раундами
@@ -1301,7 +1345,7 @@
     p.reloading = 0;
     p.nextShot = 0;
     p.fireLatch = false;
-    if (modOn('nades')) { p.nadeType = p.nadeType || 'he'; p.nadeCount = 1; }
+    if (modOn('nades')) { p.nadeType = p.nadeType || 'he'; p.nadeCount = nadeModCount(); }
     else if (p.nadeType) p.nadeCount = 1;
   }
   // ============================================================
@@ -1998,11 +2042,12 @@
     const type = p.nadeType || 'he';
     const g = GRENADES[type];
     if (!g) return;
-    if (!modOn('nades')) {
+    if (nadeInf()) {
+      p.nadeType = p.nadeType || 'he';
+      p.nadeCount = NADE_INF;
+    } else {
       if (!p.nadeCount) return;
       p.nadeCount--;
-    } else {
-      p.nadeCount = 1;
     }
     p.nextShot = G.time + 0.6;
     // сила броска растёт от времени удержания: тап — почти перед собой, 3 сек — далеко
@@ -2437,7 +2482,7 @@
     const fall = w.falloff === undefined ? 0.985 : w.falloff;
     let dmg = w.dmg * Math.pow(fall, Math.max(0, dist - 12));
     if (head) dmg *= w.headMul;
-    dmg = Math.round(dmg);
+    dmg = Math.round(dmg * dmgMul());
 
     if (target.isMe) {
       damageLocal(dmg, head, fromName, fromId);
@@ -4641,7 +4686,7 @@
       const w = { dmg: 3.5 + b.skill * 2.8, headMul: 1.5 };
       let dmg = w.dmg * Math.pow(0.985, Math.max(0, dist - 10));
       if (ph.head) dmg *= w.headMul;
-      dmg = Math.round(dmg);
+      dmg = Math.round(dmg * dmgMul());
       if (ph.p.isMe) {
         damageLocal(dmg, ph.head, b.name, b.id, b.pos);
       } else {
@@ -4764,10 +4809,10 @@
       return;
     }
     if (msg.t === 'mods') {
-      // модификаторы меняет только хост — принимаем лишь его подтверждение
-      if (msg.h) {
+      // модификаторы меняет только хост и только в лобби до старта боя
+      if (msg.h && G.state === 'lobby' && !G.matchActive) {
         const next = modsParse(msg.m);
-        const changed = modsList(next).join(',') !== modsList(G.roomMods).join(',');
+        const changed = JSON.stringify(modsPack(next)) !== JSON.stringify(modsPack(G.roomMods));
         G.roomMods = next;
         if (changed) renderLobbyMods();
       }
@@ -4968,7 +5013,8 @@
       // античит: урон и темп стрельбы проверяем по оружию, из которого стреляли
       const w = WEAPONS[msg.w];
       if (w) {
-        const cap = w.dmg * (msg.head ? Math.max(1, w.headMul) : 1) * 1.4 + 2;
+        // предел с учётом модификатора урона: его видят оба клиента из match
+        const cap = (w.dmg * (msg.head ? Math.max(1, w.headMul) : 1) * 1.4 + 2) * dmgMul();
         if (amount > cap) amount = cap;
         const perShot = Math.max(1, w.pellets || 1);
         const maxPerSec = Math.max(6, (w.rpm / 60) * perShot * 1.8);
@@ -5056,7 +5102,7 @@
     if (w.throwable) {
       const gd = GRENADES[p.nadeType] || { name: 'ГРАНАТА' };
       dispName = gd.name;
-      const inf = modOn('nades');
+      const inf = nadeInf();
       el.ammoVal.textContent = inf ? '∞' : (p.nadeCount | 0);
       el.ammoRes.textContent = '';
       el.ammoVal.classList.toggle('low', !inf && !p.nadeCount);
@@ -5155,17 +5201,18 @@
 
     grid.innerHTML = '';
     if (G.shopCat === 'nade') {
-      const inf = modOn('nades');
+      const inf = nadeInf();
+      const nm = modOn('nades');
       Object.keys(GRENADES).forEach(function (id) {
         const g = GRENADES[id];
         const have = G.me.nadeType === id && (G.me.nadeCount > 0 || inf);
-        const poor = !have && !inf && (G.money || 0) < g.price;
+        const poor = !have && !nm && (G.money || 0) < g.price;
         const b = document.createElement('button');
         b.className = 'wcard' + (have ? ' owned' : '') + (poor ? ' poor' : '');
         b.innerHTML =
           '<div class="wc-top"><span class="wc-name">' + esc(g.name) + '</span>' +
-          '<span class="wc-price">' + (have ? 'В РУКАХ' : (inf ? 'БЕСПЛАТНО' : ('$' + g.price))) + '</span></div>' +
-          '<div class="wc-type">' + (inf ? 'ГРАНАТА · БЕСКОНЕЧНО' : 'ГРАНАТА · В БОЙ БЕРЁТСЯ ОДНА') + '</div>' +
+          '<span class="wc-price">' + (have ? (inf ? '∞' : 'В РУКАХ') : (nm ? 'БЕСПЛАТНО' : ('$' + g.price))) + '</span></div>' +
+          '<div class="wc-type">' + (inf ? 'ГРАНАТА · БЕСКОНЕЧНО' : (nm ? 'ГРАНАТА · ПО МОДИФИКАТОРУ' : 'ГРАНАТА · В БОЙ БЕРЁТСЯ ОДНА')) + '</div>' +
           '<div class="wc-type">' + esc(g.desc) + '</div>';
         b.addEventListener('click', function () { buyGrenade(id); });
         grid.appendChild(b);
@@ -5263,7 +5310,7 @@
     if (modOn('nades')) {
       if (p.nadeType === id && p.nadeCount > 0) return false;
       p.nadeType = id;
-      p.nadeCount = 1;
+      p.nadeCount = nadeModCount();
       Snd.buy();
       updateRoundHud();
       renderShop();
@@ -6117,8 +6164,8 @@
     G.roundLoses = 0;
     G.roundLog = [];
     // снимок модификаторов на матч: в тренировке их нет, в онлайне — выбор хоста в лобби
-    G.mods = (G.mode === 'online') ? modsParse(modsList(G.roomMods)) : {};
-    G.money = START_MONEY * (modOn('money') ? 5 : 1);
+    G.mods = (G.mode === 'online') ? modsPack(G.roomMods) : {};
+    G.money = modOn('money') ? Math.max(START_MONEY, Math.round(modVal('money'))) : START_MONEY;
     G.drops = [];
     G.dropSeq = 0;
     G.nearDrop = null;
@@ -6157,7 +6204,7 @@
     if (G.mode !== 'online' || isHost()) {
       assignTeams();
       if (G.mode === 'online' && !fromNet) {
-        Net.send({ t: 'match', m: pickMap(), g: G.gameMode, tm: teamsPayload(), mods: modsList(G.roomMods) });
+        Net.send({ t: 'match', m: pickMap(), g: G.gameMode, tm: teamsPayload(), mods: modsPack(G.roomMods) });
       }
     } else {
       if (G.teamMap && Object.keys(G.teamMap).length) applyTeams(G.teamMap);
@@ -8089,44 +8136,111 @@
     }
   }
 
+  // модификаторы можно менять только в лобби и только до старта боя
+  function lobbyModsEditable() {
+    return isHost() && G.state === 'lobby' && !G.matchActive;
+  }
+
+  function sendRoomMods() {
+    if (G.mode === 'online') Net.send({ t: 'mods', m: modsPack(G.roomMods), h: 1 });
+  }
+
+  function modCardVal(m) {
+    const cur = G.roomMods || {};
+    if (cur[m.id] !== undefined) return cur[m.id];
+    const last = G.roomModVals && G.roomModVals[m.id];
+    return (last !== undefined) ? last : m.def;
+  }
+
   function renderLobbyMods() {
     const box = $('lobbyModsPick');
     if (!box) return;
-    const host = isHost();
+    const host = lobbyModsEditable();
     const cur = G.roomMods || {};
     box.innerHTML = '';
     MODIFIERS.forEach(function (m) {
-      const b = document.createElement('button');
-      const on = !!cur[m.id];
-      b.className = 'chip' + (on ? ' on' : '') + (host ? '' : ' locked');
-      b.innerHTML = esc(m.name) + '<small>' + esc(m.sub) + '</small>';
-      b.addEventListener('click', function () {
-        if (!isHost()) {
-          if (window.Snd) Snd.ui();
-          b.classList.remove('deny');
-          void b.offsetWidth;
-          b.classList.add('deny');
-          return;
-        }
+      const on = cur[m.id] !== undefined;
+      const val = modCardVal(m);
+      const vals = m.values || [m.def];
+      const idx = vals.indexOf(val);
+      const canDec = host && on && idx > 0;
+      const canInc = host && on && idx >= 0 && idx < vals.length - 1;
+      const card = document.createElement('div');
+      card.className = 'mod-card' + (on ? ' on' : '') + (host ? '' : ' locked');
+      card.innerHTML =
+        '<div class="mod-top">' +
+          '<span class="mod-name">' + esc(m.name) + '</span>' +
+          '<span class="mod-val">' + esc(m.fmt ? m.fmt(val) : String(val)) + '</span>' +
+        '</div>' +
+        '<div class="mod-ctl">' +
+          '<button type="button" class="mod-btn dec"' + (canDec ? '' : ' disabled') + '>−</button>' +
+          '<button type="button" class="mod-btn toggle"' + (host ? '' : ' disabled') + '>' + (on ? 'ВЫКЛ' : 'ВКЛ') + '</button>' +
+          '<button type="button" class="mod-btn inc"' + (canInc ? '' : ' disabled') + '>+</button>' +
+        '</div>';
+      const deny = function (el) {
+        if (window.Snd) Snd.ui();
+        el.classList.remove('deny');
+        void el.offsetWidth;
+        el.classList.add('deny');
+      };
+      const toggle = card.querySelector('.toggle');
+      toggle.addEventListener('click', function () {
+        if (!host) { deny(card); return; }
         Snd.resume(); Snd.ui();
         setRoomMod(m.id, !on);
       });
-      box.appendChild(b);
+      const dec = card.querySelector('.dec');
+      dec.addEventListener('click', function () {
+        if (!host || !canDec) return;
+        Snd.resume(); Snd.ui();
+        setRoomModVal(m.id, -1);
+      });
+      const inc = card.querySelector('.inc');
+      inc.addEventListener('click', function () {
+        if (!host || !canInc) return;
+        Snd.resume(); Snd.ui();
+        setRoomModVal(m.id, 1);
+      });
+      box.appendChild(card);
     });
     const hint = $('lobbyModsHint');
-    if (hint) hint.textContent = host ? '— вы хост' : '— только хост';
+    const lockedHint = !isHost() ? '— только хост' : '— до старта боя';
+    if (hint) hint.textContent = lockedHint;
     const note = $('lobbyModsNote');
     if (note) note.classList.toggle('hidden', !roomModsActive());
   }
 
   function setRoomMod(id, on) {
-    if (!isHost()) return;
+    if (!lobbyModsEditable()) return;
+    const m = modById(id);
+    if (!m) return;
     if (!G.roomMods) G.roomMods = {};
-    if (on) G.roomMods[id] = 1; else delete G.roomMods[id];
-    renderLobbyMods();
-    if (G.mode === 'online') {
-      Net.send({ t: 'mods', m: modsList(G.roomMods), h: 1 });
+    if (on) {
+      const last = G.roomModVals && G.roomModVals[id];
+      G.roomMods[id] = (last !== undefined) ? modClamp(m, last) : m.def;
+    } else {
+      if (G.roomMods[id] !== undefined) {
+        if (!G.roomModVals) G.roomModVals = {};
+        G.roomModVals[id] = G.roomMods[id];
+      }
+      delete G.roomMods[id];
     }
+    renderLobbyMods();
+    sendRoomMods();
+  }
+
+  function setRoomModVal(id, dir) {
+    if (!lobbyModsEditable()) return;
+    const m = modById(id);
+    if (!m || !G.roomMods || G.roomMods[id] === undefined) return;
+    const vals = m.values || [m.def];
+    const idx = vals.indexOf(G.roomMods[id]);
+    const ni = Math.max(0, Math.min(vals.length - 1, (idx < 0 ? 0 : idx) + (dir < 0 ? -1 : 1)));
+    G.roomMods[id] = vals[ni];
+    if (!G.roomModVals) G.roomModVals = {};
+    G.roomModVals[id] = vals[ni];
+    renderLobbyMods();
+    sendRoomMods();
   }
   function renderMapPick() {
     const box = $('mapPick');
@@ -8973,7 +9087,7 @@
         if (!G.roomMap) G.roomMap = mapForRoom(Net.room || 'ROOM');
         Net.send({ t: 'map', m: G.roomMap, h: 1 });
         Net.send({ t: 'mode', m: G.roomMode || Profile.data.mode || 'dm', h: 1 });
-        Net.send({ t: 'mods', m: modsList(G.roomMods), h: 1 });
+        Net.send({ t: 'mods', m: modsPack(G.roomMods), h: 1 });
       }
       if (G.searchDone && lobbyBombMode() && !bombSquadOk(n)) setLobbyStatus(lobbySquadStatus(n), 'bad');
       else if (G.searchDone && n >= 2 && window.RTC && !RTC.ready) setLobbyStatus('Комната ' + Net.room + ' · настраиваем канал со всеми игроками…', 'wait');
@@ -9004,6 +9118,7 @@
     G.searchDone = true;
     G.roomMap = null;
     G.roomMods = {};
+    G.roomModVals = {};
     cancelAutoStart();
     showScreen('lobby');
     $('lobbyTitle').textContent = 'ЛОББИ';
@@ -9073,6 +9188,7 @@
     G.roomMap = (Profile.data.map && Profile.data.map !== 'auto') ? Profile.data.map : null;
     G.roomMode = Profile.data.mode === 'bomb' ? 'bomb' : 'dm';
     G.roomMods = {};
+    G.roomModVals = {};
     cancelAutoStart();
     showScreen('lobby');
     renderLobbyMapPick();

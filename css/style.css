@@ -362,9 +362,22 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;background:
 .chip small{display:block;font-size:8px;color:var(--muted);margin-top:3px;letter-spacing:.06em}
 .lobby-mods .pick-label{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .lobby-mods .pick-label small{font-size:8px;letter-spacing:.08em;color:var(--muted)}
-.lobby-mods .chips .chip{flex:1 1 28%;min-width:0;padding:8px 6px;font-size:8.5px}
-.lobby-mods .chip.locked{opacity:.42;cursor:not-allowed}
-.lobby-mods .chip.locked:hover{background:rgba(255,255,255,.045)}
+.mods-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.mod-card{display:flex;flex-direction:column;gap:5px;padding:7px 8px;border-radius:6px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.1);transition:.14s}
+.mod-card.on{background:rgba(255,157,46,.14);border-color:rgba(255,157,46,.6)}
+.mod-card.locked{opacity:.55}
+.mod-card.deny{animation:deny .32s ease}
+.mod-top{display:flex;justify-content:space-between;align-items:baseline;gap:6px;min-width:0}
+.mod-name{font:800 8.5px/1.2 inherit;letter-spacing:.08em;color:#cfc9bd}
+.mod-card.on .mod-name{color:#fff}
+.mod-val{font:800 9.5px/1.2 inherit;letter-spacing:.04em;color:#ffb35c;white-space:nowrap}
+.mod-card:not(.on) .mod-val{color:var(--muted)}
+.mod-ctl{display:flex;gap:4px}
+.mod-btn{flex:1;min-width:0;padding:5px 4px;border-radius:4px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#e8e2d6;font:800 9px/1 inherit;letter-spacing:.04em;cursor:pointer;font-family:inherit}
+.mod-btn:hover:not(:disabled){background:rgba(255,255,255,.12)}
+.mod-btn:disabled{opacity:.38;cursor:not-allowed}
+.mod-btn.toggle{flex:1.5}
+.mod-card.on .mod-btn.toggle{background:rgba(255,157,46,.28);border-color:rgba(255,157,46,.65);color:#fff}
 .mods-note{margin-top:5px;font-size:8.5px;letter-spacing:.06em;line-height:1.4;color:#ff9d2e}
 .mods-note.hidden{display:none}
 
