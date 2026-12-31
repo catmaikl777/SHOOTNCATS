@@ -23,7 +23,7 @@ window.Skins = (function () {
     korshun: '«КОРШУН»', taifun: '«ТАЙФУН»', needle: '«ИГЛА»',
     duplet: '«ДУПЛЕТ»', shotgun: 'ТОЗ-97', bars: '«БАРС»',
     grom: '«ГРОМ»', kope: '«КОПЬЁ»', bazooka: 'БАЗУКА',
-    knife: 'НОЖ', claws: 'КОГТИ', karambit: 'КЕРАМБИТ', butterfly: 'БАБОЧКА'
+    knife: 'НОЖ', claws: 'КЛИНКИ', karambit: 'КЕРАМБИТ', butterfly: 'БАБОЧКА'
   };
   const WEAPON_TIER = {
     pistol: 1, groza: 1.1, whirlwind: 1.25, hornet: 1.15, smg: 1.35,
@@ -670,16 +670,21 @@ window.Skins = (function () {
       return;
     }
     if (weapon === 'claws') {
-      // три изогнутых лезвия когтей
-      ctx.moveTo(w * 0.14, h * 0.60); ctx.lineTo(w * 0.40, h * 0.48);
-      ctx.lineTo(w * 0.72, h * 0.26); ctx.lineTo(w * 0.52, h * 0.52);
-      ctx.lineTo(w * 0.26, h * 0.66); ctx.closePath();
-      ctx.moveTo(w * 0.30, h * 0.66); ctx.lineTo(w * 0.54, h * 0.52);
-      ctx.lineTo(w * 0.86, h * 0.36); ctx.lineTo(w * 0.62, h * 0.58);
-      ctx.lineTo(w * 0.42, h * 0.72); ctx.closePath();
-      ctx.moveTo(w * 0.44, h * 0.70); ctx.lineTo(w * 0.64, h * 0.60);
-      ctx.lineTo(w * 0.90, h * 0.50); ctx.lineTo(w * 0.68, h * 0.66);
-      ctx.lineTo(w * 0.52, h * 0.74); ctx.closePath();
+      // клинки: два мини-ножа (dual daggers) крест-накрест
+      // левый клинок — остриём вверх-вправо
+      ctx.moveTo(w * 0.20, h * 0.50); ctx.lineTo(w * 0.27, h * 0.42);
+      ctx.lineTo(w * 0.44, h * 0.26); ctx.lineTo(w * 0.40, h * 0.40);
+      ctx.lineTo(w * 0.29, h * 0.53); ctx.closePath();
+      ctx.moveTo(w * 0.10, h * 0.64); ctx.lineTo(w * 0.16, h * 0.57);
+      ctx.lineTo(w * 0.25, h * 0.49); ctx.lineTo(w * 0.27, h * 0.54);
+      ctx.lineTo(w * 0.15, h * 0.69); ctx.closePath();
+      // правый клинок — остриём вниз-вправо
+      ctx.moveTo(w * 0.68, h * 0.40); ctx.lineTo(w * 0.75, h * 0.38);
+      ctx.lineTo(w * 0.90, h * 0.60); ctx.lineTo(w * 0.78, h * 0.54);
+      ctx.lineTo(w * 0.67, h * 0.45); ctx.closePath();
+      ctx.moveTo(w * 0.58, h * 0.33); ctx.lineTo(w * 0.64, h * 0.31);
+      ctx.lineTo(w * 0.72, h * 0.39); ctx.lineTo(w * 0.68, h * 0.44);
+      ctx.lineTo(w * 0.57, h * 0.38); ctx.closePath();
       return;
     }
     if (weapon === 'butterfly') {

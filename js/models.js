@@ -748,9 +748,40 @@ window.Models = (function () {
         return g;
       }
       if (kind === 'claws') {
-        // ---------- КОГТИ КОТА: меховые лапы с четырьмя изогнутыми когтями ----------
-        const clawMat = weaponMat(0xece4d4, null, 0.3, 0.1, 0.7);
-        function buildCatPaw(mirror, withArm) {
+        // ---------- КЛИНКИ: два мини-ножа (dual daggers) в лапах ----------
+        // Вместо кошачьих когтей — парные стилеты; у каждой лапы свой клинок,
+        // поэтому анимации двигают и вращают их независимо. Материалы bladeM /
+        // gripM / steel / metal берут палитру надетого скина (claws_*).
+        const makeDagger = function () {
+          const kg = new THREE.Group();
+          // клинок-стилет: обоюдоострый, с долом и светлой кромкой
+          const bp = [
+            [0.000, 0.022], [0.052, 0.027], [0.128, 0.023], [0.215, 0.000],
+            [0.165, -0.020], [0.062, -0.027], [0.000, -0.023]
+          ];
+          const bl = new THREE.Mesh(bladeGeo(bp, 0.008, 0.0012), bladeM);
+          bl.castShadow = true;
+          kg.add(bl);
+          const ep = [
+            [0.004, -0.023], [0.062, -0.028], [0.165, -0.021], [0.214, -0.001],
+            [0.200, 0.002], [0.155, -0.016], [0.062, -0.022], [0.006, -0.018]
+          ];
+          const ed = new THREE.Mesh(bladeGeo(ep, 0.009, 0.0008), steel);
+          ed.castShadow = true;
+          kg.add(ed);
+          // дол
+          bx(0.009, 0.006, 0.085, 0, 0.005, -0.080, dark, kg);
+          // гарда
+          bx(0.060, 0.014, 0.014, 0, 0, 0.012, steel, kg);
+          // рукоять: тёмная обмотка, вставки в цвет скина и стальное навершие
+          bx(0.024, 0.032, 0.102, 0, 0, 0.070, gripM, kg);
+          bx(0.027, 0.034, 0.020, 0, 0, 0.040, metal, kg);
+          bx(0.027, 0.034, 0.020, 0, 0, 0.076, metal, kg);
+          bx(0.027, 0.034, 0.018, 0, 0, 0.108, steel, kg);
+          bx(0.031, 0.038, 0.014, 0, 0, 0.124, steel, kg);
+          return kg;
+        };
+        const buildBladeHand = function (mirror, withArm) {
           const paw = new THREE.Group();
           const palm = sph(0.064, 0, 0, 0, furMat, paw, 16);
           palm.scale.set(1.12, 0.84, 1.2);
@@ -758,60 +789,22 @@ window.Models = (function () {
           knuckle.scale.set(1.08, 0.7, 1.1);
           const mainPad = sph(0.03, 0, -0.038, -0.004, padMat, paw, 10);
           mainPad.scale.set(1.25, 0.38, 1.0);
-          const xs = [-0.052, -0.018, 0.018, 0.052];
-          const pivots = [];
-          const androidFan = !!window.__IS_ANDROID__;
-          // Android: четыре передних когтя — один веер-меш и один шарнир на всю лапу
-          // (вместо четырёх draw call'ов и четырёх шарниров); форма та же.
-          let fanPivot = null, fanPivots = null;
-          if (androidFan) {
-            const fanPos = [];
-            for (let i = 0; i < xs.length; i++) {
-              const ox = xs[i], outer = (i === 0 || i === 3);
-              const zoff = -0.074 - (outer ? 0.006 : 0);
-              fanPos.push({ x: ox, y: 0.002, z: zoff - 0.032, len: outer ? 0.132 : 0.168,
-                r0: outer ? 0.018 : 0.02, bend: 0.055, yaw: (ox / 0.052) * 0.26 });
-            }
-            fanPivot = new THREE.Group();
-            fanPivot.position.set(0, 0.002, 0);
-            fanPivot.rotation.set(-0.12, 0, 0);
-            fanPivots = new THREE.Mesh(curvedClawFanGeo(fanPos, 8, 6), clawMat);
-            fanPivots.castShadow = true;
-            fanPivots.receiveShadow = true;
-            fanPivot.add(fanPivots);
-            paw.add(fanPivot);
-            pivots.push({ pivot: fanPivot, baseX: fanPivot.rotation.x, baseY: fanPivot.rotation.y, baseZ: fanPivot.rotation.z, len: 0.168 });
-          }
+          // пальцы обхватывают рукоять клинка
+          const xs = [-0.038, -0.013, 0.013, 0.038];
           for (let i = 0; i < xs.length; i++) {
-            const ox = xs[i], outer = (i === 0 || i === 3);
-            const zoff = -0.074 - (outer ? 0.006 : 0);
-            const toe = sph(0.023, ox, -0.002, zoff, furMat, paw, androidFan ? 8 : 10);
-            toe.scale.set(1.0, 0.9, 1.55);
-            if (!androidFan) {
-              const tPad = sph(0.014, ox, -0.027, zoff - 0.004, padMat, paw, 8);
-              tPad.scale.set(1.0, 0.42, 1.15);
-              const pivot = new THREE.Group();
-              pivot.position.set(ox, 0.002, zoff - 0.032);
-              pivot.rotation.set(-0.12, (ox / 0.052) * 0.26, 0);
-              const len = outer ? 0.132 : 0.168;
-              const claw = curvedClawMesh(clawMat, len, outer ? 0.018 : 0.02, 0.055, 8, 6);
-              claw.position.z = 0.006;
-              pivot.add(claw);
-              const cut = sph(0.013, 0, 0.002, 0.008, padMat, pivot, 8);
-              cut.scale.set(1, 0.75, 0.6);
-              paw.add(pivot);
-              pivots.push({ pivot: pivot, baseX: pivot.rotation.x, baseY: pivot.rotation.y, baseZ: pivot.rotation.z, len: len });
-            }
+            const toe = sph(0.022, xs[i], -0.012, -0.045, furMat, paw, 9);
+            toe.scale.set(1.0, 0.9, 1.45);
+            const tPad = sph(0.013, xs[i], -0.033, -0.050, padMat, paw, 7);
+            tPad.scale.set(1.0, 0.42, 1.15);
           }
-          const sx = mirror ? 0.065 : -0.065;
-          const thumb = sph(0.021, sx, -0.01, -0.03, furMat, paw, 10);
+          const sx = mirror ? 0.062 : -0.062;
+          const thumb = sph(0.021, sx, -0.012, -0.028, furMat, paw, 10);
           thumb.scale.set(1, 0.88, 1.25);
-          const tp = new THREE.Group();
-          tp.position.set(sx * 1.02, -0.012, -0.052);
-          tp.rotation.set(-0.2, (mirror ? 1 : -1) * 0.75, 0);
-          tp.add(curvedClawMesh(clawMat, 0.108, 0.015, 0.04, 7, 6));
-          paw.add(tp);
-          pivots.push({ pivot: tp, baseX: tp.rotation.x, baseY: tp.rotation.y, baseZ: tp.rotation.z, len: 0.108, side: true });
+          // клинок в лапе: рукоять проходит через пальцы, гарда впереди лапы,
+          // острие вперёд (-Z)
+          const dagger = makeDagger();
+          dagger.position.set(0, -0.004, -0.092);
+          paw.add(dagger);
           if (withArm) {
             const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.058, 0.3, 12, 1), furMat);
             arm.rotation.x = Math.PI / 2;
@@ -831,39 +824,42 @@ window.Models = (function () {
               paw.add(tuft);
             }
           }
-          paw.userData.clawPivots = pivots;
+          paw.userData.clawPivots = [];
+          paw.userData.dagger = dagger;
           paw.userData.basePos = paw.position.clone();
           paw.userData.baseRot = paw.rotation.clone();
-          // Android: статичная мелочь (пальцы, подушечки, нарукавник) склеивается по
-          // материалам — вместо десятка draw call'ов остаётся два; когти остаются
-          // отдельными шарнирами, чтобы работала анимация раскрытия.
-          if (window.__IS_ANDROID__) mergeTree(paw);
           return paw;
-        }
+        };
         if (noArms) {
-          const p = buildCatPaw(true, false);
-          p.scale.setScalar(1.08);
-          g.add(p);
-          g.userData.clawPaws = [p];
-          g.userData.clawPivots = p.userData.clawPivots;
+          // в руках персонажа (третье лицо) и на земле: два клинка рядом, без лап
+          const dR = makeDagger();
+          dR.position.set(0.13, 0.04, 0.02);
+          dR.rotation.set(0.08, -0.1, 0);
+          const dL = makeDagger();
+          dL.position.set(-0.13, 0.04, 0.02);
+          dL.rotation.set(0.08, 0.1, 0);
+          g.add(dR); g.add(dL);
+          g.userData.bladeDaggers = [dR, dL];
         } else {
-          const pR = buildCatPaw(true, true);
-          pR.position.set(0.01, 0.0, 0.0);
-          pR.rotation.set(0.45, 0.2, -0.25);
+          const pR = buildBladeHand(true, true);
+          pR.position.set(0.055, -0.005, 0.0);
+          pR.rotation.set(0.4, 0.16, -0.22);
           pR.userData.basePos = pR.position.clone();
           pR.userData.baseRot = pR.rotation.clone();
-          const pL = buildCatPaw(false, true);
-          pL.position.set(-0.24, -0.07, 0.04);
-          pL.rotation.set(0.34, -0.24, 0.25);
+          const pL = buildBladeHand(false, true);
+          pL.position.set(-0.235, -0.075, 0.02);
+          pL.rotation.set(0.36, -0.2, 0.24);
           pL.userData.basePos = pL.position.clone();
           pL.userData.baseRot = pL.rotation.clone();
           g.add(pR); g.add(pL);
           g.userData.clawPaws = [pR, pL];
-          g.userData.clawPivots = pR.userData.clawPivots.concat(pL.userData.clawPivots);
+          g.userData.clawPivots = [];
+          g.userData.bladeDaggers = [pR.userData.dagger, pL.userData.dagger];
         }
         g.userData.muzzle = new THREE.Vector3(0, 0.0, -0.32);
         g.userData.kick = 0.55;
         g.userData.isClaws = true;
+        g.userData.isBlades = true;
         return g;
       }
       // ---------- «КЕРАМБИТ» v2: изогнутая рукоять, кольцо и клинок-ястреб ----------
@@ -1725,7 +1721,7 @@ window.Models = (function () {
     if (!parts || !parts.gunMount) return;
     const k = kind || 'pistol';
     const key = skinKey || '';
-    if (model.userData.weaponKind === k && model.userData.weaponSkin === key && (k === 'claws' ? !parts.weaponModel : parts.weaponModel)) return;
+    if (model.userData.weaponKind === k && model.userData.weaponSkin === key && parts.weaponModel) return;
     const mount = parts.gunMount;
     if (parts.weaponModel) {
       mount.remove(parts.weaponModel);
@@ -1733,25 +1729,24 @@ window.Models = (function () {
       parts.weaponModel = null;
     }
     const isClaws = k === 'claws';
-    if (parts.clawsL) parts.clawsL.visible = isClaws;
-    if (parts.clawsR) parts.clawsR.visible = isClaws;
+    // родные длинные когти кота больше не используются: КЛИНКИ — это два мини-ножа в руках
+    if (parts.clawsL) parts.clawsL.visible = false;
+    if (parts.clawsR) parts.clawsR.visible = false;
     const isKnife = k === 'knife' || k === 'claws' || k === 'karambit' || k === 'butterfly';
     let w = null;
-    if (!isClaws) {
-      try { w = buildWeapon(k, palette || null, model.userData.catIndex || 0, true); } catch (e) { w = null; }
-      if (w) {
-        w.scale.setScalar(k === 'karambit' ? 1.08 : isKnife ? 1.05 : 0.95);
-        w.position.set(0, isKnife ? 0.05 : 0, isKnife ? 0.07 : -0.06);
-        w.traverse(function (o) { if (o.isMesh) o.castShadow = !window.__IS_ANDROID__; });
-        mount.add(w);
-        parts.weaponModel = w;
-      }
+    try { w = buildWeapon(k, palette || null, model.userData.catIndex || 0, true); } catch (e) { w = null; }
+    if (w) {
+      w.scale.setScalar(k === 'karambit' ? 1.08 : isKnife ? 1.05 : 0.95);
+      w.position.set(0, isKnife ? 0.05 : 0, isKnife ? 0.07 : -0.06);
+      w.traverse(function (o) { if (o.isMesh) o.castShadow = !window.__IS_ANDROID__; });
+      mount.add(w);
+      parts.weaponModel = w;
     }
     model.userData.weaponKind = k;
     model.userData.weaponSkin = key;
     parts.weaponKind = k;
-    const swDur = k === 'butterfly' ? 0.62 : k === 'karambit' ? 0.5 : k === 'claws' ? 0.4 : 0.3;
-    const swingDur = k === 'karambit' ? 0.42 : k === 'claws' ? 0.34 : 0.36;
+    const swDur = k === 'butterfly' ? 0.62 : k === 'karambit' ? 0.5 : k === 'claws' ? 0.5 : 0.3;
+    const swingDur = k === 'karambit' ? 0.42 : k === 'claws' ? 0.32 : 0.36;
     // смена оружия/доставание: свой темп для керамбита, когтей, обычного ножа и стволов
     model.userData.anim = {
       kick: 0, reload: 0, reloadDur: 1.6,
