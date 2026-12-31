@@ -2189,8 +2189,31 @@ html.is-android .pp-overlay{
   .pp-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 
-/* ================= ЧУВСТВИТЕЛЬНОСТЬ: ПОДСКАЗКА ================= */
-.set-sens-hint{font-size:8px;line-height:1.35;letter-spacing:.04em;color:#8e948d;margin:-2px 0 4px;text-align:left}
+/* ================= HUD КОМПАКТНЕЕ НА ВСЕХ ЭКРАНАХ =================
+   Верхняя панель, радар, киллфид, нижний левый блок, кнопка паузы и
+   сенсорные кнопки со стиком уменьшены на всех размерах экрана.
+   На маленьких телефонах ниже действуют ещё более компактные размеры. */
+#topbar{gap:3px;font-size:10px}
+.tb-block{padding:3px 6px 4px;min-width:38px;border-radius:5px}
+.tb-label{font-size:5.8px;letter-spacing:.1em}
+#scoreVal,#timerVal{font-size:12px}
+#roundVal,#teamVal{font-size:10.5px}
+.tb-right{min-width:46px}
+.fps,.net-ok,.net-bad,.net-wait{font-size:7px}
+.tb-money{min-width:46px}
+.tb-money #moneyVal{font-size:11px}
+.hudbtn{width:28px;height:28px;font-size:9px;border-radius:5px;top:calc(6px + env(safe-area-inset-top,0px))}
+#btnPause{right:calc(8px + var(--safe-r))}
+#btnVoice{right:calc(41px + var(--safe-r));min-width:28px;padding:0 5px;font-size:7px}
+#radar{width:92px;height:92px;left:calc(8px + var(--safe-l));top:calc(6px + env(safe-area-inset-top,0px))}
+#killfeed{top:calc(46px + env(safe-area-inset-top,0px));right:calc(10px + var(--safe-r));font-size:9.5px;gap:3px}
+.kf{padding:3px 8px;gap:6px}
+.kf .kf-w,.kf .kf-hs{font-size:8.5px}
+#bottomLeft{transform:scale(.82);transform-origin:bottom left;left:calc(6px + var(--safe-l));bottom:calc(6px + var(--safe-b))}
+#chatLog{bottom:calc(74px + var(--safe-b));font-size:10px}
+.tbtn{transform:scale(.9)}
+.tbtn:active,.tbtn.held{transform:scale(.85)}
+#stickBase{transform:scale(.88)}
 
 /* ================= КОМПАКТНЫЙ HUD НА МАЛЕНЬКИХ ЭКРАНАХ =================
    Портретные телефоны (ширина ≤480 px) и альбомные (высота ≤430 px):

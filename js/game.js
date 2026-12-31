@@ -1151,27 +1151,14 @@
     if (p.pos.y < -5) { p.pos.y = 0; p.vel.y = 0; }
   }
 
-  // Чувствительность зависит от размера экрана: чем экран меньше, тем слабее
-  // действует ползунок 0.3–3.0 (значения сжимаются к 1). На телефоне 360–400 px
-  // множитель ~0.56–0.63: «3.0» превращается в ~2.1–2.25, «0.3» — в ~0.6.
-  // На ПК и крупных экранах (короткая сторона от 640 px) настройка работает как раньше.
-  const SENS_REF_SIDE = 640;
-  function sensScreenScale() {
-    const w = window.innerWidth || 800, h = window.innerHeight || 600;
-    return Math.max(0.4, Math.min(1, Math.min(w, h) / SENS_REF_SIDE));
-  }
-  function effectiveSens() {
-    const base = (typeof G.sens === 'number' && isFinite(G.sens)) ? G.sens : 1;
-    return 1 + (base - 1) * sensScreenScale();
-  }
-
   function updateLocalPlayer(dt) {
     const p = G.me;
     if (!p || p.dead) return;
 
-    // поворот
+    // поворот: чувствительность задаётся только ползунком G.sens и одинакова
+    // на любом экране (телефон, планшет, ПК)
     if (input.lookX || input.lookY) {
-      const s = 0.0022 * effectiveSens() * (G.scoped ? 0.3 : (aiming() ? 0.6 : 1));
+      const s = 0.0022 * G.sens * (G.scoped ? 0.3 : (aiming() ? 0.6 : 1));
       p.yaw -= input.lookX * s;
       p.pitch -= input.lookY * s * (G.invertY ? -1 : 1);
       p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch));
@@ -7462,10 +7449,10 @@
   }
 
   function ctlDefaults() {
-    // На маленьких телефонах кнопки по умолчанию компактнее: короткая сторона
-    // экрана 360–400 px даёт ~0.72–0.8 от базового размера.
+    // Кнопки по умолчанию компактнее на всех экранах: короткая сторона 360 px
+    // даёт ~0.68, ПК и планшеты — 1.25 от базового размера.
     const mn = Math.min(innerWidth, innerHeight);
-    const k = Math.max(0.72, Math.min(1.5, mn / 500));
+    const k = Math.max(0.68, Math.min(1.25, mn / 540));
     const out = {};
     for (let i = 0; i < CTL_IDS.length; i++) {
       const id = CTL_IDS[i], d = CTL_DEFAULT[id];
@@ -9517,8 +9504,6 @@
   // ---- отладочные хуки (не влияют на игру) ----
   G._input = input;
   G._weapons = WEAPONS;
-  G._effectiveSens = effectiveSens;
-  G._sensScreenScale = sensScreenScale;
   G._aiming = aiming;
   G._scopeDebug = function () {
     const p = G.me, w = currentWeapon();
