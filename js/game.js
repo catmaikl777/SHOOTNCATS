@@ -3074,6 +3074,9 @@
     w.scale.setScalar(0.9 * (G.vmScale || 1));
     G.viewCamera.add(w);
     G.weaponMesh = w;
+    // у ножей (НОЖ, КЕРАМБИТ, БАБОЧКА) геометрия оружия вынесена в подгруппу
+    // weaponPart: вращаем при трюках только её, лапа и предплечье остаются на месте
+    G.vmPart = (w.userData && w.userData.weaponPart) || w;
     G.vmBase = w.position.clone();
     const isMelee = !!(WEAPONS[kind] && WEAPONS[kind].melee);
     G.vmBaseRot = isMelee ? w.rotation.clone() : new THREE.Euler(0, -0.02, 0);
@@ -3194,10 +3197,17 @@
     const mesh = G.weaponMesh;
     const step = Math.max(0, Math.min(dt || 0, 0.05));
 
-    // Трюки с вращением (бабочка и керамбит): при простое раз в несколько секунд
-    // оружие само показывает оборот — как в Standoff 2. После движения, удара или
-    // осмотра пауза не меньше 1.8 с, чтобы трюк не мешал бою.
-    if ((kind === 'butterfly' || kind === 'karambit') && p && !p.dead && G.state === 'play' && !G.paused) {
+    // У ножей оружие лежит в отдельной подгруппе (G.vmPart): при трюках вращается
+    // только оно, а лапа с предплечьем остаются в корневой группе и не крутятся.
+    // Каждый кадр сбрасываем локальную позу подгруппы — анимации ниже задают её заново.
+    const part = G.vmPart || mesh;
+    const partSep = part !== mesh;
+    if (partSep) { part.position.set(0, 0, 0); part.rotation.set(0, 0, 0); }
+
+    // Трюки с вращением (бабочка, керамбит и классический нож): при простое раз в
+    // несколько секунд оружие само показывает оборот — как в Standoff 2. После
+    // движения, удара или осмотра пауза не меньше 1.8 с, чтобы трюк не мешал бою.
+    if ((kind === 'butterfly' || kind === 'karambit' || kind === 'knife') && p && !p.dead && G.state === 'play' && !G.paused) {
       if (G.vmInspectT > 0 || G.vmSwingT > 0 || G.vmDrawT > 0) {
         G.vmNextAutoInspect = Math.max(G.vmNextAutoInspect || 0, G.time + 1.8);
       } else if ((p.speed2d || 0) > 0.7) {
@@ -3342,25 +3352,40 @@
       const rise = 1 - vmEaseOut(Math.min(1, t / 0.74));
       const settle = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.68) / 0.32)));
       if (kind === 'karambit') {
-        // керамбит: рука взлетает снизу-справа, кольцо прокручивается в плоскости экрана
+        // керамбит: рука взлетает снизу-справа, сам клинок прокручивается вокруг кольца на пальце
         const spin = vmEaseOut(Math.max(0, Math.min(1, (t - 0.08) / 0.62))) * Math.PI * 2;
-        mesh.position.x += 0.11 * rise + Math.sin(spin * 0.5) * 0.03 * rise;
-        mesh.position.y += -0.33 * rise + Math.sin(spin) * 0.045;
+        mesh.position.x += 0.11 * rise;
+        mesh.position.y += -0.33 * rise;
         mesh.position.z += 0.11 * rise;
-        mesh.rotation.x += 0.85 * rise - 0.12 * Math.sin(spin * 0.5);
-        mesh.rotation.y += -0.18 * Math.sin(spin) + 0.3 * settle;
-        mesh.rotation.z += spin + 0.46 * rise - 0.2 * settle;
+        mesh.rotation.x += 0.85 * rise;
+        mesh.rotation.y += 0.3 * settle;
+        mesh.rotation.z += 0.46 * rise - 0.2 * settle;
+        if (partSep) {
+          part.rotation.z += spin;
+          // прокрутка вокруг центра кольца (0.012, -0.036), а не вокруг оси рукояти
+          part.position.x += 0.012 * (1 - Math.cos(spin)) - 0.036 * Math.sin(spin);
+          part.position.y += -0.036 * (1 - Math.cos(spin)) - 0.012 * Math.sin(spin);
+          part.rotation.x += 0.10 * Math.sin(spin * 0.5) * rise;
+        }
       } else if (kind === 'butterfly') {
-        // бабочка: вылетает снизу, проворачивается и с щелчком раскрывает рукояти
+        // бабочка: рука выносит нож снизу, сам нож делает оборот и с щелчком раскрывает рукояти
         const spin = vmEaseOut(Math.max(0, Math.min(1, (t - 0.04) / 0.66))) * Math.PI * 2;
         const oE = Math.max(0, Math.min(1, (t - 0.18) / 0.5));
         G.vmBfOpen = Math.max(0, Math.min(1.12, vmBackOut(oE, 1.7)));
-        mesh.position.x += 0.1 * rise + Math.sin(spin * 0.5) * 0.022;
-        mesh.position.y += -0.31 * rise + Math.abs(Math.sin(spin * 0.5)) * 0.035 + 0.012 * settle;
+        mesh.position.x += 0.1 * rise;
+        mesh.position.y += -0.31 * rise + 0.012 * settle;
         mesh.position.z += 0.11 * rise;
-        mesh.rotation.x += 0.78 * rise - 0.16 * Math.sin(spin * 0.5);
-        mesh.rotation.y += spin + 0.24 * settle;
+        mesh.rotation.x += 0.78 * rise;
+        mesh.rotation.y += 0.24 * settle;
         mesh.rotation.z += 0.38 * rise + 0.12 * settle;
+        if (partSep) {
+          // горизонтальный оборот вокруг центра рукояти (0, 0, 0.15)
+          const bfPivD = 0.15;
+          part.rotation.y += spin;
+          part.rotation.x += -0.16 * Math.sin(spin * 0.5);
+          part.position.x += -bfPivD * Math.sin(spin);
+          part.position.z += bfPivD * (1 - Math.cos(spin));
+        }
       } else if (kind === 'claws') {
         // когти: обе лапы взлетают, пальцы широко раскрываются с пружиной
         mesh.position.x += 0.095 * rise;
@@ -3375,13 +3400,20 @@
         clawSpL = 0.38 * Math.min(1, eL) + 0.5 * settle;
         pry += -0.02 * rise; ply += -0.015 * rise;
       } else if (kind === 'knife') {
-        const flip = Math.sin(Math.PI * Math.max(0, Math.min(1, t / 0.78))) * Math.PI * 1.4;
+        // классический нож: рука поднимает его снизу, клинок прокручивается на кисти
+        const flip = vmEaseOut(Math.max(0, Math.min(1, (t - 0.02) / 0.82))) * Math.PI * 2;
         mesh.position.x += 0.085 * rise;
         mesh.position.y += -0.28 * rise;
         mesh.position.z += 0.11 * rise;
         mesh.rotation.x += 0.9 * rise;
-        mesh.rotation.z += 0.45 * rise + flip;
+        mesh.rotation.z += 0.45 * rise;
         mesh.rotation.y += 0.3 * settle;
+        if (partSep) {
+          const kPivD = 0.1;
+          part.rotation.y += flip;
+          part.position.x += -kPivD * Math.sin(flip);
+          part.position.z += kPivD * (1 - Math.cos(flip));
+        }
       } else {
         mesh.position.x += 0.125 * rise;
         mesh.position.y += -0.34 * rise + 0.022 * settle;
@@ -3414,47 +3446,75 @@
           prrz -= 0.22 * flex; plrz += 0.22 * flex;
           prry -= 0.1 * flex; plry += 0.1 * flex;
         } else if (kind === 'butterfly') {
-          // бабочка: подброс, два оборота вокруг кисти с «дыханием» рукоятей и хват-пауза
-          const sp01 = Math.max(0, Math.min(1, (t - 0.1) / 0.54));
-          const spinE = vm01(sp01);
-          const spinA = spinE * Math.PI * 4;
+          // бабочка: подброс, два оборота вокруг кисти, затем прокат по пальцам — лапа остаётся на месте
+          const sp01 = Math.max(0, Math.min(1, (t - 0.1) / 0.44));
+          const ax = vm01(sp01) * Math.PI * 4;
+          const sp02 = Math.max(0, Math.min(1, (t - 0.6) / 0.24));
+          const ay = vm01(sp02) * Math.PI * 2;
           const hold = (t > 0.66 && t < 0.84) ? Math.sin((t - 0.66) / 0.18 * Math.PI) : 0;
           const sway = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.08) / 0.84)));
           const flap = Math.sin(Math.PI * sp01);
-          const back = vm01((t - 0.84) / 0.16);
-          G.vmBfOpen = 1 - 0.5 * flap * (1 - back);
-          mesh.position.x += 0.05 * lift + 0.012 * sway;
-          mesh.position.y += 0.09 * lift + 0.02 * sway + 0.024 * hold;
-          mesh.position.z += 0.04 * lift;
-          mesh.rotation.x += spinA + 0.22 * lift + 0.34 * hold - 0.1 * sway;
-          mesh.rotation.y += -0.4 * lift - 0.4 * hold + 0.16 * sway;
-          mesh.rotation.z += 0.32 * lift + 0.22 * hold;
-          const bfPiv = (mesh.userData.butterfly && mesh.userData.butterfly.pivotZ) || 0.15;
-          mesh.position.y += bfPiv * Math.sin(spinA) * lift;
-          mesh.position.z += bfPiv * (1 - Math.cos(spinA)) * lift;
+          const flap2 = Math.sin(Math.PI * sp02);
+          const back = vm01((t - 0.86) / 0.14);
+          G.vmBfOpen = Math.max(0.25, 1 - (0.5 * flap + 0.35 * flap2) * (1 - back));
+          // кисть слегка приподнимает и ведёт нож, но не вращается
+          mesh.position.x += 0.045 * lift + 0.012 * sway;
+          mesh.position.y += 0.08 * lift + 0.02 * sway + 0.022 * hold;
+          mesh.position.z += 0.035 * lift;
+          mesh.rotation.x += 0.16 * lift + 0.2 * hold - 0.08 * sway;
+          mesh.rotation.y += -0.25 * lift - 0.3 * hold + 0.1 * sway;
+          mesh.rotation.z += 0.2 * lift + 0.15 * hold;
+          if (partSep) {
+            // вращается только нож: оборот вокруг оси X, затем прокат вокруг оси Y
+            // вокруг центра рукояти (0, 0, bfPiv) с компенсацией смещения pivot-точки
+            const bfPiv = (mesh.userData.butterfly && mesh.userData.butterfly.pivotZ) || 0.15;
+            const cax = Math.cos(ax), sax = Math.sin(ax), cay = Math.cos(ay), say = Math.sin(ay);
+            part.rotation.x += ax + 0.1 * hold;
+            part.rotation.y += ay - 0.15 * hold;
+            part.rotation.z += 0.12 * sway;
+            part.position.x += -bfPiv * cax * say;
+            part.position.y += bfPiv * sax;
+            part.position.z += bfPiv * (1 - cax * cay);
+          }
         } else if (kind === 'karambit') {
-          // керамбит: двойной оборот вокруг кольца на пальце с паузой-хватом
+          // керамбит: двойной оборот вокруг кольца на пальце, хват-пауза; крутится только нож
           const sp = Math.max(0, Math.min(1, (t - 0.1) / 0.56));
           const spin = vmEaseOut(sp) * Math.PI * 4;
           const hold = (t > 0.68 && t < 0.84) ? Math.sin((t - 0.68) / 0.16 * Math.PI) : 0;
           const sway = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.12) / 0.74)));
-          mesh.position.x += 0.05 * lift + 0.012 * sway;
-          mesh.position.y += 0.088 * lift + 0.02 * sway + 0.018 * hold;
-          mesh.position.z += 0.035 * lift;
-          mesh.rotation.z += spin + (0.5 * hold + 0.22 * sway) * lift;
-          mesh.rotation.y += -0.5 * lift - 0.4 * hold + 0.16 * sway;
-          mesh.rotation.x += 0.22 * lift + 0.3 * hold - 0.1 * sway + 0.16 * Math.sin(spin) * lift;
+          mesh.position.x += 0.045 * lift + 0.012 * sway;
+          mesh.position.y += 0.075 * lift + 0.018 * sway + 0.014 * hold;
+          mesh.position.z += 0.03 * lift;
+          mesh.rotation.x += 0.18 * lift + 0.26 * hold - 0.08 * sway;
+          mesh.rotation.y += -0.22 * lift - 0.3 * hold + 0.1 * sway;
+          mesh.rotation.z += 0.2 * lift + 0.14 * hold + 0.06 * sway;
+          if (partSep) {
+            part.rotation.z += spin + (0.35 * hold + 0.16 * sway) * lift;
+            part.rotation.y += -0.32 * lift - 0.28 * hold + 0.12 * sway;
+            part.rotation.x += 0.16 * Math.sin(spin) * lift + 0.16 * hold;
+            // оборот идёт вокруг центра кольца (0.012, -0.036) — кольцо остаётся на пальце
+            part.position.x += 0.012 * (1 - Math.cos(spin)) - 0.036 * Math.sin(spin);
+            part.position.y += -0.036 * (1 - Math.cos(spin)) - 0.012 * Math.sin(spin);
+          }
         } else {
-          const sp = Math.max(0, Math.min(1, (t - 0.16) / 0.44));
-          const spin = vm01(sp) * Math.PI * 2;
-          const hold = (t > 0.6 && t < 0.8) ? Math.sin((t - 0.6) / 0.2 * Math.PI) : 0;
-          const sway = (t > 0.16 && t < 0.84) ? Math.sin((t - 0.16) / 0.68 * Math.PI) : 0;
-          mesh.position.x += 0.055 * lift + 0.012 * sway;
-          mesh.position.y += 0.085 * lift + 0.018 * sway;
-          mesh.position.z += 0.035 * lift;
-          mesh.rotation.z += spin + (0.55 * hold + 0.22 * sway) * lift;
-          mesh.rotation.y += -0.55 * lift - 0.35 * hold + sway * 0.18;
-          mesh.rotation.x += 0.22 * lift + 0.3 * hold - 0.1 * sway;
+          // классический нож: показ с двумя оборотами вокруг рукояти и хват-паузой
+          const sp = Math.max(0, Math.min(1, (t - 0.12) / 0.52));
+          const spin = vm01(sp) * Math.PI * 4;
+          const hold = (t > 0.66 && t < 0.84) ? Math.sin((t - 0.66) / 0.18 * Math.PI) : 0;
+          const sway = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.12) / 0.76)));
+          mesh.position.x += 0.045 * lift + 0.012 * sway;
+          mesh.position.y += 0.08 * lift + 0.018 * sway + 0.016 * hold;
+          mesh.position.z += 0.032 * lift;
+          mesh.rotation.x += 0.16 * lift + 0.22 * hold - 0.08 * sway;
+          mesh.rotation.y += -0.26 * lift - 0.28 * hold + 0.1 * sway;
+          mesh.rotation.z += 0.18 * lift + 0.12 * hold + 0.06 * sway;
+          if (partSep) {
+            const kPiv = 0.1;
+            part.rotation.y += spin + 0.18 * Math.sin(spin * 0.5) * lift;
+            part.rotation.x += 0.14 * lift + 0.24 * hold - 0.08 * sway;
+            part.position.x += -kPiv * Math.sin(spin);
+            part.position.z += kPiv * (1 - Math.cos(spin));
+          }
         }
       } else {
         const q = vmKeysAt(VM_INSPECT_GUN_KEYS, t, [0, 0, 0, 0, 0, 0]);
@@ -3527,9 +3587,16 @@
         mesh.rotation.y += env * (wry * (1 - blend) + sry * blend);
         mesh.rotation.z += env * (wrz * (1 - blend) + srz * blend);
         const hook = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.16) / 0.62)));
-        mesh.rotation.z += side * 0.98 * hook;
-        mesh.rotation.x += 0.32 * hook;
+        mesh.rotation.z += side * 0.8 * hook;
+        mesh.rotation.x += 0.26 * hook;
         mesh.position.y += 0.045 * hook;
+        if (partSep) {
+          // в доводке клинок делает оборот вокруг кольца на пальце — как в Standoff 2
+          const ang = side * vm01(Math.max(0, Math.min(1, (t - 0.46) / 0.54))) * Math.PI * 2;
+          part.rotation.z += ang;
+          part.position.x += 0.012 * (1 - Math.cos(ang)) - 0.036 * Math.sin(ang);
+          part.position.y += -0.036 * (1 - Math.cos(ang)) - 0.012 * Math.sin(ang);
+        }
       } else if (kind === 'butterfly') {
         // бабочка: быстрый диагональный порез с перебросом в кисти после удара
         const windT = 0.16, strikeT = 0.22, recT = 0.62;
@@ -3547,8 +3614,15 @@
         mesh.rotation.y += env * (wry * (1 - blend) + sry * blend);
         mesh.rotation.z += env * (wrz * (1 - blend) + srz * blend);
         const flick = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.5) / 0.5)));
-        mesh.rotation.x += side * 1.15 * flick;
-        mesh.position.y += 0.028 * flick;
+        mesh.position.y += 0.02 * flick;
+        if (partSep) {
+          // в доводке нож перекидывается в кисти: оборот вокруг рукояти + флик клинком
+          const ang = side * vm01(Math.max(0, Math.min(1, (t - 0.42) / 0.58))) * Math.PI * 2;
+          part.rotation.y += ang;
+          part.rotation.x += side * 1.15 * flick;
+          part.position.x += -0.15 * Math.sin(ang);
+          part.position.z += 0.15 * (1 - Math.cos(ang));
+        }
       } else {
         const windT = 0.2, strikeT = 0.25, recT = 0.68;
         const wind = vm01(t / windT);
@@ -3564,6 +3638,13 @@
         mesh.rotation.x += env * (wrx * (1 - blend) + srx * blend);
         mesh.rotation.y += env * (wry * (1 - blend) + sry * blend);
         mesh.rotation.z += env * (wrz * (1 - blend) + srz * blend);
+        if (partSep) {
+          // лёгкий перехват клинка в доводке (к концу удара возвращается в ноль)
+          const kFlick = side * 0.85 * Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.45) / 0.55)));
+          part.rotation.y += kFlick;
+          part.position.x += -0.1 * Math.sin(kFlick);
+          part.position.z += 0.1 * (1 - Math.cos(kFlick));
+        }
       }
     }
 

@@ -652,40 +652,48 @@ window.Models = (function () {
         emissive: rimCol, emissiveIntensity: rimI * 0.35
       });
       if (kind === 'knife') {
+        // Оружие — в отдельной группе wp: во viewmodel вращается только нож,
+        // а лапа с предплечьем остаются в корневой группе и не крутятся вместе с ним.
+        const wp = new THREE.Group();
+        g.add(wp);
         // ---------- КЛАССИЧЕСКИЙ НОЖ: клинок с долом, гарда, ребристая рукоять ----------
-        bx(0.036, 0.052, 0.135, 0, -0.012, 0.102, gripM, g);
-        bx(0.041, 0.058, 0.014, 0, -0.012, 0.055, steel, g);
-        bx(0.041, 0.058, 0.014, 0, -0.012, 0.100, steel, g);
-        bx(0.041, 0.058, 0.014, 0, -0.012, 0.145, steel, g);
-        bx(0.048, 0.064, 0.022, 0, -0.014, 0.180, steel, g);
+        bx(0.036, 0.052, 0.135, 0, -0.012, 0.102, gripM, wp);
+        bx(0.041, 0.058, 0.014, 0, -0.012, 0.055, steel, wp);
+        bx(0.041, 0.058, 0.014, 0, -0.012, 0.100, steel, wp);
+        bx(0.041, 0.058, 0.014, 0, -0.012, 0.145, steel, wp);
+        bx(0.048, 0.064, 0.022, 0, -0.014, 0.180, steel, wp);
         // гарда с упором
-        bx(0.096, 0.022, 0.026, 0, 0.012, 0.030, steel, g);
-        bx(0.026, 0.040, 0.022, 0, -0.012, 0.030, steel, g);
+        bx(0.096, 0.022, 0.026, 0, 0.012, 0.030, steel, wp);
+        bx(0.026, 0.040, 0.022, 0, -0.012, 0.030, steel, wp);
         // клинок: полотно, светлая режущая кромка, дол и остриё
-        bx(0.016, 0.062, 0.30, 0, 0.036, -0.152, bladeM, g);
-        bx(0.008, 0.018, 0.28, 0, 0.070, -0.150, steel, g);
-        bx(0.006, 0.010, 0.17, 0.0092, 0.038, -0.115, dark, g);
-        bx(0.006, 0.010, 0.17, -0.0092, 0.038, -0.115, dark, g);
+        bx(0.016, 0.062, 0.30, 0, 0.036, -0.152, bladeM, wp);
+        bx(0.008, 0.018, 0.28, 0, 0.070, -0.150, steel, wp);
+        bx(0.006, 0.010, 0.17, 0.0092, 0.038, -0.115, dark, wp);
+        bx(0.006, 0.010, 0.17, -0.0092, 0.038, -0.115, dark, wp);
         const tip = new THREE.Mesh(new THREE.ConeGeometry(0.033, 0.105, 4), bladeM);
         tip.rotation.x = -Math.PI / 2;
         tip.rotation.z = Math.PI / 4;
         tip.position.set(0, 0.040, -0.352);
-        g.add(tip);
-        // лапа на рукояти и предплечье
+        wp.add(tip);
+        // лапа на рукояти и предплечье (не вращаются при трюках)
         paw(0.002, -0.04, 0.10, -0.2, 0.1, 0.12, true);
         forearm(0.03, -0.13, 0.2, 0.5, 0.14);
         g.userData.muzzle = new THREE.Vector3(0, 0.04, -0.42);
         g.userData.kick = 0.45;
+        g.userData.weaponPart = wp;
         return g;
       }
       if (kind === 'butterfly') {
         // ---------- НОЖ-БАБОЧКА (балисонг): клинок-боуи и две шарнирные рукояти ----------
         // Рукояти вращаются вокруг оси X в точках шарнира: в раскрытом положении
         // лежат вдоль +Z, в сложенном — повёрнуты на ±180° вдоль клинка.
+        // оружие — в отдельной группе wp, лапа и предплечье остаются снаружи
+        const wp = new THREE.Group();
+        g.add(wp);
         const pivZ = 0.012;
         const bladeG = new THREE.Group();
         bladeG.position.set(0, 0, pivZ);
-        g.add(bladeG);
+        wp.add(bladeG);
         const bp = [
           [0.000, -0.030], [0.000, 0.032], [0.185, 0.032], [0.235, 0.020],
           [0.278, 0.002], [0.252, -0.012], [0.196, -0.022], [0.095, -0.031],
@@ -729,13 +737,14 @@ window.Models = (function () {
         };
         const hL = bfHandle(false);
         const hR = bfHandle(true);
-        g.add(hL); g.add(hR);
-        // лапа на рукояти и предплечье
+        wp.add(hL); wp.add(hR);
+        // лапа на рукояти и предплечье (не вращаются при трюках)
         paw(0.002, -0.046, 0.125, -0.2, 0.1, 0.12, true);
         forearm(0.03, -0.14, 0.2, 0.5, 0.14);
         g.userData.muzzle = new THREE.Vector3(0, 0.045, -0.33);
         g.userData.kick = 0.45;
         g.userData.butterfly = { blade: bladeG, hL: hL, hR: hR, pivotZ: 0.15 };
+        g.userData.weaponPart = wp;
         return g;
       }
       if (kind === 'claws') {
@@ -858,30 +867,34 @@ window.Models = (function () {
         return g;
       }
       // ---------- «КЕРАМБИТ» v2: изогнутая рукоять, кольцо и клинок-ястреб ----------
-      const g1 = cyl(0.025, 0.029, 0.10, 0.007, -0.021, 0.075, gripM, g, 12);
+      // Оружие — в отдельной группе wp: лапа и предплечье остаются в корневой
+      // группе g и не вращаются вместе с керамбитом при оборотах и доставании.
+      const wp = new THREE.Group();
+      g.add(wp);
+      const g1 = cyl(0.025, 0.029, 0.10, 0.007, -0.021, 0.075, gripM, wp, 12);
       g1.rotation.x = Math.PI / 2 - 0.15;
-      const g2 = cyl(0.022, 0.026, 0.08, 0.006, -0.008, 0.142, gripM, g, 12);
+      const g2 = cyl(0.022, 0.026, 0.08, 0.006, -0.008, 0.142, gripM, wp, 12);
       g2.rotation.x = Math.PI / 2 - 0.05;
       [0.062, 0.09, 0.118].forEach(function (z) {
         const band = new THREE.Mesh(new THREE.TorusGeometry(0.027, 0.0045, 6, 18), steel);
         band.position.set(0.007, -0.012 - (z - 0.09) * 0.14, z);
-        g.add(band);
+        wp.add(band);
       });
       // кольцо для пальца: двойной обод и шейка
       const ringSeg = window.__IS_ANDROID__ ? [8, 18] : [12, 28];
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.008, ringSeg[0], ringSeg[1]), steel);
       ring.position.set(0.012, -0.036, 0.168);
       ring.rotation.y = Math.PI / 2;
-      g.add(ring);
+      wp.add(ring);
       const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.008, ringSeg[0], ringSeg[1]), steel);
       ring2.position.set(0.024, -0.036, 0.168);
       ring2.rotation.y = Math.PI / 2;
-      g.add(ring2);
-      const neck = cyl(0.012, 0.016, 0.04, 0.008, -0.03, 0.145, steel, g, 10);
+      wp.add(ring2);
+      const neck = cyl(0.012, 0.016, 0.04, 0.008, -0.03, 0.145, steel, wp, 10);
       neck.rotation.x = Math.PI / 2;
       // гарда-упор
-      bx(0.044, 0.076, 0.028, 0.0, 0.02, 0.018, steel, g);
-      const bolster = cyl(0.019, 0.019, 0.046, 0.0, 0.02, 0.016, steel, g, 12);
+      bx(0.044, 0.076, 0.028, 0.0, 0.02, 0.018, steel, wp);
+      const bolster = cyl(0.019, 0.019, 0.046, 0.0, 0.02, 0.016, steel, wp, 12);
       bolster.rotation.z = Math.PI / 2;
       // клинок-ястреб: плавная кривая из двух дуг и светлая режущая кромка
       const bp = [], ep = [];
@@ -917,16 +930,17 @@ window.Models = (function () {
       const blade = new THREE.Mesh(bladeGeo(bp, 0.008, 0.0012), bladeM);
       blade.position.set(-0.003, 0.004, 0.02);
       blade.castShadow = true;
-      g.add(blade);
+      wp.add(blade);
       const edge = new THREE.Mesh(bladeGeo(ep, 0.0092, 0.0007), steel);
       edge.position.set(-0.003, 0.004, 0.0195);
       edge.castShadow = true;
-      g.add(edge);
+      wp.add(edge);
       paw(0.006, -0.043, 0.115, -0.18, 0.12, 0.12, true);
       forearm(0.035, -0.14, 0.205, 0.52, 0.15);
       g.userData.muzzle = new THREE.Vector3(0, 0.075, -0.26);
       g.userData.kick = 0.5;
       g.userData.karambit = { blade: blade, ring: ring };
+      g.userData.weaponPart = wp;
       return g;
     }
     if (kind === 'pistol') {
