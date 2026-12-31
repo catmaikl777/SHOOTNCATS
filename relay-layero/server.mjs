@@ -10,10 +10,14 @@ import { WebSocketServer } from 'ws';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_MSG = 16384;
+const MAX_PUSH_BODY = 8192;
 const ROOM_RE = /^[A-Z0-9_-]{1,24}$/;
+// Отправщик push (Cloudflare Worker). Его домен workers.dev недоступен из РФ,
+// поэтому клиенты шлют /push сюда, а Layero (серверы в РФ) пересылает воркеру.
+const PUSH_UPSTREAM = String(process.env.PUSH_WORKER_URL || 'https://shootncats-push.cat743000.workers.dev/push').trim();
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type'
 };
 
@@ -51,12 +55,62 @@ const server = http.createServer((req, res) => {
       service: 'shootncats-relay',
       transport: 'layero-node',
       rooms: rooms.size,
-      connections
+      connections,
+      pushProxy: !!PUSH_UPSTREAM
     });
+    return;
+  }
+  if (url.pathname === '/push' && req.method === 'POST') {
+    handlePushProxy(req, res);
     return;
   }
   sendJson(res, 404, { ok: false, error: 'not found' });
 });
+
+// Приём заявки на push от клиента и пересылка её отправщику (FCM HTTP v1).
+// Ответ upstream возвращаем клиенту как есть, чтобы Push.sendTo видел r.ok.
+function handlePushProxy(req, res) {
+  if (!PUSH_UPSTREAM) { sendJson(res, 503, { ok: false, error: 'push upstream is not configured' }); return; }
+  let chunks = [];
+  let size = 0;
+  let aborted = false;
+  req.on('data', (chunk) => {
+    if (aborted) return;
+    size += chunk.length;
+    if (size > MAX_PUSH_BODY) {
+      aborted = true;
+      sendJson(res, 413, { ok: false, error: 'payload too large' });
+      req.resume();
+      return;
+    }
+    chunks.push(chunk);
+  });
+  req.on('end', () => {
+    if (aborted) return;
+    const body = Buffer.concat(chunks).toString('utf8');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    fetch(PUSH_UPSTREAM, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      signal: ctrl.signal
+    }).then(async (r) => {
+      const text = await r.text();
+      res.writeHead(r.status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        ...CORS
+      });
+      res.end(text);
+    }).catch(() => {
+      sendJson(res, 502, { ok: false, error: 'push upstream unreachable' });
+    }).finally(() => clearTimeout(timer));
+  });
+  req.on('error', () => {
+    if (!res.headersSent) sendJson(res, 400, { ok: false, error: 'bad request' });
+  });
+}
 
 const wss = new WebSocketServer({
   noServer: true,

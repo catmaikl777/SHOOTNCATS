@@ -99,6 +99,9 @@
   «ПРИНЯТЬ» / «ОТКЛОНИТЬ» (через service worker: `showNotification` и `notificationclick`).
   **Firebase Cloud Messaging (push при закрытом браузере)**: сам FCM бесплатен, отправку
   выполняет бесплатный Cloudflare Worker из `push-worker/` (тариф без карты, 100k запросов/сутки).
+  Клиенты шлют запрос на отправку через Layero-релей (`POST https://shootncats-relay.layero.app/push`,
+  серверы в РФ), который пересылает его воркеру: домен `workers.dev` недоступен с российских сетей.
+  Если релей не ответил, `js/push.js` пробует прямой адрес воркера из `workerFallbackUrls`.
   Клиент (`js/push.js`) получает FCM-токен через `firebase-messaging-compat`, хранит его в
   `push/<uid>/<ключ>` (ветка закрыта правилами: владелец пишет и читает только свой узел) и при
   приглашении/сообщении просит воркер отправить data-only push (FCM HTTP v1). Воркер читает

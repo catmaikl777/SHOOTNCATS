@@ -15,7 +15,7 @@ window.Push = (function () {
   const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   const UID_KEY = 'dustyard.market.uid.v1';
 
-  const cfg = { vapidKey: '', workerUrl: '' };
+  const cfg = { vapidKey: '', workerUrl: '', workerFallbackUrls: [] };
   let db = null;
   let fcm = null;
   let reg = null;
@@ -101,7 +101,7 @@ window.Push = (function () {
   }
 
   function hasVapid() { return !!cfg.vapidKey; }
-  function hasWorker() { return !!cfg.workerUrl; }
+  function hasWorker() { return !!(cfg.workerUrl || cfg.workerFallbackUrls.length); }
   function isActive() {
     if (isNativeApp()) return !!(token && tokenSaved && nativePerm === 'granted');
     return !!(token && tokenSaved && hasVapid() && notifyPerm() === 'granted');
@@ -112,6 +112,19 @@ window.Push = (function () {
     const p = window.PUSH_CONFIG || {};
     cfg.vapidKey = String(p.vapidKey || '').trim();
     cfg.workerUrl = String(p.workerUrl || '').trim().replace(/\/+$/, '');
+    const fb = Array.isArray(p.workerFallbackUrls) ? p.workerFallbackUrls :
+      (p.workerFallbackUrl ? [p.workerFallbackUrl] : []);
+    cfg.workerFallbackUrls = fb.map(function (u) { return String(u || '').trim().replace(/\/+$/, ''); })
+      .filter(function (u) { return !!u; });
+  }
+  function pushEndpoints() {
+    const out = [];
+    if (cfg.workerUrl) out.push(cfg.workerUrl + '/push');
+    cfg.workerFallbackUrls.forEach(function (u) {
+      const full = u + '/push';
+      if (out.indexOf(full) < 0) out.push(full);
+    });
+    return out;
   }
 
   function validUid(id) {
@@ -540,17 +553,23 @@ window.Push = (function () {
   }
 
   function sendTo(toUid, payload) {
-    if (!hasWorker() || !toUid || !validUid(toUid)) return Promise.resolve(false);
+    const urls = pushEndpoints();
+    if (!urls.length || !toUid || !validUid(toUid)) return Promise.resolve(false);
     if (!payload || typeof payload !== 'object') return Promise.resolve(false);
     const body = Object.assign({ to: String(toUid) }, payload);
-    const url = cfg.workerUrl.replace(/\/+$/, '') + '/push';
-    try {
-      return fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      }).then(function (r) { return r.ok; }).catch(function () { return false; });
-    } catch (e) { return Promise.resolve(false); }
+    const raw = JSON.stringify(body);
+    function tryOne(i) {
+      if (i >= urls.length) return Promise.resolve(false);
+      try {
+        return fetch(urls[i], {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: raw
+        }).then(function (r) { return r.ok ? true : tryOne(i + 1); })
+          .catch(function () { return tryOne(i + 1); });
+      } catch (e) { return tryOne(i + 1); }
+    }
+    return tryOne(0);
   }
 
   return {
@@ -566,9 +585,9 @@ window.Push = (function () {
     getPerm: getPerm,
     askPerm: askPerm,
     get token() { return token; },
-    get config() { return { vapidKey: cfg.vapidKey, workerUrl: cfg.workerUrl }; },
+    get config() { return { vapidKey: cfg.vapidKey, workerUrl: cfg.workerUrl, workerFallbackUrls: cfg.workerFallbackUrls.slice() }; },
     _debug: function () {
-      return { cfg: { vapidKey: cfg.vapidKey ? cfg.vapidKey.slice(0, 12) + '…' : '', workerUrl: cfg.workerUrl }, token: token ? token.slice(0, 12) + '…' : null, saved: tokenSaved, saveErr: tokenSavedErr, err: lastErr, perm: notifyPerm(), enabled: enabledPref };
+      return { cfg: { vapidKey: cfg.vapidKey ? cfg.vapidKey.slice(0, 12) + '…' : '', workerUrl: cfg.workerUrl, fallbacks: cfg.workerFallbackUrls.length }, token: token ? token.slice(0, 12) + '…' : null, saved: tokenSaved, saveErr: tokenSavedErr, err: lastErr, perm: notifyPerm(), enabled: enabledPref };
     }
   };
 })();
