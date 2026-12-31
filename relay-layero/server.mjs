@@ -88,6 +88,11 @@ function handlePushProxy(req, res) {
   req.on('end', () => {
     if (aborted) return;
     const body = Buffer.concat(chunks).toString('utf8');
+    let info = 'to=? kind=?';
+    try {
+      const j = JSON.parse(body);
+      info = 'to=' + String(j.to || '?') + ' kind=' + String(j.kind || '?');
+    } catch (e) { }
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 15000);
     fetch(PUSH_UPSTREAM, {
@@ -97,13 +102,17 @@ function handlePushProxy(req, res) {
       signal: ctrl.signal
     }).then(async (r) => {
       const text = await r.text();
+      // Диагностика: в runtime-логах Layero видно, дошёл ли запрос и что ответил воркер
+      // (to/kind, статус и краткий ответ FCM; токены и текст сообщений не логируются).
+      console.log('[push] ' + info + ' status=' + r.status + ' ' + text.replace(/\s+/g, ' ').slice(0, 300));
       res.writeHead(r.status, {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store',
         ...CORS
       });
       res.end(text);
-    }).catch(() => {
+    }).catch((e) => {
+      console.log('[push] ' + info + ' upstream error: ' + String(e && e.message || e));
       sendJson(res, 502, { ok: false, error: 'push upstream unreachable' });
     }).finally(() => clearTimeout(timer));
   });

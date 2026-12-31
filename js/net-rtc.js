@@ -14,8 +14,21 @@
 // ============================================================
 window.RTC = (function () {
   const FAST_TYPES = { state: 1, shot: 1 };
-  // Бесплатный WebSocket-релей в России: Layero (Node.js, постоянный тариф Free).
-  const WS_RELAY_URL = 'wss://shootncats-relay.layero.app/ws';
+  // Резервные WebSocket-релеи (только если прямой P2P не открылся):
+  // сначала Serv00 (js/relay-config.js), при ошибке/таймауте/обрыве — Layero.
+  const WS_RELAY_URLS = (function () {
+    const out = [];
+    try {
+      const list = (window.RELAY_CONFIG && Array.isArray(window.RELAY_CONFIG.wsUrls)) ? window.RELAY_CONFIG.wsUrls : [];
+      list.forEach(function (u) {
+        u = String(u || '').trim();
+        // пустой адрес и незаполненный шаблон «wss://<логин>...» пропускаем
+        if (/^wss?:\/\//i.test(u) && u.indexOf('<') < 0 && u.indexOf('>') < 0) out.push(u);
+      });
+    } catch (e) { }
+    if (!out.length) out.push('wss://shootncats-relay.layero.app/ws');
+    return out;
+  })();
   const PENDING_TTL = 3000;
   const PENDING_MAX = 120;
   const SIG_RETRY_MS = 2200;
@@ -57,6 +70,7 @@ window.RTC = (function () {
   let relayWsAt = 0;
   let relayRtt = 0;
   let relayPingAt = 0;
+  let relayUrlIdx = 0; // индекс текущего адреса из WS_RELAY_URLS
   const rttList = [];
   const stats = { sent: 0, recv: 0, dropped: 0, queued: 0, relayed: 0, rtt: 0, raw: 0, jitter: 0, ok: false };
 
@@ -132,6 +146,25 @@ window.RTC = (function () {
     if (gameOnMessage) gameOnMessage(msg);
   }
 
+  function relayUrlNow() {
+    return WS_RELAY_URLS[relayUrlIdx % WS_RELAY_URLS.length] || WS_RELAY_URLS[0];
+  }
+
+  // Ошибка/таймаут/обрыв текущего релея: сразу переключаемся на следующий
+  // адрес из списка (Serv00 → Layero → Serv00…) и пробуем переподключиться.
+  function failoverRelay(ws, delayMs) {
+    if (relayWs !== ws) return;
+    try { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; } catch (e) { }
+    try { ws.close(); } catch (e) { }
+    relayWs = null;
+    relayWsOpen = false;
+    relayWsAt = 0;
+    relayRtt = 0;
+    relayPingAt = 0;
+    if (WS_RELAY_URLS.length > 1) relayUrlIdx = (relayUrlIdx + 1) % WS_RELAY_URLS.length;
+    relayWsNextTry = Date.now() + (delayMs || 300);
+  }
+
   function ensureRelayWs() {
     const now = Date.now();
     if (relayWs) {
@@ -139,13 +172,10 @@ window.RTC = (function () {
       if (relayWs.readyState === 0) {
         // не даём зависшему соединению блокировать переподключение
         if (now - relayWsAt < 6000) return;
-        try { relayWs.onopen = relayWs.onmessage = relayWs.onerror = relayWs.onclose = null; relayWs.close(); } catch (e) { }
-        relayWs = null;
-        relayWsOpen = false;
-        relayWsNextTry = now + 12000;
+        // таймаут подключения к текущему адресу — переходим к следующему
+        failoverRelay(relayWs, 300);
       } else {
-        relayWs = null;
-        relayWsOpen = false;
+        failoverRelay(relayWs, 300);
       }
     }
     if (typeof WebSocket !== 'function') return;
@@ -153,11 +183,14 @@ window.RTC = (function () {
     const me = myId();
     if (!room || !me) return;
     if (now < relayWsNextTry) return;
+    const base = relayUrlNow();
+    if (!base) return;
     let ws;
     try {
-      ws = new WebSocket(WS_RELAY_URL + '?room=' + encodeURIComponent(room) + '&id=' + encodeURIComponent(String(me)));
+      ws = new WebSocket(base + (base.indexOf('?') >= 0 ? '&' : '?') + 'room=' + encodeURIComponent(room) + '&id=' + encodeURIComponent(String(me)));
     } catch (e) {
-      relayWsNextTry = now + 10000;
+      if (WS_RELAY_URLS.length > 1) relayUrlIdx = (relayUrlIdx + 1) % WS_RELAY_URLS.length;
+      relayWsNextTry = now + 500;
       return;
     }
     relayWs = ws;
@@ -175,14 +208,11 @@ window.RTC = (function () {
       if (relayWs !== ws) return;
       onRelayWsMessage(ev.data);
     };
-    ws.onerror = function () { };
+    ws.onerror = function () {
+      failoverRelay(ws, 400);
+    };
     ws.onclose = function () {
-      if (relayWs !== ws) return;
-      relayWs = null;
-      relayWsOpen = false;
-      relayWsAt = 0;
-      relayRtt = 0;
-      relayWsNextTry = Date.now() + 8000;
+      failoverRelay(ws, 800);
     };
   }
 
@@ -362,6 +392,8 @@ window.RTC = (function () {
     earlyIce.clear();
     relayFallback.clear();
     closeRelayWs();
+    relayUrlIdx = 0;
+    relayWsNextTry = 0;
     stats.ok = false;
   }
 
@@ -768,15 +800,14 @@ window.RTC = (function () {
       const r = channelSend(obj);
       let relayed = false;
       if (relayNeeded()) {
-        // быстрый путь — российский WebSocket-релей Layero
+        // быстрый путь — WebSocket-релей: сначала Serv00, при ошибке Layero
         if (relayWsConnected()) {
           try {
             relayWs.send(JSON.stringify(obj));
             stats.relayed++;
             relayed = true;
           } catch (e) {
-            try { closeRelayWs(); } catch (e2) { }
-            relayWsNextTry = Date.now() + 8000;
+            failoverRelay(relayWs, 400);
           }
         }
         // страховка/резерв — Firebase RTDB (и дубль-доставка на случай обрыва WS)
@@ -811,6 +842,14 @@ window.RTC = (function () {
     get relay() { return relayNeeded(); },
     get relayRtt() { return relayWsConnected() ? relayRtt : 0; },
     get relayKind() { return relayNeeded() ? (relayWsConnected() ? 'ws' : 'firebase') : ''; },
+    get relayUrl() { return relayWsConnected() ? relayUrlNow() : ''; },
+    get relayName() {
+      if (!relayWsConnected()) return '';
+      const u = relayUrlNow();
+      if (u.indexOf('serv00') >= 0) return 'serv00';
+      if (u.indexOf('layero') >= 0) return 'layero';
+      return 'ws';
+    },
     get rtt() { return stats.rtt; },
     get jitter() { return stats.jitter; },
     get stats() { return stats; },

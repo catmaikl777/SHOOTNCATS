@@ -1,0 +1,16 @@
+{
+  "name": "shootncats-relay-serv00",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WebSocket relay for SHOOT'N'CATS rooms on Serv00 (Phusion Passenger)",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
