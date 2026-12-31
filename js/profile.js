@@ -50,7 +50,7 @@ window.Profile = (function () {
     bestStreak: 0
   };
 
-  const KNIFE_IDS = ['knife', 'claws', 'karambit'];
+  const KNIFE_IDS = ['knife', 'claws', 'karambit', 'butterfly'];
 
   let data = Object.assign({}, defaults);
 
@@ -426,7 +426,7 @@ window.Profile = (function () {
     if (!item) return false;
     const d = Skins.defById(item.def);
     if (!d) return false;
-    // в слоте ножа активен только один тип: НОЖ, КОГТИ или КЕРАМБИТ
+    // в слоте ножа активен только один тип: НОЖ, КОГТИ, КЕРАМБИТ или БАБОЧКА
     if (KNIFE_IDS.indexOf(d.weapon) >= 0) {
       for (let i = 0; i < KNIFE_IDS.length; i++) {
         if (KNIFE_IDS[i] !== d.weapon) delete data.equipped[KNIFE_IDS[i]];

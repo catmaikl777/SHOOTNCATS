@@ -23,16 +23,16 @@ window.Skins = (function () {
     korshun: '«КОРШУН»', taifun: '«ТАЙФУН»', needle: '«ИГЛА»',
     duplet: '«ДУПЛЕТ»', shotgun: 'ТОЗ-97', bars: '«БАРС»',
     grom: '«ГРОМ»', kope: '«КОПЬЁ»', bazooka: 'БАЗУКА',
-    knife: 'НОЖ', claws: 'КОГТИ', karambit: 'КЕРАМБИТ'
+    knife: 'НОЖ', claws: 'КОГТИ', karambit: 'КЕРАМБИТ', butterfly: 'БАБОЧКА'
   };
   const WEAPON_TIER = {
     pistol: 1, groza: 1.1, whirlwind: 1.25, hornet: 1.15, smg: 1.35,
     ak: 1.65, lynx: 1.7, harpoon: 1.8, duplet: 1.4, shotgun: 1.55, bars: 1.75,
     vyuga: 1.9, scythe: 1.95, grom: 2.0, korshun: 2.1, moloch: 2.15,
     taifun: 2.3, kope: 2.35, needle: 2.25, bazooka: 2.45,
-    knife: 1.8, claws: 2.35, karambit: 2.6
+    knife: 1.8, claws: 2.35, karambit: 2.6, butterfly: 2.75
   };
-  const KNIFE_TYPES = { knife: 1, claws: 1, karambit: 1 };
+  const KNIFE_TYPES = { knife: 1, claws: 1, karambit: 1, butterfly: 1 };
   const RARITY_PRICE = {
     common: 15, uncommon: 45, rare: 140, epic: 420,
     legendary: 1200, arcane: 3600, nameless: 11000
@@ -680,6 +680,17 @@ window.Skins = (function () {
       ctx.moveTo(w * 0.44, h * 0.70); ctx.lineTo(w * 0.64, h * 0.60);
       ctx.lineTo(w * 0.90, h * 0.50); ctx.lineTo(w * 0.68, h * 0.66);
       ctx.lineTo(w * 0.52, h * 0.74); ctx.closePath();
+      return;
+    }
+    if (weapon === 'butterfly') {
+      // нож-бабочка: две рукояти-половинки и клинок-боуи
+      ctx.moveTo(w * 0.08, h * 0.48); ctx.lineTo(w * 0.54, h * 0.42);
+      ctx.lineTo(w * 0.57, h * 0.51); ctx.lineTo(w * 0.11, h * 0.62); ctx.closePath();
+      ctx.moveTo(w * 0.10, h * 0.68); ctx.lineTo(w * 0.55, h * 0.55);
+      ctx.lineTo(w * 0.58, h * 0.63); ctx.lineTo(w * 0.13, h * 0.78); ctx.closePath();
+      ctx.moveTo(w * 0.57, h * 0.44); ctx.lineTo(w * 0.77, h * 0.30);
+      ctx.lineTo(w * 0.90, h * 0.34); ctx.lineTo(w * 0.84, h * 0.44);
+      ctx.lineTo(w * 0.64, h * 0.58); ctx.lineTo(w * 0.59, h * 0.57); ctx.closePath();
       return;
     }
     if (weapon === 'karambit') {

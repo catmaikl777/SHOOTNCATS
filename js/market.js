@@ -37,7 +37,7 @@ window.Market = (function () {
     { id: 'sniper', name: 'СНАЙПЕРКИ', list: ['needle'] },
     { id: 'shotgun', name: 'ДРОБОВИКИ', list: ['shotgun'] },
     { id: 'heavy', name: 'ТЯЖЁЛОЕ', list: ['bazooka'] },
-    { id: 'knife', name: 'НОЖИ', list: ['knife', 'claws', 'karambit'] }
+    { id: 'knife', name: 'НОЖИ', list: ['knife', 'claws', 'karambit', 'butterfly'] }
   ];
   let caseBusy = false;
   let caseAnim = null;
@@ -834,7 +834,7 @@ window.Market = (function () {
   function renderCasesTab() {
     const C = casesMod();
     if (!C) return '<div class="mk-empty">Кейсы недоступны</div>';
-    let html = '<p class="mk-hint">Купите кейс — он появится в «Инвентаре» во вкладке «КЕЙСЫ». Откройте его: стрелка остановится на выпавшем скине. Внутри пушки и ножи — НОЖ, КОГТИ и КЕРАМБИТ.</p>';
+    let html = '<p class="mk-hint">Купите кейс — он появится в «Инвентаре» во вкладке «КЕЙСЫ». Откройте его: стрелка остановится на выпавшем скине. Внутри пушки и ножи — НОЖ, КОГТИ, КЕРАМБИТ и БАБОЧКА.</p>';
     html += '<div class="mk-grid cases-grid">';
     C.CASES.forEach(function (c) {
       const own = Profile.caseCount ? Profile.caseCount(c.id) : 0;

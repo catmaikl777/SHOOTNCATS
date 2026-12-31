@@ -331,7 +331,7 @@ window.Models = (function () {
   //  ОРУЖИЕ, ЛЕЖАЩЕЕ НА ЗЕМЛЕ (упрощённый силуэт без лап)
   // ============================================================
   function buildWeaponProp(kind) {
-    if (kind === 'claws' || kind === 'karambit') {
+    if (kind === 'claws' || kind === 'karambit' || kind === 'butterfly') {
       const w = buildWeaponRaw(kind, null, 0, true);
       mergeTree(w);
       w.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -636,7 +636,7 @@ window.Models = (function () {
       return g;
     }
 
-    if (kind === 'knife' || kind === 'claws' || kind === 'karambit') {
+    if (kind === 'knife' || kind === 'claws' || kind === 'karambit' || kind === 'butterfly') {
       const bladeM = new THREE.MeshStandardMaterial({
         color: maps && maps.steel ? 0xffffff : 0xdde6f0,
         map: maps && maps.steel ? maps.steel : null,
@@ -676,6 +676,66 @@ window.Models = (function () {
         forearm(0.03, -0.13, 0.2, 0.5, 0.14);
         g.userData.muzzle = new THREE.Vector3(0, 0.04, -0.42);
         g.userData.kick = 0.45;
+        return g;
+      }
+      if (kind === 'butterfly') {
+        // ---------- НОЖ-БАБОЧКА (балисонг): клинок-боуи и две шарнирные рукояти ----------
+        // Рукояти вращаются вокруг оси X в точках шарнира: в раскрытом положении
+        // лежат вдоль +Z, в сложенном — повёрнуты на ±180° вдоль клинка.
+        const pivZ = 0.012;
+        const bladeG = new THREE.Group();
+        bladeG.position.set(0, 0, pivZ);
+        g.add(bladeG);
+        const bp = [
+          [0.000, -0.030], [0.000, 0.032], [0.185, 0.032], [0.235, 0.020],
+          [0.278, 0.002], [0.252, -0.012], [0.196, -0.022], [0.095, -0.031],
+          [0.048, -0.036]
+        ];
+        const bl = new THREE.Mesh(bladeGeo(bp, 0.008, 0.0012), bladeM);
+        bl.castShadow = true;
+        bladeG.add(bl);
+        // светлая режущая кромка
+        const ep = [
+          [0.002, -0.031], [0.048, -0.037], [0.095, -0.032], [0.196, -0.023],
+          [0.252, -0.013], [0.279, 0.001], [0.262, -0.004], [0.193, -0.017],
+          [0.095, -0.026], [0.050, -0.031], [0.002, -0.026]
+        ];
+        const ed = new THREE.Mesh(bladeGeo(ep, 0.009, 0.0008), steel);
+        ed.castShadow = true;
+        bladeG.add(ed);
+        // дол вдоль клинка
+        bx(0.010, 0.005, 0.105, 0, 0.014, -0.105, dark, bladeG);
+        // гарда-пята с пинами
+        bx(0.036, 0.014, 0.014, 0, 0, 0.002, steel, bladeG);
+        sph(0.0075, 0, 0.0, 0.002, steel, bladeG, 8);
+        // рукоять-половинка: щёчка в цвет скина, стальная вставка и винты
+        const bfHandle = function (mirror) {
+          const h = new THREE.Group();
+          h.position.set(0, 0, pivZ);
+          const ox = mirror ? 0.0125 : -0.0125;
+          bx(0.017, 0.036, 0.255, ox, 0, 0.134, metal, h);
+          bx(0.0185, 0.013, 0.150, ox, 0.012, 0.140, steel, h);
+          bx(0.0185, 0.007, 0.070, ox, -0.015, 0.170, dark, h);
+          for (let i = 0; i < 3; i++) {
+            const sz = i === 0 ? 0.016 : (i === 1 ? 0.128 : 0.245);
+            const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.021, 8), steel);
+            screw.rotation.z = Math.PI / 2;
+            screw.position.set(ox, 0, sz);
+            screw.castShadow = true;
+            h.add(screw);
+          }
+          bx(0.010, 0.024, 0.026, ox, -0.021, 0.252, steel, h);
+          return h;
+        };
+        const hL = bfHandle(false);
+        const hR = bfHandle(true);
+        g.add(hL); g.add(hR);
+        // лапа на рукояти и предплечье
+        paw(0.002, -0.046, 0.125, -0.2, 0.1, 0.12, true);
+        forearm(0.03, -0.14, 0.2, 0.5, 0.14);
+        g.userData.muzzle = new THREE.Vector3(0, 0.045, -0.33);
+        g.userData.kick = 0.45;
+        g.userData.butterfly = { blade: bladeG, hL: hL, hR: hR, pivotZ: 0.15 };
         return g;
       }
       if (kind === 'claws') {
@@ -1661,7 +1721,7 @@ window.Models = (function () {
     const isClaws = k === 'claws';
     if (parts.clawsL) parts.clawsL.visible = isClaws;
     if (parts.clawsR) parts.clawsR.visible = isClaws;
-    const isKnife = k === 'knife' || k === 'claws' || k === 'karambit';
+    const isKnife = k === 'knife' || k === 'claws' || k === 'karambit' || k === 'butterfly';
     let w = null;
     if (!isClaws) {
       try { w = buildWeapon(k, palette || null, model.userData.catIndex || 0, true); } catch (e) { w = null; }
@@ -1676,7 +1736,7 @@ window.Models = (function () {
     model.userData.weaponKind = k;
     model.userData.weaponSkin = key;
     parts.weaponKind = k;
-    const swDur = k === 'karambit' ? 0.5 : k === 'claws' ? 0.4 : 0.3;
+    const swDur = k === 'butterfly' ? 0.62 : k === 'karambit' ? 0.5 : k === 'claws' ? 0.4 : 0.3;
     const swingDur = k === 'karambit' ? 0.42 : k === 'claws' ? 0.34 : 0.36;
     // смена оружия/доставание: свой темп для керамбита, когтей, обычного ножа и стволов
     model.userData.anim = {

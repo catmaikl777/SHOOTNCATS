@@ -198,6 +198,13 @@
       dmg: 150, headMul: 1, range: 1.95, spreadHip: 0, spreadAim: 0,
       moveSpread: 0, recoil: 0, reload: 99, kick: 0.45, sound: 'melee',
       pellets: 0, melee: true
+    },
+    butterfly: {
+      id: 'butterfly', name: 'БАБОЧКА', cat: 'knife', price: 0, slot: 'knife',
+      mag: 1, reserve: 0, rpm: 200, auto: false,
+      dmg: 150, headMul: 1, range: 1.9, spreadHip: 0, spreadAim: 0,
+      moveSpread: 0, recoil: 0, reload: 99, kick: 0.42, sound: 'melee',
+      pellets: 0, melee: true
     }
   };
 
@@ -208,7 +215,7 @@
     smoke: { id: 'smoke', name: 'СМОУК', price: 700, fuse: 1.6, radius: 10.2, life: 10, desc: 'ДЫМ 10 СЕК · В НЁМ ТЕБЯ НЕ ВИДНО' },
     molotov: { id: 'molotov', name: 'МОЛОТОВ', price: 900, fuse: 0, radius: 2.6, life: 10, dps: 16, desc: 'ОГОНЬ 10 СЕК НА ГОРИЗОНТАЛЬНОЙ ПОВЕРХНОСТИ' }
   };
-  const KNIFE_SLOT_IDS = ['knife', 'claws', 'karambit'];
+  const KNIFE_SLOT_IDS = ['knife', 'claws', 'karambit', 'butterfly'];
   function isKnifeId(id) {
     const w = WEAPONS[id];
     return !!(w && w.slot === 'knife');
@@ -1144,13 +1151,27 @@
     if (p.pos.y < -5) { p.pos.y = 0; p.vel.y = 0; }
   }
 
+  // Чувствительность зависит от размера экрана: чем экран меньше, тем слабее
+  // действует ползунок 0.3–3.0 (значения сжимаются к 1). На телефоне 360–400 px
+  // множитель ~0.56–0.63: «3.0» превращается в ~2.1–2.25, «0.3» — в ~0.6.
+  // На ПК и крупных экранах (короткая сторона от 640 px) настройка работает как раньше.
+  const SENS_REF_SIDE = 640;
+  function sensScreenScale() {
+    const w = window.innerWidth || 800, h = window.innerHeight || 600;
+    return Math.max(0.4, Math.min(1, Math.min(w, h) / SENS_REF_SIDE));
+  }
+  function effectiveSens() {
+    const base = (typeof G.sens === 'number' && isFinite(G.sens)) ? G.sens : 1;
+    return 1 + (base - 1) * sensScreenScale();
+  }
+
   function updateLocalPlayer(dt) {
     const p = G.me;
     if (!p || p.dead) return;
 
     // поворот
     if (input.lookX || input.lookY) {
-      const s = 0.0022 * G.sens * (G.scoped ? 0.3 : (aiming() ? 0.6 : 1));
+      const s = 0.0022 * effectiveSens() * (G.scoped ? 0.3 : (aiming() ? 0.6 : 1));
       p.yaw -= input.lookX * s;
       p.pitch -= input.lookY * s * (G.invertY ? -1 : 1);
       p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch));
@@ -2982,8 +3003,9 @@
   const VM_DRAW_DUR = 0.3;
   const VM_MELEE = {
     knife: { draw: 0.34, swing: 0.36, inspect: 1.6 },
-    karambit: { draw: 0.56, swing: 0.42, inspect: 1.78 },
-    claws: { draw: 0.42, swing: 0.34, inspect: 1.55 }
+    karambit: { draw: 0.56, swing: 0.42, inspect: 2.1 },
+    claws: { draw: 0.42, swing: 0.34, inspect: 1.55 },
+    butterfly: { draw: 0.78, swing: 0.34, inspect: 2.0 }
   };
   function vmProfile(kind) {
     if (VM_MELEE[kind]) return VM_MELEE[kind];
@@ -3024,6 +3046,8 @@
   function startInspect() {
     const p = G.me;
     if (!p || p.dead) return;
+    // не накладываем осмотр на доставание/удар — иначе обороты суммируются
+    if (G.vmDrawT > 0 || G.vmSwingT > 0) return;
     const dur = vmProfile(p.weapon).inspect;
     G.vmInspectDur = dur;
     G.vmInspectT = dur;
@@ -3052,6 +3076,9 @@
     } else if (kind === 'karambit') {
       w.position.set(0.17, -0.2, -0.66);
       w.rotation.set(0.02, -0.03, 0.02);
+    } else if (kind === 'butterfly') {
+      w.position.set(0.185, -0.205, -0.7);
+      w.rotation.set(0.03, 0.04, 0.04);
     } else if (kind === 'grenade') {
       w.position.set(0.17, -0.22, -0.58);
     } else {
@@ -3080,6 +3107,9 @@
     G.vmDrawKind = kind;
     G.vmDrawT = prof.draw;
     G.vmDrawDur = prof.draw;
+    // бабочка: 0 — рукояти сложены, 1 — раскрыты; автотрюки при простое
+    G.vmBfOpen = kind === 'butterfly' ? 0 : 1;
+    G.vmNextAutoInspect = G.time + 4 + Math.random() * 2;
 
     // вспышка
     const flash = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -3176,6 +3206,20 @@
     const kind = G.vmKind || (p && p.weapon) || 'pistol';
     const mesh = G.weaponMesh;
     const step = Math.max(0, Math.min(dt || 0, 0.05));
+
+    // Трюки с вращением (бабочка и керамбит): при простое раз в несколько секунд
+    // оружие само показывает оборот — как в Standoff 2. После движения, удара или
+    // осмотра пауза не меньше 1.8 с, чтобы трюк не мешал бою.
+    if ((kind === 'butterfly' || kind === 'karambit') && p && !p.dead && G.state === 'play' && !G.paused) {
+      if (G.vmInspectT > 0 || G.vmSwingT > 0 || G.vmDrawT > 0) {
+        G.vmNextAutoInspect = Math.max(G.vmNextAutoInspect || 0, G.time + 1.8);
+      } else if ((p.speed2d || 0) > 0.7) {
+        G.vmNextAutoInspect = Math.max(G.vmNextAutoInspect || 0, G.time + 1.8);
+      } else if (G.time >= (G.vmNextAutoInspect || 0)) {
+        startInspect();
+        G.vmNextAutoInspect = G.time + 7 + Math.random() * 3.5;
+      }
+    }
 
     // ---- пружинная отдача: импульс → плавный возврат с лёгким перелётом ----
     const sub = Math.max(1, Math.ceil(step / 0.016));
@@ -3319,6 +3363,17 @@
         mesh.rotation.x += 0.85 * rise - 0.12 * Math.sin(spin * 0.5);
         mesh.rotation.y += -0.18 * Math.sin(spin) + 0.3 * settle;
         mesh.rotation.z += spin + 0.46 * rise - 0.2 * settle;
+      } else if (kind === 'butterfly') {
+        // бабочка: вылетает снизу, проворачивается и с щелчком раскрывает рукояти
+        const spin = vmEaseOut(Math.max(0, Math.min(1, (t - 0.04) / 0.66))) * Math.PI * 2;
+        const oE = Math.max(0, Math.min(1, (t - 0.18) / 0.5));
+        G.vmBfOpen = Math.max(0, Math.min(1.12, vmBackOut(oE, 1.7)));
+        mesh.position.x += 0.1 * rise + Math.sin(spin * 0.5) * 0.022;
+        mesh.position.y += -0.31 * rise + Math.abs(Math.sin(spin * 0.5)) * 0.035 + 0.012 * settle;
+        mesh.position.z += 0.11 * rise;
+        mesh.rotation.x += 0.78 * rise - 0.16 * Math.sin(spin * 0.5);
+        mesh.rotation.y += spin + 0.24 * settle;
+        mesh.rotation.z += 0.38 * rise + 0.12 * settle;
       } else if (kind === 'claws') {
         // когти: обе лапы взлетают, пальцы широко раскрываются с пружиной
         mesh.position.x += 0.095 * rise;
@@ -3371,17 +3426,37 @@
           prrx -= 0.32 * flex; plrx -= 0.32 * flex;
           prrz -= 0.22 * flex; plrz += 0.22 * flex;
           prry -= 0.1 * flex; plry += 0.1 * flex;
+        } else if (kind === 'butterfly') {
+          // бабочка: подброс, два оборота вокруг кисти с «дыханием» рукоятей и хват-пауза
+          const sp01 = Math.max(0, Math.min(1, (t - 0.1) / 0.54));
+          const spinE = vm01(sp01);
+          const spinA = spinE * Math.PI * 4;
+          const hold = (t > 0.66 && t < 0.84) ? Math.sin((t - 0.66) / 0.18 * Math.PI) : 0;
+          const sway = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.08) / 0.84)));
+          const flap = Math.sin(Math.PI * sp01);
+          const back = vm01((t - 0.84) / 0.16);
+          G.vmBfOpen = 1 - 0.5 * flap * (1 - back);
+          mesh.position.x += 0.05 * lift + 0.012 * sway;
+          mesh.position.y += 0.09 * lift + 0.02 * sway + 0.024 * hold;
+          mesh.position.z += 0.04 * lift;
+          mesh.rotation.x += spinA + 0.22 * lift + 0.34 * hold - 0.1 * sway;
+          mesh.rotation.y += -0.4 * lift - 0.4 * hold + 0.16 * sway;
+          mesh.rotation.z += 0.32 * lift + 0.22 * hold;
+          const bfPiv = (mesh.userData.butterfly && mesh.userData.butterfly.pivotZ) || 0.15;
+          mesh.position.y += bfPiv * Math.sin(spinA) * lift;
+          mesh.position.z += bfPiv * (1 - Math.cos(spinA)) * lift;
         } else if (kind === 'karambit') {
-          const sp = vmEaseOut(Math.max(0, Math.min(1, (t - 0.12) / 0.58)));
-          const spin = sp * Math.PI * 2;
-          const hold = (t > 0.58 && t < 0.78) ? Math.sin((t - 0.58) / 0.2 * Math.PI) : 0;
-          const sway = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.14) / 0.72)));
-          mesh.position.x += 0.048 * lift + 0.012 * sway;
-          mesh.position.y += 0.082 * lift + 0.018 * sway;
+          // керамбит: двойной оборот вокруг кольца на пальце с паузой-хватом
+          const sp = Math.max(0, Math.min(1, (t - 0.1) / 0.56));
+          const spin = vmEaseOut(sp) * Math.PI * 4;
+          const hold = (t > 0.68 && t < 0.84) ? Math.sin((t - 0.68) / 0.16 * Math.PI) : 0;
+          const sway = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.12) / 0.74)));
+          mesh.position.x += 0.05 * lift + 0.012 * sway;
+          mesh.position.y += 0.088 * lift + 0.02 * sway + 0.018 * hold;
           mesh.position.z += 0.035 * lift;
-          mesh.rotation.z += spin + (0.5 * hold + 0.2 * sway) * lift;
-          mesh.rotation.y += -0.55 * lift - 0.35 * hold + 0.18 * sway;
-          mesh.rotation.x += 0.22 * lift + 0.28 * hold - 0.1 * sway + 0.15 * Math.sin(spin) * lift;
+          mesh.rotation.z += spin + (0.5 * hold + 0.22 * sway) * lift;
+          mesh.rotation.y += -0.5 * lift - 0.4 * hold + 0.16 * sway;
+          mesh.rotation.x += 0.22 * lift + 0.3 * hold - 0.1 * sway + 0.16 * Math.sin(spin) * lift;
         } else {
           const sp = Math.max(0, Math.min(1, (t - 0.16) / 0.44));
           const spin = vm01(sp) * Math.PI * 2;
@@ -3468,6 +3543,25 @@
         mesh.rotation.z += side * 0.98 * hook;
         mesh.rotation.x += 0.32 * hook;
         mesh.position.y += 0.045 * hook;
+      } else if (kind === 'butterfly') {
+        // бабочка: быстрый диагональный порез с перебросом в кисти после удара
+        const windT = 0.16, strikeT = 0.22, recT = 0.62;
+        const wind = vm01(t / windT);
+        const strike = vmEaseOut((t - windT) / strikeT);
+        const rec = vm01((t - recT) / (1 - recT));
+        const env = (t < windT ? wind : 1) * (1 - rec);
+        const blend = t < windT ? 0 : strike;
+        const wx = 0.085 * side, wy = 0.07, wz = 0.045, wrx = 0.44, wry = -0.72 * side, wrz = 0.58 * side;
+        const sx = -0.21 * side, sy = -0.055, sz = -0.22, srx = -0.48, sry = 1.65 * side, srz = -1.32 * side;
+        mesh.position.x += env * (wx * (1 - blend) + sx * blend);
+        mesh.position.y += env * (wy * (1 - blend) + sy * blend);
+        mesh.position.z += env * (wz * (1 - blend) + sz * blend);
+        mesh.rotation.x += env * (wrx * (1 - blend) + srx * blend);
+        mesh.rotation.y += env * (wry * (1 - blend) + sry * blend);
+        mesh.rotation.z += env * (wrz * (1 - blend) + srz * blend);
+        const flick = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.5) / 0.5)));
+        mesh.rotation.x += side * 1.15 * flick;
+        mesh.position.y += 0.028 * flick;
       } else {
         const windT = 0.2, strikeT = 0.25, recT = 0.68;
         const wind = vm01(t / windT);
@@ -3483,6 +3577,21 @@
         mesh.rotation.x += env * (wrx * (1 - blend) + srx * blend);
         mesh.rotation.y += env * (wry * (1 - blend) + sry * blend);
         mesh.rotation.z += env * (wrz * (1 - blend) + srz * blend);
+      }
+    }
+
+    // ---- бабочка: рукояти раскрываются/складываются по vmBfOpen ----
+    if (kind === 'butterfly') {
+      if (!(G.vmInspectT > 0) && !(G.vmDrawT > 0)) {
+        const o = G.vmBfOpen === undefined ? 1 : G.vmBfOpen;
+        G.vmBfOpen = o + (1 - o) * Math.min(1, 16 * step);
+      }
+      const bf = mesh.userData && mesh.userData.butterfly;
+      if (bf) {
+        const open = Math.max(0, Math.min(1.15, G.vmBfOpen === undefined ? 1 : G.vmBfOpen));
+        const closed = 1 - open;
+        if (bf.hL) bf.hL.rotation.x = -Math.PI * closed;
+        if (bf.hR) bf.hR.rotation.x = Math.PI * closed;
       }
     }
 
@@ -3872,7 +3981,7 @@
     const a = charWeaponAnim(p);
     if (!a) return;
     const kind = p.weapon || 'knife';
-    const dur = kind === 'karambit' ? 0.5 : kind === 'claws' ? 0.4 : (kind === 'knife' ? 0.34 : 0.3);
+    const dur = kind === 'butterfly' ? 0.62 : kind === 'karambit' ? 0.5 : kind === 'claws' ? 0.4 : (kind === 'knife' ? 0.34 : 0.3);
     a.switchT = a.switchDur = dur;
     a.reload = 0;
   }
@@ -3897,7 +4006,8 @@
     const kind = p.weapon || DEFAULT_PISTOL;
     const isClaws = kind === 'claws';
     const isKarambit = kind === 'karambit';
-    const isKnife = kind === 'knife' || isKarambit;
+    const isButterfly = kind === 'butterfly';
+    const isKnife = kind === 'knife' || isKarambit || isButterfly;
     const step = Math.max(0, Math.min(dt || 0, 0.05));
     if (parts.clawsL) parts.clawsL.visible = isClaws;
     if (parts.clawsR) parts.clawsR.visible = isClaws;
@@ -4058,11 +4168,11 @@
       let mrx = kick * 0.36 + prx - sw * 0.95;
       let mry = -0.03 + pry + kickSide * 0.17;
       let mrz = prz - sw * 0.42 + kickSide * 0.28;
-      if (isKarambit && sw > 0) {
+      if ((isKarambit || isButterfly) && sw > 0) {
         const u = Math.max(0, Math.min(1, 1 - a.switchT / (a.switchDur || 0.5)));
         const spin = vmEaseOut(Math.max(0, Math.min(1, (u - 0.05) / 0.7))) * Math.PI * 2;
-        mry += spin * 0.8;
-        mrz += spin * 0.55;
+        mry += spin * (isButterfly ? 0.5 : 0.8);
+        mrz += spin * (isButterfly ? 0.72 : 0.55);
       }
       mount.rotation.set(mrx, mry, mrz);
       if (parts.armR) parts.armR.rotation.x += extraArmR + (isKnife ? -prx * 0.25 : 0) + kick * 0.3;
@@ -7352,8 +7462,10 @@
   }
 
   function ctlDefaults() {
+    // На маленьких телефонах кнопки по умолчанию компактнее: короткая сторона
+    // экрана 360–400 px даёт ~0.72–0.8 от базового размера.
     const mn = Math.min(innerWidth, innerHeight);
-    const k = Math.max(0.85, Math.min(1.5, mn / 430));
+    const k = Math.max(0.72, Math.min(1.5, mn / 500));
     const out = {};
     for (let i = 0; i < CTL_IDS.length; i++) {
       const id = CTL_IDS[i], d = CTL_DEFAULT[id];
@@ -9405,6 +9517,8 @@
   // ---- отладочные хуки (не влияют на игру) ----
   G._input = input;
   G._weapons = WEAPONS;
+  G._effectiveSens = effectiveSens;
+  G._sensScreenScale = sensScreenScale;
   G._aiming = aiming;
   G._scopeDebug = function () {
     const p = G.me, w = currentWeapon();

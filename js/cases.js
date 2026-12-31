@@ -1,11 +1,11 @@
 /* ============================================================
    SHOOT'N'CATS — кейсы: покупка в инвентарь, шансы и рулетка.
-   Внутри — скины на пушки и на ножи (НОЖ / КОГТИ / КЕРАМБИТ).
+   Внутри — скины на пушки и на ножи (НОЖ / КОГТИ / КЕРАМБИТ / БАБОЧКА).
    ============================================================ */
 window.Cases = (function () {
   'use strict';
 
-  const KNIFE_IDS = ['knife', 'claws', 'karambit'];
+  const KNIFE_IDS = ['knife', 'claws', 'karambit', 'butterfly'];
   const STRIP_COUNT = 60;
   const WIN_INDEX = 54;
 
@@ -13,7 +13,7 @@ window.Cases = (function () {
     {
       id: 'fish', name: 'РЫБНЫЙ КЕЙС', tag: 'СТАРТОВЫЙ', price: 180,
       color: '#3fc9f2', accent: '#7fd4ff',
-      desc: 'Базовые стволы и первые ножи. Внутри скины на всё оружие, включая КОГТИ и КЕРАМБИТ.',
+      desc: 'Базовые стволы и первые ножи. Внутри скины на всё оружие, включая КОГТИ, КЕРАМБИТ и БАБОЧКУ.',
       knifeChance: 0.05, stChance: 0.10,
       gunWeights: { common: 54, uncommon: 28, rare: 13, epic: 4, legendary: 1 },
       knifeWeights: { common: 26, uncommon: 30, rare: 26, epic: 13, legendary: 4, arcane: 1 }
@@ -29,7 +29,7 @@ window.Cases = (function () {
     {
       id: 'leviathan', name: 'КЕЙС ЛЕВИАФАНА', tag: 'ЭЛИТНЫЙ', price: 950,
       color: '#f2c94c', accent: '#ffd97a',
-      desc: 'Лучшие коллекции и максимальный шанс на нож: КОГТИ, КЕРАМБИТ или классический НОЖ.',
+      desc: 'Лучшие коллекции и максимальный шанс на нож: КОГТИ, КЕРАМБИТ, БАБОЧКА или классический НОЖ.',
       knifeChance: 0.12, stChance: 0.15,
       gunWeights: { common: 10, uncommon: 20, rare: 28, epic: 24, legendary: 12, arcane: 5, nameless: 1 },
       knifeWeights: { rare: 15, epic: 30, legendary: 28, arcane: 20, nameless: 7 }

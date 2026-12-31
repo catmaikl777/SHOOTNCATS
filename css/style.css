@@ -2188,3 +2188,38 @@ html.is-android .pp-overlay{
   .pp-name{font-size:17px}
   .pp-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+/* ================= ЧУВСТВИТЕЛЬНОСТЬ: ПОДСКАЗКА ================= */
+.set-sens-hint{font-size:8px;line-height:1.35;letter-spacing:.04em;color:#8e948d;margin:-2px 0 4px;text-align:left}
+
+/* ================= КОМПАКТНЫЙ HUD НА МАЛЕНЬКИХ ЭКРАНАХ =================
+   Портретные телефоны (ширина ≤480 px) и альбомные (высота ≤430 px):
+   верхняя панель, радар, нижний левый блок, сенсорные кнопки и стик
+   ужимаются, чтобы не занимать половину экрана. */
+@media (max-width:480px), (max-height:430px){
+  .tbtn{transform:scale(.86)}
+  .tbtn:active,.tbtn.held{transform:scale(.81)}
+  #stickBase{transform:scale(.82)}
+  .hudbtn{width:26px;height:26px;top:calc(5px + env(safe-area-inset-top,0px));font-size:8px;border-radius:4px}
+  #btnPause{right:calc(5px + var(--safe-r))}
+  #btnVoice{right:calc(35px + var(--safe-r));min-width:26px;padding:0 4px;font-size:6px}
+  #radar{width:78px;height:78px;left:calc(5px + var(--safe-l));top:calc(5px + env(safe-area-inset-top,0px))}
+  #topbar{gap:2px;font-size:9px}
+  .tb-block{padding:2px 4px 3px;min-width:30px;border-radius:4px}
+  .tb-label{font-size:5px;letter-spacing:.03em}
+  #scoreVal,#timerVal{font-size:11px}
+  #roundVal,#teamVal{font-size:10px}
+  .tb-right{min-width:34px}
+  .fps,.net-ok,.net-bad,.net-wait{font-size:6.5px}
+  .tb-money{min-width:36px}
+  .tb-money #moneyVal{font-size:10px}
+  #killfeed{top:calc(36px + env(safe-area-inset-top,0px));right:calc(6px + var(--safe-r));font-size:9px}
+  #chatLog{bottom:calc(66px + var(--safe-b));font-size:9.5px}
+  #bottomLeft{transform:scale(.74);transform-origin:bottom left;left:calc(5px + var(--safe-l));bottom:calc(5px + var(--safe-b))}
+}
+@media (max-width:480px){
+  #topbar{top:calc(88px + env(safe-area-inset-top,0px))}
+}
+@media (min-width:481px) and (max-height:430px){
+  #topbar{top:calc(4px + env(safe-area-inset-top,0px))}
+}
