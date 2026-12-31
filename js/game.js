@@ -270,6 +270,44 @@
   const JUMP_V = 8.6;
 
   // ============================================================
+  //  МОДИФИКАТОРЫ БОЯ (включает только хост в лобби)
+  // ============================================================
+  const MODIFIERS = [
+    { id: 'jump', name: 'ПРЫЖОК', sub: '×1.5' },
+    { id: 'hp', name: 'ЗДОРОВЬЕ', sub: '200 HP' },
+    { id: 'ammo', name: 'ПАТРОНЫ', sub: 'магазин ×2' },
+    { id: 'money', name: 'ДЕНЬГИ', sub: 'старт $4000' },
+    { id: 'nades', name: 'ГРАНАТЫ', sub: 'бесконечные' },
+    { id: 'speed', name: 'СКОРОСТЬ', sub: '×1.35' }
+  ];
+  function modsList(mods) {
+    const out = [];
+    MODIFIERS.forEach(function (m) { if (mods && mods[m.id]) out.push(m.id); });
+    return out;
+  }
+  function modsParse(src) {
+    const out = {};
+    if (!src) return out;
+    const arr = Array.isArray(src) ? src : Object.keys(src).filter(function (k) { return src[k]; });
+    MODIFIERS.forEach(function (m) { if (arr.indexOf(m.id) >= 0) out[m.id] = 1; });
+    return out;
+  }
+  function modOn(id) { return !!(G && G.mods && G.mods[id]); }
+  function modsActive() {
+    if (!G || !G.mods) return false;
+    for (const k in G.mods) if (G.mods[k]) return true;
+    return false;
+  }
+  function roomModsActive() {
+    if (!G || !G.roomMods) return false;
+    for (const k in G.roomMods) if (G.roomMods[k]) return true;
+    return false;
+  }
+  function maxHp() { return modOn('hp') ? 200 : 100; }
+  function magOf(w) { return (w && w.mag) ? Math.max(1, Math.round(w.mag * (modOn('ammo') ? 2 : 1))) : 1; }
+  function reserveOf(w) { return (w && w.reserve) ? Math.round(w.reserve * (modOn('ammo') ? 2 : 1)) : 0; }
+
+  // ============================================================
   //  СОСТОЯНИЕ
   // ============================================================
   const G = {
@@ -297,6 +335,8 @@
     endT: 0,
     gameMode: 'dm',
     roomMode: null,
+    roomMods: {},               // выбранные модификаторы в лобби (меняет только хост)
+    mods: {},                   // снимок модификаторов текущего матча
     bomb: null,
     teamWins: { atk: 0, def: 0 },
     scoped: false,
@@ -833,7 +873,7 @@
     // смотрим в сторону центра карты
     p.yaw = Math.atan2(s.x, s.z);
     p.pitch = 0;
-    p.hp = 100;
+    p.hp = maxHp();
     p.dead = false;
     p.deathT = 0;
     p.blindT = 0;
@@ -846,8 +886,8 @@
     p.hurtT = 0; p.hurtSide = 1;
     for (const k in p.weapons) {
       if (!WEAPONS[k]) continue;
-      p.weapons[k].ammo = WEAPONS[k].mag;
-      p.weapons[k].reserve = WEAPONS[k].reserve;
+      p.weapons[k].ammo = magOf(WEAPONS[k]);
+      p.weapons[k].reserve = reserveOf(WEAPONS[k]);
     }
     if (p.primary && ownsWeapon(p, p.primary)) p.weapon = p.primary;
     else if (p.secondary && ownsWeapon(p, p.secondary)) p.weapon = p.secondary;
@@ -1086,6 +1126,7 @@
     if (wl > 1) { wx /= wl; wz /= wl; }
 
     let speed = p.crouch ? 2.35 : 5.35;
+    if (modOn('speed')) speed *= 1.35;
     const wMove = WEAPONS[p.weapon] ? (WEAPONS[p.weapon].moveMul || 1) : 1;
     speed *= wMove;
     if (p.phaseFreeze) speed = 0;
@@ -1112,7 +1153,7 @@
       G.jumpBuf = Math.max(0, (G.jumpBuf || 0) - dt);
     }
     if (G.jumpBuf > 0 && G.coyote > 0) {
-      p.vel.y = JUMP_V;
+      p.vel.y = JUMP_V * (modOn('jump') ? 1.5 : 1);
       p.onGround = false;
       G.coyote = 0;
       G.jumpBuf = 0;
@@ -1220,13 +1261,14 @@
     p.secondary = DEFAULT_PISTOL;
     p.primary = DEFAULT_PRIMARY;
     p.weapons = Object.assign({
-      pistol: { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve }
+      pistol: { ammo: magOf(WEAPONS.pistol), reserve: reserveOf(WEAPONS.pistol) }
     }, knifeState());
     p.weapon = DEFAULT_PISTOL;
     p.reloading = 0;
     p.nextShot = 0;
     p.fireLatch = false;
     p.nadeType = null; p.nadeCount = 0; p._prevWeapon = null;
+    if (modOn('nades')) { p.nadeType = 'he'; p.nadeCount = 1; }
   }
 
   // пополнить патроны и сохранить купленное между раундами
@@ -1242,24 +1284,25 @@
     for (const k in p.weapons) {
       const w = WEAPONS[k];
       if (!w) continue;
-      p.weapons[k].ammo = w.mag;
-      p.weapons[k].reserve = w.reserve;
+      p.weapons[k].ammo = magOf(w);
+      p.weapons[k].reserve = reserveOf(w);
     }
     if (p.primary && !ownsWeapon(p, p.primary)) p.primary = null;
     if (!p.secondary || !ownsWeapon(p, p.secondary)) {
       p.secondary = DEFAULT_PISTOL;
       if (p.owned.indexOf(DEFAULT_PISTOL) < 0) p.owned.push(DEFAULT_PISTOL);
-      if (!p.weapons[DEFAULT_PISTOL]) p.weapons[DEFAULT_PISTOL] = { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve };
+      if (!p.weapons[DEFAULT_PISTOL]) p.weapons[DEFAULT_PISTOL] = { ammo: magOf(WEAPONS.pistol), reserve: reserveOf(WEAPONS.pistol) };
     }
     for (const id in p.weapons) {
       if (!WEAPONS[id] || WEAPONS[id].slot === 'knife') continue;
-      if (!p.weapons[id]) p.weapons[id] = { ammo: WEAPONS[id].mag, reserve: WEAPONS[id].reserve };
+      if (!p.weapons[id]) p.weapons[id] = { ammo: magOf(WEAPONS[id]), reserve: reserveOf(WEAPONS[id]) };
     }
     p.weapon = p.primary || p.secondary || DEFAULT_PISTOL;
     p.reloading = 0;
     p.nextShot = 0;
     p.fireLatch = false;
-    if (p.nadeType) p.nadeCount = 1;
+    if (modOn('nades')) { p.nadeType = p.nadeType || 'he'; p.nadeCount = 1; }
+    else if (p.nadeType) p.nadeCount = 1;
   }
   // ============================================================
   //  ОРУЖИЕ НА ЗЕМЛЕ: ВЫПАДЕНИЕ И ПОДБОР
@@ -1432,7 +1475,7 @@
     if (!p.secondary) p.secondary = DEFAULT_PISTOL;
     if (p.owned.indexOf(DEFAULT_PISTOL) < 0) {
       p.owned.push(DEFAULT_PISTOL);
-      p.weapons[DEFAULT_PISTOL] = { ammo: WEAPONS.pistol.mag, reserve: WEAPONS.pistol.reserve };
+      p.weapons[DEFAULT_PISTOL] = { ammo: magOf(WEAPONS.pistol), reserve: reserveOf(WEAPONS.pistol) };
     }
     p.weapon = p.primary || p.secondary || p.knife || 'knife';
     if (p.isMe) {
@@ -1556,7 +1599,7 @@
     if (!w) return false;
     if (ownsWeapon(p, id)) return false;
     p.owned.push(id);
-    p.weapons[id] = { ammo: w.mag, reserve: w.reserve };
+    p.weapons[id] = { ammo: magOf(w), reserve: reserveOf(w) };
     if (w.slot === 'primary') p.primary = id;
     if (w.slot === 'secondary') p.secondary = id;
     if (w.slot === 'knife' && p.isMe) p.knife = activeKnifeId(p);
@@ -1593,7 +1636,7 @@
     if (!w || w.throwable || w.melee) return;
     const st = p.weapons[p.weapon];
     if (p.reloading > 0) return;
-    if (st.ammo >= w.mag) return;
+    if (st.ammo >= magOf(w)) return;
     // запас патронов (серые цифры) бесконечный — перезарядка доступна всегда
     G.vmInspectT = 0;
     p.reloading = w.reload;
@@ -1676,7 +1719,7 @@
         p.reloading = 0;
         const w = currentWeapon();
         const st = p.weapons[p.weapon];
-        st.ammo = w.mag;
+        st.ammo = magOf(w);
         updateAmmoHud();
       }
     }
@@ -1954,8 +1997,13 @@
   function throwGrenade(p, charge) {
     const type = p.nadeType || 'he';
     const g = GRENADES[type];
-    if (!g || !p.nadeCount) return;
-    p.nadeCount--;
+    if (!g) return;
+    if (!modOn('nades')) {
+      if (!p.nadeCount) return;
+      p.nadeCount--;
+    } else {
+      p.nadeCount = 1;
+    }
     p.nextShot = G.time + 0.6;
     // сила броска растёт от времени удержания: тап — почти перед собой, 3 сек — далеко
     const ch = Math.max(0, Math.min(NADE_CHARGE_MAX, charge || 0));
@@ -2496,7 +2544,7 @@
     addScore(p.id, p.name, 0, 1);
     p.deaths++;
     G.streak = 0; G.multiN = 0;
-    Profile.addDeath();
+    if (!modsActive()) Profile.addDeath();
     G.matchDeaths = (G.matchDeaths || 0) + 1;
     if (byId) addScore(byId, byName, 1, 0);
     addKillFeed(byName, p.name, p.weapon, head, false);
@@ -4715,9 +4763,20 @@
       }
       return;
     }
+    if (msg.t === 'mods') {
+      // модификаторы меняет только хост — принимаем лишь его подтверждение
+      if (msg.h) {
+        const next = modsParse(msg.m);
+        const changed = modsList(next).join(',') !== modsList(G.roomMods).join(',');
+        G.roomMods = next;
+        if (changed) renderLobbyMods();
+      }
+      return;
+    }
     if (msg.t === 'match') {
       if (msg.m && World.list.indexOf(msg.m) >= 0) G.roomMap = msg.m;
       if (msg.g) G.roomMode = msg.g;
+      if (msg.mods) G.roomMods = modsParse(msg.mods);
       if (msg.tm) applyTeams(msg.tm);
       if (G.state !== 'play') startMatch(true);
       else if (msg.tm) applyTeams(msg.tm);
@@ -4962,6 +5021,7 @@
   function onPeers(list) {
     if (G.state === 'lobby') {
       renderLobbyPlayers(list);
+      renderLobbyMods();
       if (list.length >= 2) maybeAutoStart();
     }
     // добавляем/убираем удалённых игроков
@@ -4996,9 +5056,10 @@
     if (w.throwable) {
       const gd = GRENADES[p.nadeType] || { name: 'ГРАНАТА' };
       dispName = gd.name;
-      el.ammoVal.textContent = p.nadeCount | 0;
+      const inf = modOn('nades');
+      el.ammoVal.textContent = inf ? '∞' : (p.nadeCount | 0);
       el.ammoRes.textContent = '';
-      el.ammoVal.classList.toggle('low', !p.nadeCount);
+      el.ammoVal.classList.toggle('low', !inf && !p.nadeCount);
     } else if (w.melee) {
       el.ammoVal.textContent = '∞';
       el.ammoRes.textContent = '';
@@ -5006,7 +5067,7 @@
     } else {
       el.ammoVal.textContent = st.ammo;
       el.ammoRes.textContent = '/ ∞';
-      el.ammoVal.classList.toggle('low', st.ammo <= Math.ceil(w.mag * 0.25));
+      el.ammoVal.classList.toggle('low', st.ammo <= Math.ceil(magOf(w) * 0.25));
     }
     el.weaponName.textContent = dispName;
     const sw = $('btnSwitch');
@@ -5094,16 +5155,17 @@
 
     grid.innerHTML = '';
     if (G.shopCat === 'nade') {
+      const inf = modOn('nades');
       Object.keys(GRENADES).forEach(function (id) {
         const g = GRENADES[id];
-        const have = G.me.nadeType === id && G.me.nadeCount > 0;
-        const poor = !have && (G.money || 0) < g.price;
+        const have = G.me.nadeType === id && (G.me.nadeCount > 0 || inf);
+        const poor = !have && !inf && (G.money || 0) < g.price;
         const b = document.createElement('button');
         b.className = 'wcard' + (have ? ' owned' : '') + (poor ? ' poor' : '');
         b.innerHTML =
           '<div class="wc-top"><span class="wc-name">' + esc(g.name) + '</span>' +
-          '<span class="wc-price">' + (have ? 'В РУКАХ' : ('$' + g.price)) + '</span></div>' +
-          '<div class="wc-type">ГРАНАТА · В БОЙ БЕРЁТСЯ ОДНА</div>' +
+          '<span class="wc-price">' + (have ? 'В РУКАХ' : (inf ? 'БЕСПЛАТНО' : ('$' + g.price))) + '</span></div>' +
+          '<div class="wc-type">' + (inf ? 'ГРАНАТА · БЕСКОНЕЧНО' : 'ГРАНАТА · В БОЙ БЕРЁТСЯ ОДНА') + '</div>' +
           '<div class="wc-type">' + esc(g.desc) + '</div>';
         b.addEventListener('click', function () { buyGrenade(id); });
         grid.appendChild(b);
@@ -5131,7 +5193,7 @@
       b.innerHTML =
         '<div class="wc-top"><span class="wc-name">' + esc(w.name) + '</span>' +
         '<span class="wc-price">' + priceLabel + '</span></div>' +
-        '<div class="wc-type">' + typeName + ' · ' + w.mag + ' патр. · ' + w.rpm + ' в/м' +
+        '<div class="wc-type">' + typeName + ' · ' + magOf(w) + ' патр. · ' + w.rpm + ' в/м' +
         (w.scope ? ' · ОПТИКА' : '') + '</div>' +
         '<div class="wc-stats">' + bar('УРОН', k.dmg) + bar('ТЕМП', k.rate) +
         bar('ТОЧНОСТЬ', k.acc) + bar('КОНТРОЛЬ', k.ctrl) + '</div>';
@@ -5174,7 +5236,7 @@
       if (oldId && oldId !== id) removeWeaponFromPlayer(p, oldId);
       if (!ownsWeapon(p, id)) giveWeapon(p, id);
       else {
-        p.weapons[id] = { ammo: w.mag, reserve: w.reserve };
+        p.weapons[id] = { ammo: magOf(w), reserve: reserveOf(w) };
         if (w.slot === 'primary') p.primary = id; else p.secondary = id;
       }
       equipWeapon(id);
@@ -5198,6 +5260,15 @@
     const g = GRENADES[id], p = G.me;
     if (!g || !p) return false;
     if (G.matchActive && G.phase !== 'buy') return false;
+    if (modOn('nades')) {
+      if (p.nadeType === id && p.nadeCount > 0) return false;
+      p.nadeType = id;
+      p.nadeCount = 1;
+      Snd.buy();
+      updateRoundHud();
+      renderShop();
+      return true;
+    }
     if (p.nadeType === id && p.nadeCount > 0) return false;
     if ((G.money || 0) < g.price) { shopDenied(); return false; }
     G.money -= g.price;
@@ -5470,7 +5541,8 @@
     if (G._hpDrawn !== hpR) { G._hpDrawn = hpR; drawHealthBar(p.hp); }
 
     // низкое здоровье: пульсирующая виньетка и сердцебиение
-    const lowK = (!p.dead && p.hp <= 35) ? Math.max(0, Math.min(1, (35 - p.hp) / 30)) : 0;
+    const lowT = maxHp() * 0.35;
+    const lowK = (!p.dead && p.hp <= lowT) ? Math.max(0, Math.min(1, (lowT - p.hp) / (maxHp() * 0.3))) : 0;
     const vg = $('vignette');
     if (vg) {
       setCls(vg, 'low', lowK > 0);
@@ -5610,8 +5682,9 @@
     x.closePath(); x.fill();
 
     // заполнение
-    const k = Math.max(0, Math.min(1, hp / 100));
-    const col = hp > 60 ? '#7fe0a0' : hp > 30 ? '#ffcc55' : '#ff5a45';
+    const mhp = maxHp();
+    const k = Math.max(0, Math.min(1, hp / mhp));
+    const col = k > 0.6 ? '#7fe0a0' : k > 0.3 ? '#ffcc55' : '#ff5a45';
     x.fillStyle = col;
     x.globalAlpha = 0.95;
     x.fillRect(ox, oy + 3, (w - 4) * k, h - 6);
@@ -5820,6 +5893,12 @@
 
   function awardKillXp(head) {
     const base = 100 + (head ? 50 : 0);
+    // матч с модификаторами: без рейтинга, XP и заданий
+    if (modsActive()) {
+      G.matchKills = (G.matchKills || 0) + 1;
+      if (head) G.matchHeadshots = (G.matchHeadshots || 0) + 1;
+      return;
+    }
     Profile.addKill(head);
     if (window.Missions) {
       const mdone = Missions.onKill(head);
@@ -6037,7 +6116,9 @@
     G.roundWins = 0;
     G.roundLoses = 0;
     G.roundLog = [];
-    G.money = START_MONEY;
+    // снимок модификаторов на матч: в тренировке их нет, в онлайне — выбор хоста в лобби
+    G.mods = (G.mode === 'online') ? modsParse(modsList(G.roomMods)) : {};
+    G.money = START_MONEY * (modOn('money') ? 5 : 1);
     G.drops = [];
     G.dropSeq = 0;
     G.nearDrop = null;
@@ -6076,7 +6157,7 @@
     if (G.mode !== 'online' || isHost()) {
       assignTeams();
       if (G.mode === 'online' && !fromNet) {
-        Net.send({ t: 'match', m: pickMap(), g: G.gameMode, tm: teamsPayload() });
+        Net.send({ t: 'match', m: pickMap(), g: G.gameMode, tm: teamsPayload(), mods: modsList(G.roomMods) });
       }
     } else {
       if (G.teamMap && Object.keys(G.teamMap).length) applyTeams(G.teamMap);
@@ -6085,6 +6166,7 @@
     startRound(1, fromNet);
     buildViewmodel();
     updateAmmoHud();
+    if (modsActive()) showKillBanner('МОДИФИКАТОРЫ · БЕЗ РЕЙТИНГА', 'mission', 1500);
   }
 
   function startRound(n, fromNet) {
@@ -7406,7 +7488,7 @@
       if (!p || p.dead) return;
       const w = currentWeapon();
       const st = p.weapons[p.weapon] || { ammo: 0, reserve: 0 };
-      if (!w.melee && p.reloading <= 0 && st.ammo < w.mag && st.reserve > 0) {
+      if (!w.melee && p.reloading <= 0 && st.ammo < magOf(w) && st.reserve > 0) {
         startReload();
       } else {
         startInspect();
@@ -8004,6 +8086,46 @@
     renderLobbyModePick();
     if (broadcast && G.mode === 'online') {
       Net.send({ t: 'mode', m: G.roomMode, h: (Net.isHost && Net.isHost()) ? 1 : 0 });
+    }
+  }
+
+  function renderLobbyMods() {
+    const box = $('lobbyModsPick');
+    if (!box) return;
+    const host = isHost();
+    const cur = G.roomMods || {};
+    box.innerHTML = '';
+    MODIFIERS.forEach(function (m) {
+      const b = document.createElement('button');
+      const on = !!cur[m.id];
+      b.className = 'chip' + (on ? ' on' : '') + (host ? '' : ' locked');
+      b.innerHTML = esc(m.name) + '<small>' + esc(m.sub) + '</small>';
+      b.addEventListener('click', function () {
+        if (!isHost()) {
+          if (window.Snd) Snd.ui();
+          b.classList.remove('deny');
+          void b.offsetWidth;
+          b.classList.add('deny');
+          return;
+        }
+        Snd.resume(); Snd.ui();
+        setRoomMod(m.id, !on);
+      });
+      box.appendChild(b);
+    });
+    const hint = $('lobbyModsHint');
+    if (hint) hint.textContent = host ? '— вы хост' : '— только хост';
+    const note = $('lobbyModsNote');
+    if (note) note.classList.toggle('hidden', !roomModsActive());
+  }
+
+  function setRoomMod(id, on) {
+    if (!isHost()) return;
+    if (!G.roomMods) G.roomMods = {};
+    if (on) G.roomMods[id] = 1; else delete G.roomMods[id];
+    renderLobbyMods();
+    if (G.mode === 'online') {
+      Net.send({ t: 'mods', m: modsList(G.roomMods), h: 1 });
     }
   }
   function renderMapPick() {
@@ -8768,10 +8890,11 @@
 
   function showSummary(won) {
     if (G.state === 'summary') return;
-    const bonus = 200 + (won ? 150 : 0);
-    const totalXp = (G.matchXp || 0) + bonus;
-    const xpRes = Profile.addXp(bonus);
-    const matchGain = Profile.addMatch(won, G.matchKills || 0, {
+    const noRank = modsActive();
+    const bonus = noRank ? 0 : 200 + (won ? 150 : 0);
+    const totalXp = noRank ? 0 : (G.matchXp || 0) + bonus;
+    const xpRes = noRank ? { fish: 0, leveled: false } : Profile.addXp(bonus);
+    const matchGain = noRank ? { fish: 0 } : Profile.addMatch(won, G.matchKills || 0, {
       deaths: G.matchDeaths || 0,
       headshots: G.matchHeadshots || 0,
       xp: totalXp,
@@ -8783,15 +8906,16 @@
     });
     if (window.Social && Social.refreshProfile) Social.refreshProfile();
     G._missionDone = 0;
-    if (window.Missions) {
+    if (!noRank && window.Missions) {
       const mdone = Missions.onMatch(!!won);
       G._missionDone = mdone && mdone.length ? mdone.length : 0;
     }
-    const fishGain = (matchGain.fish || 0) + (xpRes.fish || 0);
+    const fishGain = noRank ? 0 : (matchGain.fish || 0) + (xpRes.fish || 0);
     const li = Profile.levelInfo();
 
     $('sumTitle').textContent = won ? 'ПОБЕДА' : 'МАТЧ ЗАВЕРШЁН';
     $('sumStats').innerHTML =
+      (noRank ? '<div>РЕЙТИНГ<b>БЕЗ РЕЙТИНГА</b></div>' : '') +
       '<div>УБИЙСТВA<b>' + (G.matchKills || 0) + '</b></div>' +
       '<div>СМЕРТИ<b>' + (G.matchDeaths || 0) + '</b></div>' +
       '<div>РЫБКИ<b>+' + fishGain + '</b></div>' +
@@ -8799,9 +8923,11 @@
       '<div>РАУНДЫ<b>' + (G.roundWins || 0) + ' / ' + (G.roundLoses || 0) + '</b></div>' +
       '<div>K/D<b>' + ((G.matchDeaths || 0) ? ((G.matchKills || 0) / G.matchDeaths).toFixed(2) : (G.matchKills || 0)) + '</b></div>' +
       (G._missionDone ? '<div>ЗАДАНИЯ<b>ВЫПОЛНЕНО ' + G._missionDone + '</b></div>' : '');
-    $('sumXp').textContent = '+' + totalXp + ' XP';
+    $('sumXp').textContent = noRank ? 'БЕЗ РЕЙТИНГА' : '+' + totalXp + ' XP';
     $('sumFill').style.width = Math.round(li.pct * 100) + '%';
-    $('sumLevel').textContent = 'УРОВЕНЬ ' + li.level + ' · ' + li.inLevel + ' / ' + li.need;
+    $('sumLevel').textContent = noRank
+      ? 'МОДИФИКАТОРЫ · XP И РЫБКИ НЕ НАЧИСЛЕНЫ'
+      : 'УРОВЕНЬ ' + li.level + ' · ' + li.inLevel + ' / ' + li.need;
 
     stopLobbyTicker();
     cancelAutoStart();
@@ -8847,6 +8973,7 @@
         if (!G.roomMap) G.roomMap = mapForRoom(Net.room || 'ROOM');
         Net.send({ t: 'map', m: G.roomMap, h: 1 });
         Net.send({ t: 'mode', m: G.roomMode || Profile.data.mode || 'dm', h: 1 });
+        Net.send({ t: 'mods', m: modsList(G.roomMods), h: 1 });
       }
       if (G.searchDone && lobbyBombMode() && !bombSquadOk(n)) setLobbyStatus(lobbySquadStatus(n), 'bad');
       else if (G.searchDone && n >= 2 && window.RTC && !RTC.ready) setLobbyStatus('Комната ' + Net.room + ' · настраиваем канал со всеми игроками…', 'wait');
@@ -8876,6 +9003,7 @@
     G.quickMatch = false;
     G.searchDone = true;
     G.roomMap = null;
+    G.roomMods = {};
     cancelAutoStart();
     showScreen('lobby');
     $('lobbyTitle').textContent = 'ЛОББИ';
@@ -8887,6 +9015,7 @@
     updateLobbyMap();
     renderLobbyMapPick();
     renderLobbyModePick();
+    renderLobbyMods();
     lobbyHandlers();
     Net.connect(code, G.me.name);
     startLobbyTicker();
@@ -8943,10 +9072,12 @@
     G.searchDone = false;
     G.roomMap = (Profile.data.map && Profile.data.map !== 'auto') ? Profile.data.map : null;
     G.roomMode = Profile.data.mode === 'bomb' ? 'bomb' : 'dm';
+    G.roomMods = {};
     cancelAutoStart();
     showScreen('lobby');
     renderLobbyMapPick();
     renderLobbyModePick();
+    renderLobbyMods();
     $('lobbyTitle').textContent = 'ПОДБОР МАТЧА';
     $('roomCode').textContent = '···';
     $('playerList').innerHTML = '';
