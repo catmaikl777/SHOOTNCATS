@@ -35,16 +35,23 @@ window.RTC = (function () {
   const STUCK_MS = 20000;
   const EARLY_ICE_TTL = 15000;
   const EARLY_ICE_MAX = 24;
-  // Если прямой P2P-канал не открылся за это время, игровые сообщения идут
-  // через бесплатный резервный релей Firebase Realtime Database.
-  const FALLBACK_MS = 4500;
+  // Если прямой P2P-канал не открылся за это время, включается резервный релей.
+  // 9 с дают медленному NAT шанс собрать ICE-кандидатов и открыть прямой канал;
+  // после включения релея попытки P2P продолжаются в фоне (см. STUCK_MS).
+  const FALLBACK_MS = 9000;
   const FORCE_RELAY = (function () {
     try { return /[?&]relay=1(?:&|$)/.test(String(location.search || '')); } catch (e) { return false; }
   })();
 
   const ICE = {
     iceServers: [
+      // Cloudflare и Google отдают и IPv4, и IPv6-адреса: прямой канал чаще
+      // получается, даже если у одного из игроков IPv4 спрятан за CGNAT.
       { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      // Российский STUN — на случай, если зарубежные недоступны
       { urls: 'stun:stun.sipnet.ru:3478' }
     ],
     iceCandidatePoolSize: 1
@@ -70,6 +77,7 @@ window.RTC = (function () {
   let relayWsAt = 0;
   let relayRtt = 0;
   let relayPingAt = 0;
+  let relayBest = ''; // выбранный по RTT резервный релей: 'ws' | 'fb'
   let relayUrlIdx = 0; // индекс текущего адреса из WS_RELAY_URLS
   const rttList = [];
   const stats = { sent: 0, recv: 0, dropped: 0, queued: 0, relayed: 0, rtt: 0, raw: 0, jitter: 0, ok: false };
@@ -116,6 +124,31 @@ window.RTC = (function () {
     return relayWsConnected() || fbRelayAvailable();
   }
 
+  // RTT резервного релея Firebase RTDB (net-fb.js меряет его по ping/pong)
+  function fbRelayRtt() {
+    try {
+      const r = window.Net && window.Net.rtt;
+      return (r && isFinite(r) && r > 0) ? Number(r) : 0;
+    } catch (e) { return 0; }
+  }
+
+  // Какой релей сейчас быстрее: WebSocket-релей ('ws') или Firebase RTDB ('fb').
+  // Пока RTT WebSocket неизвестен, предпочитаем его — обычно он заметно быстрее.
+  // Переключаемся только при существенной разнице (запас 25% + 10 мс),
+  // чтобы случайный всплеск не вызывал постоянную смену транспорта.
+  function pickRelay() {
+    const wsOk = relayWsConnected();
+    const fbOk = fbRelayAvailable();
+    if (wsOk && !fbOk) return 'ws';
+    if (!wsOk && fbOk) return 'fb';
+    if (!wsOk && !fbOk) return '';
+    const w = relayRtt || 0;
+    const f = fbRelayRtt();
+    if (!w || !f) return 'ws';
+    if (relayBest === 'fb') return (w * 1.25 + 10 < f) ? 'ws' : 'fb';
+    return (f * 1.25 + 10 < w) ? 'fb' : 'ws';
+  }
+
   function closeRelayWs() {
     const ws = relayWs;
     relayWs = null;
@@ -123,6 +156,7 @@ window.RTC = (function () {
     relayWsAt = 0;
     relayRtt = 0;
     relayPingAt = 0;
+    relayBest = '';
     if (ws) {
       try { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); } catch (e) { }
     }
@@ -150,8 +184,8 @@ window.RTC = (function () {
     return WS_RELAY_URLS[relayUrlIdx % WS_RELAY_URLS.length] || WS_RELAY_URLS[0];
   }
 
-  // Ошибка/таймаут/обрыв текущего релея: сразу переключаемся на следующий
-  // адрес из списка (Serv00 → Layero → Serv00…) и пробуем переподключиться.
+  // Ошибка/таймаут/обрыв текущего релея: переключаемся на следующий
+  // адрес из списка и пробуем переподключиться.
   function failoverRelay(ws, delayMs) {
     if (relayWs !== ws) return;
     try { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; } catch (e) { }
@@ -394,6 +428,7 @@ window.RTC = (function () {
     closeRelayWs();
     relayUrlIdx = 0;
     relayWsNextTry = 0;
+    relayBest = '';
     stats.ok = false;
   }
 
@@ -728,6 +763,9 @@ window.RTC = (function () {
     if (!enabled) return;
     dropStalePending();
     const now = Date.now();
+    // выбор резервного релея по RTT (с гистерезисом)
+    const chosen = pickRelay();
+    if (chosen) relayBest = chosen;
     // включаем бесплатный релей, если прямой канал так и не открылся
     if (relayAvailable()) {
       const ids = others();
@@ -768,6 +806,32 @@ window.RTC = (function () {
     });
   }
 
+  // Отправка игрового сообщения через резервный релей, выбранный по RTT.
+  // Если выбранный транспорт недоступен или дал сбой — сразу пробуем второй.
+  function sendViaRelay(obj) {
+    const pick = pickRelay();
+    if (!pick) return false;
+    const text = JSON.stringify(obj);
+    if (pick === 'ws') {
+      if (relayWsConnected()) {
+        try { relayWs.send(text); stats.relayed++; return true; }
+        catch (e) { failoverRelay(relayWs, 400); }
+      }
+      if (fbRelayAvailable()) {
+        try { if (origSend(obj)) { stats.relayed++; return true; } } catch (e) { }
+      }
+      return false;
+    }
+    if (fbRelayAvailable()) {
+      try { if (origSend(obj)) { stats.relayed++; return true; } } catch (e) { }
+    }
+    if (relayWsConnected()) {
+      try { relayWs.send(text); stats.relayed++; return true; }
+      catch (e) { failoverRelay(relayWs, 400); }
+    }
+    return false;
+  }
+
   // ---------- патч Net ----------
   // транспорт выбирается позже, в boot(), поэтому патчим тот объект,
   // который сейчас лежит в window.Net, и следим за подменой
@@ -796,27 +860,10 @@ window.RTC = (function () {
       obj.ts = Date.now();
       obj._m = ++seq;
       // Сначала пробуем прямой P2P-канал. Если хотя бы с одним игроком
-      // P2P не поднялся, дублируем сообщение через резервный серверный релей.
+      // P2P не поднялся, отправляем через резервный релей, который сейчас быстрее по RTT.
       const r = channelSend(obj);
       let relayed = false;
-      if (relayNeeded()) {
-        // быстрый путь — WebSocket-релей: сначала Serv00, при ошибке Layero
-        if (relayWsConnected()) {
-          try {
-            relayWs.send(JSON.stringify(obj));
-            stats.relayed++;
-            relayed = true;
-          } catch (e) {
-            failoverRelay(relayWs, 400);
-          }
-        }
-        // страховка/резерв — Firebase RTDB (и дубль-доставка на случай обрыва WS)
-        if (fbRelayAvailable()) {
-          try {
-            if (origSend(obj)) { stats.relayed++; relayed = true; }
-          } catch (e) { }
-        }
-      }
+      if (relayNeeded()) relayed = sendViaRelay(obj);
       return r.sent > 0 || r.queued > 0 || relayed;
     };
 
@@ -840,10 +887,18 @@ window.RTC = (function () {
     get active() { return active(); },
     get ready() { return ready(); },
     get relay() { return relayNeeded(); },
-    get relayRtt() { return relayWsConnected() ? relayRtt : 0; },
-    get relayKind() { return relayNeeded() ? (relayWsConnected() ? 'ws' : 'firebase') : ''; },
+    get relayRtt() {
+      if (!relayNeeded()) return 0;
+      if (pickRelay() === 'fb') return Math.round(fbRelayRtt());
+      return relayWsConnected() ? Math.round(relayRtt) : 0;
+    },
+    get relayKind() {
+      if (!relayNeeded()) return '';
+      return pickRelay() === 'fb' ? 'firebase' : 'ws';
+    },
     get relayUrl() { return relayWsConnected() ? relayUrlNow() : ''; },
     get relayName() {
+      if (relayNeeded() && pickRelay() === 'fb') return 'firebase';
       if (!relayWsConnected()) return '';
       const u = relayUrlNow();
       if (u.indexOf('serv00') >= 0) return 'serv00';
@@ -863,7 +918,7 @@ window.RTC = (function () {
           fast: e.dcFast ? e.dcFast.readyState : 'none',
           pc: e.pc ? e.pc.connectionState : 'none',
           relay: relayFallback.has(id),
-          relayKind: relayWsConnected() ? 'ws' : 'firebase'
+          relayKind: relayFallback.has(id) ? (pickRelay() === 'fb' ? 'firebase' : 'ws') : ''
         });
       });
       return out;
