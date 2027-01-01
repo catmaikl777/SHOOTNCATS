@@ -47,6 +47,51 @@ window.Snd = (function () {
     rocket: { crack: 1500, body: 420, boom: 46, punch: 2.2, len: 0.5, mech: 800, tail: 0.6, loud: 1.25 }
   };
 
+  // Класс ствола по id оружия — тот же, что VM_CLASS в game.js: по нему звуки
+  // перезарядки/осмотра/доставания синхронизируются с фазами анимаций.
+  const GUN_CLASS = {
+    pistol: 'pistol', groza: 'pistol', hornet: 'pistol', whirlwind: 'revolver',
+    smg: 'smg', ak: 'ak', lynx: 'm4', harpoon: 'bullpup',
+    vyuga: 'lmg', scythe: 'lmg', moloch: 'lmg',
+    korshun: 'boltsniper', needle: 'boltsniper', taifun: 'semisniper',
+    duplet: 'double', shotgun: 'pump', bars: 'autoshotgun',
+    grom: 'gl', kope: 'rpg', bazooka: 'rpg'
+  };
+  function gunClass(kind) {
+    if (!kind) return '';
+    if (kind === 'grenade') return 'nade';
+    if (kind === 'knife' || kind === 'claws' || kind === 'karambit' || kind === 'butterfly') return 'melee';
+    if (GUN_CLASS[kind]) return GUN_CLASS[kind];
+    if (kind === 'sniper') return 'boltsniper';
+    if (kind === 'rifle') return 'ak';
+    if (kind === 'shotgun') return 'pump';
+    if (kind === 'lmg' || kind === 'pistol' || kind === 'revolver' || kind === 'smg' || kind === 'rocket') return kind;
+    return 'm4';
+  }
+
+  // Тонкий металлический стук затвора/частей после выстрела: у каждого класса
+  // своя высота, громкость и задержка, чтобы стволы звучали различимо
+  const SHOT_CLINK = {
+    pistol: { f: 2450, peak: 0.05, dur: 0.05, delay: 0.05 },
+    revolver: { f: 1550, peak: 0.048, dur: 0.06, delay: 0.06 },
+    smg: { f: 1950, peak: 0.05, dur: 0.05, delay: 0.045 },
+    ak: { f: 1600, peak: 0.062, dur: 0.055, delay: 0.055 },
+    m4: { f: 1720, peak: 0.058, dur: 0.055, delay: 0.05 },
+    bullpup: { f: 1580, peak: 0.058, dur: 0.055, delay: 0.055 },
+    lmg: { f: 1250, peak: 0.068, dur: 0.065, delay: 0.07 },
+    boltsniper: { f: 1450, peak: 0.072, dur: 0.07, delay: 0.075 },
+    semisniper: { f: 1380, peak: 0.066, dur: 0.065, delay: 0.065 },
+    pump: { f: 1180, peak: 0.072, dur: 0.07, delay: 0.11 },
+    double: { f: 1300, peak: 0.072, dur: 0.07, delay: 0.09 },
+    autoshotgun: { f: 1350, peak: 0.066, dur: 0.065, delay: 0.06 },
+    gl: { f: 1150, peak: 0.066, dur: 0.07, delay: 0.08 },
+    rpg: { f: 900, peak: 0.07, dur: 0.08, delay: 0.08 },
+    rifle: { f: 1600, peak: 0.06, dur: 0.055, delay: 0.055 },
+    sniper: { f: 1450, peak: 0.072, dur: 0.07, delay: 0.075 },
+    shotgun: { f: 1200, peak: 0.072, dur: 0.07, delay: 0.11 },
+    rocket: { f: 900, peak: 0.07, dur: 0.08, delay: 0.08 }
+  };
+
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
   // ограничитель полифонии: на телефоне десятки одновременных голосов
@@ -263,12 +308,13 @@ window.Snd = (function () {
   // ============================================================
   //  ВЫСТРЕЛ
   // ============================================================
-  function shot(kind, dist, pan, isLocal) {
+  function shot(kind, dist, pan, isLocal, weaponId) {
     if (!S.ready) return;
     if (!canPlay(24)) return;
     const ctx = S.ctx;
     dist = dist || 0;
     const cfg = SHOT[kind] || SHOT.rifle;
+    const cls = weaponId ? gunClass(weaponId) : (SHOT_CLINK[kind] ? kind : 'rifle');
     const delay = isLocal ? 0 : Math.min(dist / SPEED_OF_SOUND, 0.4);
     const t = now() + delay;
     const far = clamp((dist - 16) / 34, 0, 1);
@@ -276,7 +322,8 @@ window.Snd = (function () {
     const rate = 0.93 + Math.random() * 0.14;
 
     const out = ctx.createGain();
-    out.gain.value = distGain(dist) * (isLocal ? 1 : 0.95) * v;
+    // запас по громкости: пики одиночных выстрелов и очередей остаются ниже 1.0 (без клиппинга)
+    out.gain.value = distGain(dist) * (isLocal ? 1 : 0.95) * v * 0.83;
     const panNode = panner(pan);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
@@ -308,7 +355,7 @@ window.Snd = (function () {
       hp.type = 'highpass'; hp.frequency.value = cfg.crack * 1.15; hp.Q.value = 0.7;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(1.05, t + 0.0012);
+      g.gain.exponentialRampToValueAtTime(0.82, t + 0.0012);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03 + cfg.len * 0.1);
       n.connect(hp); hp.connect(g); g.connect(out);
     }
@@ -322,7 +369,7 @@ window.Snd = (function () {
       bp.frequency.exponentialRampToValueAtTime(clamp(cfg.body * 0.45, 120, 3000), t + cfg.len);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(1.0, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.82, t + 0.002);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.004 + cfg.len);
       n.connect(bp); bp.connect(g); g.connect(out);
     }
@@ -334,7 +381,7 @@ window.Snd = (function () {
       f.frequency.setValueAtTime(cfg.crack * 0.75, t);
       f.frequency.exponentialRampToValueAtTime(clamp(cfg.body * 0.7, 180, 2600), t + 0.14);
       const g = ctx.createGain();
-      env(g, t + 0.002, 0.003, cfg.len * 1.25, 0.55);
+      env(g, t + 0.002, 0.003, cfg.len * 1.25, 0.46);
       n.connect(f); f.connect(g); g.connect(out);
     }
     // 3) удар-пушка: сатурированный тон и низкий саб
@@ -344,7 +391,7 @@ window.Snd = (function () {
       o.frequency.setValueAtTime(cfg.boom * 1.8, t);
       o.frequency.exponentialRampToValueAtTime(Math.max(30, cfg.boom * 0.48), t + 0.12);
       const g = ctx.createGain();
-      env(g, t, 0.0015, 0.17, 0.62 * cfg.punch);
+      env(g, t, 0.0015, 0.17, 0.46 * cfg.punch);
       o.connect(g); g.connect(sat);
       o.start(t); o.stop(t + 0.4);
       const sub = ctx.createOscillator();
@@ -352,7 +399,7 @@ window.Snd = (function () {
       sub.frequency.setValueAtTime(cfg.boom * 0.8, t);
       sub.frequency.exponentialRampToValueAtTime(Math.max(26, cfg.boom * 0.33), t + 0.28);
       const sg = ctx.createGain();
-      env(sg, t, 0.004, 0.3, 0.46 * cfg.punch);
+      env(sg, t, 0.004, 0.3, 0.34 * cfg.punch);
       sub.connect(sg); sg.connect(out);
       sub.start(t); sub.stop(t + 0.5);
     }
@@ -365,7 +412,7 @@ window.Snd = (function () {
       f.frequency.setValueAtTime(clamp(cfg.body * 1.7, 200, 3600), t + dt);
       f.frequency.exponentialRampToValueAtTime(clamp(cfg.body * 0.75, 120, 1800), t + dt + 0.18);
       const g = ctx.createGain();
-      env(g, t + dt, 0.006, 0.2, 0.2 + far * 0.16);
+      env(g, t + dt, 0.006, 0.2, 0.17 + far * 0.14);
       n.connect(f); f.connect(g); g.connect(out);
     }
     // 5) лязг затвора: шумовой щелчок и две металлические моды
@@ -388,6 +435,14 @@ window.Snd = (function () {
         o.start(mt); o.stop(mt + 0.09);
       });
     }
+    // 5b) тихий металлический стук затвора/частей — «чуть-чуть железа»
+    {
+      const cl = SHOT_CLINK[cls];
+      if (cl) {
+        const mt = t + Math.max(cl.delay, mechOff) + Math.random() * 0.018;
+        metalClank(mt, cl.f * (0.94 + Math.random() * 0.12), cl.peak * (isLocal ? 1 : 0.65) * (1 + far * 0.25), cl.dur, 0.08, out, cleanup);
+      }
+    }
     // 6) хвост: гул, у далёких выстрелов длиннее и глуше
     {
       const tl = cfg.tail * (1 + far * 1.7);
@@ -397,7 +452,7 @@ window.Snd = (function () {
       f.frequency.setValueAtTime(clamp(cfg.body * 1.6, 260, 3800), t);
       f.frequency.exponentialRampToValueAtTime(clamp(cfg.body * 0.36, 130, 1400), t + tl);
       const g = ctx.createGain();
-      env(g, t + 0.01, 0.012, tl, (0.24 + 0.2 * far) * cfg.loud);
+      env(g, t + 0.01, 0.012, tl, (0.2 + 0.17 * far) * cfg.loud);
       n.connect(f); f.connect(g); g.connect(out);
     }
     // 7) эхо двора через постоянную линию задержки (в помещении тише)
@@ -408,20 +463,26 @@ window.Snd = (function () {
       es.connect(S.echoIn);
       cleanup.push(es);
     }
-    // 8) гильза: тонкий звон с двумя негармоническими призвуками
+    // 8) гильза: тонкий звон с негармоническими призвуками и вторым отскоком
     if (dist < 14 && kind !== 'rocket' && kind !== 'shotgun') {
       const ct = t + 0.13 + Math.random() * 0.07;
       const f = (kind === 'sniper' || kind === 'lmg' ? 1700 : 2500) + Math.random() * 1100;
-      [1, 1.52].forEach(function (r, i) {
-        const o = ctx.createOscillator();
-        o.type = 'sine';
-        o.frequency.setValueAtTime(f * r, ct);
-        o.frequency.exponentialRampToValueAtTime(f * r * 0.97, ct + 0.08);
-        const g = ctx.createGain();
-        env(g, ct, 0.001, i ? 0.04 : 0.085, i ? 0.025 : 0.045);
-        o.connect(g); g.connect(out);
-        o.start(ct); o.stop(ct + 0.14);
-      });
+      const bounces = [[0, 1], [0.085 + Math.random() * 0.05, 0.42]];
+      for (let bi = 0; bi < bounces.length; bi++) {
+        const bt = ct + bounces[bi][0];
+        const mul = bounces[bi][1];
+        [1, 1.52].forEach(function (r, i) {
+          const o = ctx.createOscillator();
+          o.type = 'sine';
+          const ff = f * (bi ? 1.07 : 1) * r;
+          o.frequency.setValueAtTime(ff, bt);
+          o.frequency.exponentialRampToValueAtTime(ff * 0.965, bt + 0.08);
+          const g = ctx.createGain();
+          env(g, bt, 0.001, (i ? 0.04 : 0.085) * (bi ? 0.7 : 1), (i ? 0.025 : 0.045) * mul);
+          o.connect(g); g.connect(out);
+          o.start(bt); o.stop(bt + 0.16);
+        });
+      }
     }
     release(cleanup, delay + cfg.tail * 2.2 + 1.4);
   }
@@ -603,61 +664,293 @@ window.Snd = (function () {
     release([p, g, bp, hp, bg], len + 0.5);
   }
 
-  function reload(kind) {
+  // металлический стук/звон: короткий шумовой щелчок + негармонические моды + «тук» корпуса
+  function metalClank(t, f, peak, dur, pan, destNode, cleanup) {
+    const ctx = S.ctx;
+    const created = [];
+    let outN = destNode || null;
+    if (!outN) {
+      outN = ctx.createGain();
+      outN.gain.value = 1;
+      const pn = panner(pan === undefined ? 0.1 : pan);
+      outN.connect(pn); pn.connect(S.master);
+      const rv = ctx.createGain();
+      rv.gain.value = 0.06 + S.wet * 0.12;
+      outN.connect(rv); rv.connect(S.revIn);
+      created.push(outN, pn, rv);
+    }
+    const d = Math.max(0.02, dur || 0.06);
+    // 1) шумовой щелчок металла
+    const n = noiseBurst(t, d + 0.03, 1.15 + Math.random() * 0.25);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = f * (1.55 + Math.random() * 0.35); bp.Q.value = 2.8;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = Math.max(320, f * 0.75);
+    const ng = ctx.createGain();
+    env(ng, t, 0.0006, Math.max(0.008, d * 0.55), peak * 0.5);
+    n.connect(bp); bp.connect(hp); hp.connect(ng); ng.connect(outN);
+    created.push(bp, hp, ng);
+    // 2) негармонические моды стали/латуни
+    const ratios = [1, 1.48, 2.11, 2.78, 3.47];
+    const amps = [0.36, 0.25, 0.15, 0.09, 0.05];
+    for (let i = 0; i < ratios.length; i++) {
+      const o = ctx.createOscillator();
+      o.type = i === 0 ? 'triangle' : 'sine';
+      const ff = f * ratios[i] * (0.985 + Math.random() * 0.03);
+      o.frequency.setValueAtTime(ff, t);
+      o.frequency.exponentialRampToValueAtTime(ff * 0.965, t + d * (1.1 - i * 0.12));
+      const og = ctx.createGain();
+      env(og, t, 0.0006, d * (1.1 - i * 0.16) * (0.85 + Math.random() * 0.3), peak * amps[i]);
+      o.connect(og); og.connect(outN);
+      o.start(t); o.stop(t + d * 2.2 + 0.06);
+      created.push(o, og);
+    }
+    // 3) короткий низкий «тук» — чтобы стук не был «пластиковым»
+    const b = ctx.createOscillator();
+    b.type = 'sine';
+    const bf = Math.max(85, f * 0.2);
+    b.frequency.setValueAtTime(bf, t);
+    b.frequency.exponentialRampToValueAtTime(Math.max(52, bf * 0.6), t + 0.05);
+    const bg = ctx.createGain();
+    env(bg, t, 0.001, 0.05, peak * 0.38);
+    b.connect(bg); bg.connect(outN);
+    b.start(t); b.stop(t + 0.11);
+    created.push(b, bg);
+    if (!destNode) release(created, d * 2.4 + 0.6);
+    else if (cleanup) for (let i = 0; i < created.length; i++) cleanup.push(created[i]);
+    else release(created, d * 2.4 + 0.6);
+  }
+
+  // тонкий звон гильзы/латуни: три негармонические моды
+  function brassPing(t, f, peak, pan, destNode, cleanup) {
+    const ctx = S.ctx;
+    const created = [];
+    let outN = destNode || null;
+    if (!outN) {
+      outN = ctx.createGain();
+      outN.gain.value = 1;
+      const pn = panner(pan === undefined ? 0.12 : pan);
+      outN.connect(pn); pn.connect(S.master);
+      const rv = ctx.createGain();
+      rv.gain.value = 0.05 + S.wet * 0.1;
+      outN.connect(rv); rv.connect(S.revIn);
+      created.push(outN, pn, rv);
+    }
+    const parts = [[1, 1.0, 0.09], [1.52, 0.62, 0.065], [2.07, 0.36, 0.045]];
+    for (let i = 0; i < parts.length; i++) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      const ff = f * parts[i][0] * (0.98 + Math.random() * 0.04);
+      o.frequency.setValueAtTime(ff, t);
+      o.frequency.exponentialRampToValueAtTime(ff * 0.955, t + parts[i][2] * 1.3);
+      const og = ctx.createGain();
+      env(og, t, 0.0008, parts[i][2], peak * parts[i][1]);
+      o.connect(og); og.connect(outN);
+      o.start(t); o.stop(t + 0.24);
+      created.push(o, og);
+    }
+    if (!destNode) release(created, 0.6);
+    else if (cleanup) for (let i = 0; i < created.length; i++) cleanup.push(created[i]);
+    else release(created, 0.6);
+  }
+
+  // Перезарядка: тайминги привязаны к фазам анимации (доли от dur = w.reload).
+  // У каждого класса свой рисунок: магазин, затвор, помпа, барабан, болт, ракета.
+  const RELOAD_DUR = {
+    pistol: 1.6, revolver: 2.0, gl: 4.5, smg: 1.95, ak: 2.35, m4: 2.15, bullpup: 2.5,
+    lmg: 3.8, boltsniper: 2.7, semisniper: 3.1, pump: 3.4, double: 3.0, autoshotgun: 3.0, rpg: 5.0
+  };
+  const RACK_STRONG = { ak: 1, lmg: 1, bullpup: 1, smg: 1 };
+  const MAG_FREQ = {
+    smg: 1900, ak: 1550, m4: 1700, bullpup: 1520, semisniper: 1450, autoshotgun: 1500, rifle: 1600
+  };
+
+  function reload(kind, dur) {
     if (!S.ready) return;
+    const cls = gunClass(kind);
+    const T = Math.max(0.35, Number(dur) > 0 ? Number(dur) : (RELOAD_DUR[cls] || 2.0));
     const t = now();
-    if (kind === 'pistol') {
-      click(t + 0.04, 2500, 0.3, 0.024, 0.12, 1.0, 0.18);
-      swish(t + 0.08, 0.17, 1500, 800, 0.09, 0.12, 1.3);
-      thump(t + 0.1, 170, 0.15, 0.06, 0.12);
-      swish(t + 0.32, 0.14, 850, 1500, 0.08, 0.12, 1.1);
-      click(t + 0.56, 1250, 0.32, 0.045, 0.12, 1.15, 0.6);
-      thump(t + 0.57, 130, 0.26, 0.07, 0.12);
-      swish(t + 0.83, 0.06, 2400, 1400, 0.06, 0.12, 1.5);
-      click(t + 0.85, 2700, 0.36, 0.028, 0.12, 1.0, 0.22);
-      click(t + 0.9, 1700, 0.2, 0.035, 0.12, 1.1, 0.12);
-    } else if (kind === 'shotgun' || kind === 'sniper') {
-      const reps = kind === 'shotgun' ? 3 : 1;
-      for (let i = 0; i < reps; i++) {
-        const b = t + 0.1 + i * 0.72;
-        swish(b, 0.12, 700, 1300, 0.08, 0.12, 1.2);
-        click(b + 0.04, 1750, 0.28, 0.035, 0.12, 1.0, 0.2);
-        thump(b + 0.16, 150, 0.2, 0.06, 0.12);
-        click(b + 0.16, 920, 0.3, 0.08, 0.12, 1.15, 0.45);
-        swish(b + 0.3, 0.09, 1500, 900, 0.07, 0.12, 1.4);
-        click(b + 0.34, 1450, 0.24, 0.045, 0.12, 1.1, 0.18);
+    const at = function (f) { return t + T * f; };
+    // металлические детали перезарядки чуть громче, чтобы читались на фоне боя
+    const sw = function (f, d, f0, f1, p, q) {
+      swish(at(f), d, f0, f1, (p === undefined ? 0.075 : p) * 1.25, 0.12, q || 1.1);
+    };
+    const ck = function (f, freq, p, len, ring, body, pan) {
+      click(at(f), freq, p * 1.55, len, pan === undefined ? 0.12 : pan, ring === undefined ? 1.0 : ring, body === undefined ? 0.25 : body);
+    };
+    const clk = function (f, freq, p, d, pan) {
+      metalClank(at(f), freq, p * 1.55, d, pan === undefined ? 0.1 : pan);
+    };
+    const th = function (f, freq, p, d) { thump(at(f), freq, p * 1.35, d, 0.1); };
+    const bp = function (f, freq, p) { brassPing(at(f), freq, p * 1.6, 0.12); };
+
+    if (cls === 'pistol') {
+      // скоба магазина, магазин вон, новый магазин, передёргивание затвора
+      ck(0.07, 2600, 0.18, 0.02, 1.0, 0.14);
+      sw(0.11, Math.min(0.16, T * 0.13), 1400, 800, 0.06);
+      clk(0.2, 1800, 0.11, 0.045, 0.12);
+      ck(0.26, 1500, 0.14, 0.04, 1.05, 0.22);
+      th(0.27, 170, 0.11, 0.05);
+      sw(0.44, Math.min(0.14, T * 0.11), 850, 1500, 0.06);
+      ck(0.54, 1250, 0.24, 0.045, 1.15, 0.55);
+      clk(0.54, 1700, 0.12, 0.05, 0.12);
+      th(0.55, 130, 0.16, 0.06);
+      ck(0.67, 2500, 0.24, 0.025, 1.0, 0.2);
+      clk(0.67, 2250, 0.13, 0.045, 0.12);
+      sw(0.7, 0.06, 2400, 1300, 0.05, 1.5);
+      ck(0.79, 1900, 0.26, 0.03, 1.05, 0.24);
+      clk(0.79, 1950, 0.16, 0.055, 0.12);
+      th(0.8, 140, 0.1, 0.045);
+      ck(0.87, 3200, 0.12, 0.018, 1.0, 0.1);
+    } else if (cls === 'revolver') {
+      // защёлка барабана, прокрутка с трещоткой, кистевой щелчок закрытия
+      ck(0.08, 2400, 0.18, 0.028, 1.0, 0.16);
+      sw(0.16, Math.min(0.34, T * 0.2), 900, 1500, 0.05, 1.2);
+      for (let i = 0; i < 5; i++) {
+        const f = 0.2 + i * 0.075;
+        ck(f, i % 2 ? 2300 : 2050, 0.15 - i * 0.012, 0.022, 1.0, 0.12);
+        if (i === 1 || i === 3) clk(f + 0.01, 1650, 0.06, 0.035);
       }
-      if (kind === 'sniper') {
-        swish(t + 1.36, 0.08, 1000, 2200, 0.08, 0.12, 1.5);
-        click(t + 1.42, 2200, 0.34, 0.04, 0.12, 1.0, 0.25);
-        click(t + 1.62, 2900, 0.32, 0.028, 0.12, 1.0, 0.22);
-        swish(t + 1.6, 0.08, 2600, 1300, 0.07, 0.12, 1.5);
-        click(t + 1.85, 1500, 0.28, 0.05, 0.12, 1.1, 0.4);
-        thump(t + 1.86, 140, 0.22, 0.06, 0.12);
+      clk(0.64, 1550, 0.19, 0.07);
+      ck(0.65, 1300, 0.2, 0.05, 1.1, 0.5);
+      th(0.66, 150, 0.14, 0.055);
+      ck(0.72, 2900, 0.18, 0.024, 1.0, 0.16);
+      ck(0.84, 2000, 0.11, 0.02, 1.0, 0.1);
+    } else if (cls === 'gl') {
+      ck(0.07, 1800, 0.2, 0.035, 1.0, 0.2);
+      sw(0.16, 0.34, 700, 1200, 0.06, 1.1);
+      for (let i = 0; i < 4; i++) {
+        const f = 0.19 + i * 0.105;
+        clk(f, i % 2 ? 1350 : 1150, 0.16, 0.055);
+        ck(f + 0.005, 1700, 0.14, 0.03, 1.0, 0.2);
       }
-    } else if (kind === 'lmg') {
-      click(t + 0.06, 2100, 0.3, 0.03, 0.08, 1.0, 0.3);
-      swish(t + 0.1, 0.3, 1200, 600, 0.08, 0.08, 1.0);
-      thump(t + 0.34, 120, 0.22, 0.08, 0.08);
-      click(t + 0.5, 980, 0.32, 0.08, 0.08, 1.1, 0.55);
-      swish(t + 0.9, 0.24, 900, 1400, 0.07, 0.08, 1.1);
-      thump(t + 1.16, 110, 0.24, 0.08, 0.08);
-      click(t + 1.2, 900, 0.3, 0.09, 0.08, 1.15, 0.5);
-      swish(t + 1.74, 0.12, 1500, 2600, 0.07, 0.08, 1.5);
-      click(t + 1.9, 2050, 0.34, 0.045, 0.08, 1.0, 0.3);
-      click(t + 2.35, 1300, 0.32, 0.06, 0.08, 1.1, 0.4);
-      click(t + 2.9, 2750, 0.4, 0.03, 0.08, 1.0, 0.3);
+      sw(0.22, 0.28, 480, 760, 0.09, 0.9);
+      clk(0.52, 900, 0.17, 0.07);
+      th(0.53, 95, 0.2, 0.07);
+      clk(0.64, 1300, 0.2, 0.07);
+      ck(0.65, 1150, 0.22, 0.05, 1.1, 0.5);
+      th(0.66, 120, 0.16, 0.06);
+      ck(0.72, 2200, 0.17, 0.028, 1.0, 0.18);
+      ck(0.82, 1650, 0.12, 0.022, 1.0, 0.12);
+    } else if (cls === 'boltsniper') {
+      // магазин туда-обратно, затем ручной затвор: вверх-назад-вперёд-вниз
+      ck(0.08, 2300, 0.18, 0.025, 1.0, 0.15);
+      sw(0.12, 0.14, 1300, 800, 0.055);
+      clk(0.25, 1750, 0.11, 0.045);
+      ck(0.3, 1400, 0.14, 0.04, 1.05, 0.2);
+      th(0.31, 160, 0.1, 0.05);
+      sw(0.43, 0.12, 850, 1400, 0.055);
+      ck(0.5, 1100, 0.22, 0.045, 1.1, 0.5);
+      clk(0.5, 1500, 0.11, 0.05);
+      th(0.51, 135, 0.14, 0.055);
+      ck(0.6, 2250, 0.22, 0.026, 1.0, 0.2);
+      clk(0.6, 1500, 0.16, 0.06);
+      sw(0.63, 0.07, 1100, 1900, 0.06, 1.4);
+      clk(0.7, 1250, 0.2, 0.07);
+      th(0.71, 130, 0.12, 0.055);
+      clk(0.78, 1200, 0.19, 0.065);
+      ck(0.79, 2400, 0.2, 0.026, 1.0, 0.2);
+      clk(0.85, 1650, 0.13, 0.05);
+      ck(0.86, 2800, 0.2, 0.026, 1.0, 0.18);
+      ck(0.93, 1800, 0.11, 0.02, 1.0, 0.1);
+    } else if (cls === 'pump') {
+      // четыре патрона в трубку + прокачка цевья
+      ck(0.09, 2200, 0.17, 0.028, 1.0, 0.16);
+      const shells = [0.28, 0.4, 0.52, 0.62];
+      for (let i = 0; i < shells.length; i++) {
+        const f = shells[i];
+        sw(f - 0.035, 0.09, 700, 1300, 0.055, 1.2);
+        ck(f, 1400 + (i % 2) * 160, 0.2 - i * 0.015, 0.036, 0.95, 0.4);
+        bp(f + 0.012, 1550 + Math.random() * 350, 0.075);
+        th(f + 0.005, 150, 0.075, 0.045);
+      }
+      sw(0.73, 0.09, 1350, 900, 0.07, 1.3);
+      clk(0.745, 1150, 0.2, 0.065);
+      ck(0.75, 1700, 0.2, 0.035, 1.0, 0.3);
+      sw(0.8, 0.07, 900, 1500, 0.065, 1.3);
+      clk(0.81, 1000, 0.22, 0.07);
+      ck(0.82, 2100, 0.24, 0.03, 1.0, 0.25);
+      th(0.83, 140, 0.11, 0.05);
+      ck(0.9, 2500, 0.12, 0.02, 1.0, 0.1);
+    } else if (cls === 'double') {
+      // раскрыть стволы, вытряхнуть гильзы, вставить два патрона, захлопнуть
+      ck(0.2, 2250, 0.2, 0.028, 1.0, 0.18);
+      sw(0.22, 0.13, 850, 500, 0.07, 1.0);
+      clk(0.29, 1250, 0.2, 0.065);
+      bp(0.32, 1500 + Math.random() * 200, 0.06);
+      bp(0.36, 1650 + Math.random() * 200, 0.05);
+      for (let i = 0; i < 2; i++) {
+        const f = 0.43 + i * 0.075;
+        sw(f - 0.03, 0.08, 700, 1300, 0.05, 1.2);
+        ck(f, 1500, 0.19 - i * 0.015, 0.036, 0.95, 0.4);
+        bp(f + 0.01, 1700 + Math.random() * 250, 0.08);
+        th(f + 0.004, 160, 0.08, 0.045);
+      }
+      clk(0.64, 1100, 0.3, 0.085);
+      ck(0.65, 1900, 0.28, 0.034, 1.05, 0.3);
+      th(0.66, 120, 0.18, 0.07);
+      ck(0.73, 2450, 0.15, 0.022, 1.0, 0.14);
+      ck(0.88, 1800, 0.1, 0.02, 1.0, 0.1);
+    } else if (cls === 'rpg') {
+      // тяжёлая труба: защёлка, ракета входит в ствол, фиксатор, вскидка на плечо
+      ck(0.08, 1700, 0.2, 0.034, 1.0, 0.2);
+      sw(0.12, 0.16, 650, 520, 0.05, 0.9);
+      sw(0.2, Math.min(0.34, T * 0.36), 450, 760, 0.09, 0.9);
+      sw(0.26, Math.min(0.24, T * 0.32), 900, 1350, 0.045, 1.4);
+      clk(0.38, 900, 0.13, 0.07);
+      th(0.56, 92, 0.24, 0.1);
+      clk(0.57, 760, 0.26, 0.09);
+      ck(0.58, 1200, 0.24, 0.05, 1.1, 0.5);
+      ck(0.65, 2100, 0.2, 0.03, 1.0, 0.2);
+      sw(0.77, 0.09, 600, 900, 0.06, 1.0);
+      th(0.81, 105, 0.16, 0.08);
+      clk(0.84, 1250, 0.11, 0.055);
+      ck(0.91, 1600, 0.12, 0.024, 1.0, 0.12);
+    } else if (cls === 'lmg') {
+      // тяжёлый короб/лента: вынуть, вставить, передёрнуть затвор
+      ck(0.06, 2000, 0.22, 0.03, 1.0, 0.2);
+      sw(0.1, Math.min(0.22, T * 0.1), 650, 380, 0.09, 0.9);
+      clk(0.23, 900, 0.24, 0.085);
+      ck(0.24, 1050, 0.22, 0.06, 1.1, 0.55);
+      th(0.25, 105, 0.19, 0.075);
+      clk(0.36, 1300, 0.1, 0.05);
+      sw(0.45, Math.min(0.16, T * 0.08), 500, 800, 0.085, 0.9);
+      clk(0.56, 820, 0.25, 0.085);
+      ck(0.57, 1000, 0.22, 0.055, 1.1, 0.55);
+      th(0.58, 96, 0.2, 0.075);
+      sw(0.66, 0.1, 1500, 1100, 0.05, 1.3);
+      ck(0.7, 2100, 0.26, 0.03, 1.0, 0.24);
+      clk(0.7, 1400, 0.16, 0.065);
+      sw(0.72, 0.08, 1300, 2000, 0.06, 1.4);
+      clk(0.8, 1120, 0.24, 0.08);
+      ck(0.81, 2500, 0.28, 0.03, 1.0, 0.26);
+      th(0.82, 115, 0.17, 0.065);
+      ck(0.88, 1700, 0.14, 0.025, 1.0, 0.12);
+    } else if (cls === 'nade') {
+      // граната без перезарядки — только лёгкий металлический звяк чеки
+      ck(0.1, 3000, 0.1, 0.02, 1.0, 0.12);
+      clk(0.18, 2800, 0.06, 0.04);
     } else {
-      click(t + 0.06, 2600, 0.3, 0.026, 0.12, 1.0, 0.2);
-      swish(t + 0.1, 0.24, 1400, 750, 0.09, 0.12, 1.2);
-      thump(t + 0.14, 150, 0.14, 0.06, 0.12);
-      click(t + 0.42, 1050, 0.32, 0.07, 0.12, 1.1, 0.5);
-      swish(t + 0.68, 0.16, 850, 1400, 0.09, 0.12, 1.1);
-      click(t + 0.9, 900, 0.3, 0.09, 0.12, 1.15, 0.6);
-      thump(t + 0.91, 125, 0.26, 0.07, 0.12);
-      swish(t + 1.22, 0.09, 1500, 2700, 0.08, 0.12, 1.5);
-      click(t + 1.28, 3000, 0.4, 0.028, 0.12, 1.0, 0.24);
-      click(t + 1.4, 1900, 0.3, 0.04, 0.12, 1.1, 0.2);
+      // ПП/АК/M4/булл-пап/самозарядные: магазин туда-обратно + затвор/кнопка
+      const mf = MAG_FREQ[cls] || 1600;
+      const strong = !!RACK_STRONG[cls];
+      ck(0.07, 2500, 0.19, 0.024, 1.0, 0.16);
+      sw(0.1, Math.min(0.18, T * 0.12), 1400, 780, 0.065, 1.2);
+      clk(0.2, mf + 220, 0.11, 0.045);
+      ck(0.22, mf, 0.16, 0.04, 1.05, 0.25);
+      th(0.23, 150, 0.11, 0.05);
+      sw(0.42, Math.min(0.15, T * 0.11), 850, 1450, 0.065, 1.1);
+      if (cls === 'bullpup') ck(0.545, 2400, 0.18, 0.024, 1.0, 0.16);
+      ck(0.54, 1050, 0.25, 0.05, 1.1, 0.55);
+      clk(0.54, mf + 60, 0.12, 0.045);
+      th(0.55, 125, 0.16, 0.06);
+      ck(0.66, 2300, strong ? 0.26 : 0.2, 0.026, 1.0, 0.2);
+      clk(0.66, strong ? mf * 0.95 : mf, strong ? 0.16 : 0.11, 0.05);
+      sw(0.69, strong ? 0.075 : 0.055, 1500, 2100, strong ? 0.06 : 0.045, 1.4);
+      ck(0.77, 2750, strong ? 0.28 : 0.22, 0.03, 1.0, 0.24);
+      clk(0.77, strong ? 1120 : 1400, strong ? 0.2 : 0.14, 0.065);
+      th(0.78, 120, 0.13, 0.05);
+      ck(0.85, 1900, 0.12, 0.02, 1.0, 0.1);
     }
   }
 
@@ -667,6 +960,7 @@ window.Snd = (function () {
     click(t, 3000, 0.24, 0.018, 0.1, 1.0, 0.2);
     click(t + 0.035, 1400, 0.12, 0.03, 0.1, 1.1, 0.12);
     thump(t + 0.002, 240, 0.05, 0.03, 0.1);
+    metalClank(t + 0.008, 2300, 0.07, 0.04, 0.1);
   }
 
   // свист ножа: шумовой «фьюить» + тонкий металлический призвук
@@ -767,12 +1061,154 @@ window.Snd = (function () {
     swish(t + 0.02, 0.12, 900, 700, 0.05, 0.12, 0.7);
     click(t + 0.15, 2300, 0.18, 0.03, 0.12, 1.0, 0.16);
   }
-  function switchWeapon() {
+  const EQUIP_CLINK = {
+    pistol: [2300, 0.12], revolver: [1650, 0.12], gl: [1250, 0.14], smg: [1900, 0.11],
+    ak: [1620, 0.13], m4: [1720, 0.12], bullpup: [1560, 0.13], lmg: [1280, 0.15],
+    boltsniper: [1500, 0.13], semisniper: [1540, 0.13], pump: [1240, 0.13],
+    double: [1320, 0.12], autoshotgun: [1380, 0.12], rpg: [920, 0.16], nade: [2100, 0.1]
+  };
+  function switchWeapon(kind) {
     if (!S.ready) return;
     const t = now();
     swish(t, 0.16, 900, 1500, 0.07, 0.12, 1.0);
-    click(t + 0.02, 1900, 0.2, 0.04, 0.12, 1.1, 0.22);
-    click(t + 0.2, 2500, 0.18, 0.03, 0.12, 1.0, 0.14);
+    swish(t + 0.01, 0.11, 480, 760, 0.04, 0.12, 0.8);
+    if (!kind) {
+      // совместимость: вызов без класса — как раньше
+      click(t + 0.02, 1900, 0.2, 0.04, 0.12, 1.1, 0.22);
+      click(t + 0.2, 2500, 0.18, 0.03, 0.12, 1.0, 0.14);
+      return;
+    }
+    const cls = gunClass(kind);
+    if (cls === 'melee') {
+      knifeOut();
+      return;
+    }
+    const ec = EQUIP_CLINK[cls] || EQUIP_CLINK.m4;
+    click(t + 0.02, ec[0], 0.18, 0.032, 0.12, 1.05, 0.2);
+    metalClank(t + 0.045, ec[0] * 0.94, 0.11, 0.055, 0.12);
+    // характерный досыл у классов с затвором/помпой/барабаном
+    if (cls === 'boltsniper' || cls === 'pump' || cls === 'double') {
+      metalClank(t + 0.2, ec[0] * 1.08, 0.08, 0.05, 0.12);
+      click(t + 0.21, ec[0] * 1.3, 0.13, 0.025, 0.12, 1.0, 0.14);
+    } else if (cls === 'revolver' || cls === 'gl') {
+      click(t + 0.14, ec[0] * 1.25, 0.14, 0.022, 0.12, 1.0, 0.12);
+    } else {
+      click(t + 0.16, ec[0] * 1.18, 0.12, 0.022, 0.12, 1.0, 0.12);
+    }
+  }
+
+  // Осмотр оружия: лёгкие металлические щелчки в такт показу (VM_INSPECT_KEYS)
+  function inspect(kind, dur) {
+    if (!S.ready) return;
+    const cls = gunClass(kind);
+    if (!cls) return;
+    const T = Math.max(0.5, Number(dur) > 0 ? Number(dur) : 1.9);
+    const t = now();
+    const at = function (f) { return t + T * f; };
+    const ck = function (f, freq, p, len, ring, body) {
+      click(at(f), freq, p * 1.4, len, 0.12, ring === undefined ? 1.0 : ring, body === undefined ? 0.2 : body);
+    };
+    const clk = function (f, freq, p, d) { metalClank(at(f), freq, p * 1.4, d, 0.12); };
+    if (cls === 'melee') {
+      // лёгкий взмах/игра лезвия при осмотре ножей
+      swish(at(0.12), 0.2, 600, 1500, 0.1, 0.12, 1.2);
+      if (kind === 'butterfly') {
+        // звяканье ручки-защёлки при игре бабочкой
+        swish(at(0.3), 0.14, 1200, 800, 0.09, 0.12, 1.4);
+        click(at(0.34), 2500, 0.15, 0.02, 0.12, 1.0, 0.12);
+        swish(at(0.52), 0.16, 800, 1400, 0.09, 0.12, 1.3);
+        click(at(0.56), 2150, 0.12, 0.022, 0.12, 1.05, 0.14);
+      } else if (kind === 'karambit') {
+        swish(at(0.3), 0.2, 900, 1700, 0.09, 0.12, 1.5);
+        click(at(0.42), 2600, 0.14, 0.02, 0.12, 1.0, 0.1);
+      } else if (kind === 'claws') {
+        swish(at(0.34), 0.16, 700, 1600, 0.09, 0.12, 1.4);
+        click(at(0.5), 2300, 0.1, 0.02, 0.12, 1.0, 0.1);
+      } else {
+        swish(at(0.36), 0.2, 800, 1500, 0.09, 0.12, 1.3);
+        click(at(0.5), 2400, 0.13, 0.02, 0.12, 1.0, 0.1);
+      }
+      return;
+    }
+    if (cls === 'nade') {
+      ck(0.25, 2600, 0.12, 0.022, 1.0, 0.14);
+      clk(0.42, 3100, 0.07, 0.04);
+      ck(0.64, 2200, 0.09, 0.02, 1.0, 0.1);
+      return;
+    }
+    if (cls === 'pistol') {
+      swish(at(0.14), 0.16, 900, 1400, 0.04, 0.12, 1.0);
+      ck(0.2, 2300, 0.11, 0.02, 1.0, 0.12);
+      swish(at(0.36), 0.14, 1400, 900, 0.04, 0.12, 1.0);
+      ck(0.42, 2100, 0.1, 0.02, 1.0, 0.12);
+      ck(0.66, 2500, 0.19, 0.024, 1.0, 0.18);
+      clk(0.66, 2100, 0.1, 0.045);
+      swish(at(0.7), 0.05, 2300, 1300, 0.04, 0.12, 1.5);
+      clk(0.75, 1900, 0.15, 0.055);
+      ck(0.75, 2700, 0.16, 0.024, 1.0, 0.16);
+      ck(0.84, 1800, 0.09, 0.02, 1.0, 0.1);
+    } else if (cls === 'revolver' || cls === 'gl') {
+      const heavy = cls === 'gl';
+      swish(at(0.18), 0.3, 800, 1400, 0.04, 0.12, 1.1);
+      for (let i = 0; i < 4; i++) {
+        const f = 0.22 + i * 0.1;
+        ck(f, heavy ? 1500 : 2100, heavy ? 0.15 : 0.12, 0.024, 1.0, 0.14);
+        if (heavy && i % 2 === 0) clk(f + 0.01, 1200, 0.09, 0.045);
+      }
+      if (heavy) clk(0.68, 1350, 0.13, 0.055);
+      else ck(0.68, 2400, 0.15, 0.024, 1.0, 0.16);
+      ck(0.76, 1900, 0.09, 0.02, 1.0, 0.1);
+    } else if (cls === 'boltsniper') {
+      swish(at(0.2), 0.16, 800, 1200, 0.04, 0.12, 1.0);
+      ck(0.42, 2200, 0.1, 0.022, 1.0, 0.12);
+      ck(0.6, 2200, 0.18, 0.026, 1.0, 0.18);
+      clk(0.6, 1500, 0.13, 0.055);
+      swish(at(0.64), 0.06, 1100, 1900, 0.05, 0.12, 1.4);
+      clk(0.7, 1250, 0.17, 0.065);
+      clk(0.78, 1200, 0.16, 0.06);
+      ck(0.79, 2400, 0.17, 0.024, 1.0, 0.18);
+      clk(0.85, 1650, 0.11, 0.05);
+      ck(0.86, 2800, 0.16, 0.024, 1.0, 0.16);
+    } else if (cls === 'pump') {
+      swish(at(0.2), 0.14, 850, 1250, 0.04, 0.12, 1.0);
+      ck(0.36, 2200, 0.11, 0.022, 1.0, 0.12);
+      swish(at(0.46), 0.09, 1300, 900, 0.06, 0.12, 1.3);
+      clk(0.48, 1150, 0.16, 0.06);
+      ck(0.49, 1700, 0.17, 0.03, 1.0, 0.24);
+      swish(at(0.6), 0.07, 900, 1500, 0.055, 0.12, 1.3);
+      clk(0.66, 1000, 0.18, 0.065);
+      ck(0.67, 2100, 0.2, 0.028, 1.0, 0.2);
+      ck(0.78, 2400, 0.1, 0.02, 1.0, 0.1);
+    } else if (cls === 'double') {
+      swish(at(0.16), 0.14, 900, 1400, 0.04, 0.12, 1.0);
+      ck(0.3, 2200, 0.16, 0.026, 1.0, 0.16);
+      clk(0.31, 1300, 0.1, 0.05);
+      swish(at(0.34), 0.08, 800, 600, 0.045, 0.12, 1.0);
+      clk(0.56, 1150, 0.16, 0.06);
+      ck(0.57, 1900, 0.17, 0.028, 1.0, 0.22);
+      ck(0.66, 2400, 0.09, 0.02, 1.0, 0.1);
+    } else if (cls === 'rpg') {
+      swish(at(0.14), 0.18, 600, 900, 0.045, 0.12, 0.9);
+      clk(0.34, 1150, 0.14, 0.06);
+      ck(0.36, 1700, 0.14, 0.028, 1.0, 0.2);
+      swish(at(0.46), 0.16, 500, 750, 0.045, 0.12, 0.9);
+      clk(0.56, 950, 0.13, 0.06);
+      ck(0.58, 2000, 0.12, 0.024, 1.0, 0.16);
+      ck(0.76, 1600, 0.09, 0.02, 1.0, 0.1);
+    } else {
+      // ПП/АК/M4/булл-пап/пулемёты/самозарядные
+      const strong = cls === 'ak' || cls === 'lmg' || cls === 'bullpup' || cls === 'smg';
+      swish(at(0.16), 0.16, 850, 1250, 0.04, 0.12, 1.0);
+      ck(0.36, 2100, 0.1, 0.022, 1.0, 0.12);
+      swish(at(0.48), 0.12, 1200, 950, 0.04, 0.12, 1.0);
+      ck(0.58, 1700, 0.09, 0.022, 1.0, 0.12);
+      ck(0.66, 2300, strong ? 0.2 : 0.15, 0.026, 1.0, 0.18);
+      clk(0.66, strong ? 1500 : 1700, strong ? 0.13 : 0.09, 0.055);
+      if (strong) swish(at(0.69), 0.07, 1500, 2100, 0.05, 0.12, 1.4);
+      clk(0.77, strong ? 1120 : 1450, strong ? 0.17 : 0.12, 0.06);
+      ck(0.78, 2600, strong ? 0.2 : 0.15, 0.026, 1.0, 0.18);
+      ck(0.86, 1900, 0.09, 0.02, 1.0, 0.1);
+    }
   }
 
   // ============================================================
@@ -1633,7 +2069,7 @@ window.Snd = (function () {
   }
 
   return {
-    init, resume, shot, footstep, reload, empty, switchWeapon, hitmarker, ring,
+    init, resume, shot, footstep, reload, empty, switchWeapon, inspect, hitmarker, ring,
     impact, whizz, hurt, heartbeat, death, killConfirmed, spawn, ui, buy, scopeIn, bombBeep, bombExplode, bombTick, ambient, setSpace, setVolume, melee, meleeHit, knifeOut,
     get ctx() { return S.ctx; },
     get space() { return S.space; }

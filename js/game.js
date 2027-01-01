@@ -1586,7 +1586,7 @@
     buildViewmodel();
     updateAmmoHud();
     updatePickupHud();
-    Snd.switchWeapon();
+    Snd.switchWeapon(p.weapon);
     netWeaponChanged(p.weapon);
     return true;
   }
@@ -1692,7 +1692,7 @@
     // запас патронов (серые цифры) бесконечный — перезарядка доступна всегда
     G.vmInspectT = 0;
     p.reloading = w.reload;
-    Snd.reload(p.weapon);
+    Snd.reload(p.weapon, w.reload);
     if (G.mode === 'online') Net.send({ t: 'act', a: 'reload', d: +w.reload.toFixed(2) });
   }
 
@@ -1710,7 +1710,7 @@
     p.reloading = 0;
     p.fireLatch = false;
     buildViewmodel();
-    if (isKnifeId(p.weapon)) Snd.knifeOut(); else Snd.switchWeapon();
+    if (isKnifeId(p.weapon)) Snd.knifeOut(); else Snd.switchWeapon(p.weapon);
     updateAmmoHud();
     $('weaponName').textContent = WEAPONS[p.weapon].name;
     netWeaponChanged(p.weapon);
@@ -1937,7 +1937,7 @@
 
     if (anyHit) hitFeedback(anyHead);
 
-    Snd.shot(w.sound, 0, 0, true);
+    Snd.shot(w.sound, 0, 0, true, w.id || p.weapon);
     spawnShell();
     G.shake = Math.min(1.25, (G.shake || 0) + 0.05 + w.kick * 0.34);
 
@@ -2015,7 +2015,7 @@
       fuse: 5.0, blast: w.blast || 6.5, dmg: w.dmg || 260,
       ownerId: p.id, ownerName: p.name, weaponId: (w && w.id) || p.weapon || 'bazooka'
     });
-    Snd.shot('rocket', 0, 0, true);
+    Snd.shot('rocket', 0, 0, true, w.id || p.weapon);
     spawnFlash(origin, origin.clone().addScaledVector(dir, 4));
     kickViewmodel(w.kick);
     G.shake = Math.min(1.3, (G.shake || 0) + 0.7);
@@ -3357,6 +3357,7 @@
     G.vmInspectDur = dur;
     G.vmInspectT = dur;
     G.vmInspectKind = p.weapon;
+    if (window.Snd && Snd.inspect) Snd.inspect(p.weapon, dur);
   }
 
   function buildViewmodel() {
@@ -8177,7 +8178,7 @@
       const changed = p.weapon !== target;
       equipWeapon(target);
       if (changed) {
-        if (isKnifeId(target)) Snd.knifeOut(); else Snd.switchWeapon();
+        if (isKnifeId(target)) Snd.knifeOut(); else Snd.switchWeapon(target);
       }
       btn.classList.remove('hit');
       void btn.offsetWidth;
