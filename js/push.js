@@ -14,6 +14,7 @@ window.Push = (function () {
   const BASE = 'push';
   const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   const UID_KEY = 'dustyard.market.uid.v1';
+  const PREF_KEY = 'dustyard.push.notify.v1';
 
   const cfg = { vapidKey: '', workerUrl: '', workerFallbackUrls: [] };
   let db = null;
@@ -23,7 +24,7 @@ window.Push = (function () {
   let tokenHandler = null;
   let initing = null;
   let subPromise = null;
-  let enabledPref = false;
+  let enabledPref = true;
   let lastErr = '';
   let nativePerm = 'default';
   let nativeWaiters = [];
@@ -31,8 +32,24 @@ window.Push = (function () {
   let tokenSaved = false;
   let tokenSavedErr = '';
   let saveRetryT = null;
+  let subRetryT = null;
+  let subFails = 0;
+  let wakeBound = false;
 
   function $(id) { return document.getElementById(id); }
+
+  // выбор игрока «уведомления вкл/выкл» переживает перезагрузку страницы и приложения
+  function loadPref() {
+    try {
+      const v = localStorage.getItem(PREF_KEY);
+      if (v === '0') return false;
+      if (v === '1') return true;
+    } catch (e) { }
+    return true;
+  }
+  function savePref(v) {
+    try { localStorage.setItem(PREF_KEY, v ? '1' : '0'); } catch (e) { }
+  }
 
   // Нативный APK (Capacitor): уведомления идут через нативный FCM-плагин,
   // а не через service worker/веб-пуш, который в WebView не работает.
@@ -417,13 +434,52 @@ window.Push = (function () {
     }).catch(function (e) {
       lastErr = String(e && e.message || e);
       token = null;
+      subFails++;
+      scheduleSubRetry();
       return false;
     }).then(function (r) {
       subPromise = null;
+      if (r) subFails = 0;
       updateUi();
       return r;
     });
     return subPromise;
+  }
+
+  // периодический повтор получения токена, если сеть/сервис FCM были недоступны
+  function scheduleSubRetry() {
+    if (subRetryT || !enabledPref) return;
+    if (subFails >= 5) return;
+    const delay = Math.min(60000, 8000 * subFails);
+    subRetryT = setTimeout(function () {
+      subRetryT = null;
+      if (!enabledPref || isNativeApp() || subPromise || token) return;
+      if (notifyPerm() !== 'granted') return;
+      doSubscribe();
+    }, delay);
+  }
+
+  // попросить service worker перезагрузить Firebase-скрипты, если при его старте не было сети
+  function pingSw() {
+    try {
+      if (reg && reg.active && reg.active.postMessage) reg.active.postMessage({ t: 'FCM_INIT' });
+      else if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({ t: 'FCM_INIT' });
+      }
+    } catch (e) { }
+  }
+
+  // при возврате на вкладку или появлении сети переподписываемся, если токена нет
+  function bindWake() {
+    if (wakeBound || isNativeApp()) return;
+    wakeBound = true;
+    const onWake = function () {
+      if (!enabledPref || !hasVapid() || notifyPerm() !== 'granted') return;
+      pingSw();
+      if (!token && !subPromise) doSubscribe();
+    };
+    try { document.addEventListener('visibilitychange', function () { if (!document.hidden) onWake(); }); } catch (e) { }
+    try { window.addEventListener('online', onWake); } catch (e) { }
   }
 
   function doUnsubscribe() {
@@ -452,8 +508,18 @@ window.Push = (function () {
   }
 
   // включить/выключить подписку (вызывается из social.js при переключении уведомлений)
-  function sync(want) {
+  // explicit=true — осознанный выбор игрока: сохраняем его между запусками.
+  // Фоновая синхронизация при старте (explicit=false) не должна затирать настройку,
+  // если разрешение ещё не успело определиться.
+  function sync(want, explicit) {
+    const granted = isNativeApp() ? (nativePerm === 'granted') : (notifyPerm() === 'granted');
     enabledPref = !!want;
+    if (explicit && (want || granted)) savePref(enabledPref);
+    if (explicit) subFails = 0;
+    if (!enabledPref) {
+      if (subRetryT) { clearTimeout(subRetryT); subRetryT = null; }
+      if (explicit && saveRetryT) { clearTimeout(saveRetryT); saveRetryT = null; }
+    }
     updateUi();
     if (isNativeApp()) {
       if (!initing) init();
@@ -477,6 +543,7 @@ window.Push = (function () {
   function init() {
     if (initing) return initing;
     loadCodeConfig();
+    enabledPref = loadPref();
     if (isNativeApp()) {
       setupNativeListeners();
       initing = Promise.resolve(window.Auth && Auth.whenReady ? Auth.whenReady() : null).then(function () {
@@ -488,6 +555,8 @@ window.Push = (function () {
         lastErr = '';
         updateUi();
         if (nativePerm === 'granted') {
+          // уважаем прошлый выбор игрока (выключенные уведомления не включаем сами)
+          if (loadPref() === false) { enabledPref = false; return true; }
           enabledPref = true;
           return doSubscribe();
         }
@@ -517,6 +586,8 @@ window.Push = (function () {
       });
       return getReg();
     }).then(function () {
+      bindWake();
+      pingSw();
       lastErr = '';
       updateUi();
       if (enabledPref && hasVapid() && notifyPerm() === 'granted') return doSubscribe();
@@ -560,16 +631,23 @@ window.Push = (function () {
     const raw = JSON.stringify(body);
     function tryOne(i) {
       if (i >= urls.length) return Promise.resolve(false);
+      let ctrl = null;
+      try { if (typeof AbortController !== 'undefined') ctrl = new AbortController(); } catch (e) { }
+      const tm = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) { } }, 20000) : null;
       try {
-        return fetch(urls[i], {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: raw
-        }).then(function (r) { return r.ok ? true : tryOne(i + 1); })
-          .catch(function () { return tryOne(i + 1); });
-      } catch (e) { return tryOne(i + 1); }
+        const opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: raw };
+        if (ctrl) opts.signal = ctrl.signal;
+        return fetch(urls[i], opts).then(function (r) { if (tm) clearTimeout(tm); return r.ok ? true : tryOne(i + 1); })
+          .catch(function () { if (tm) clearTimeout(tm); return tryOne(i + 1); });
+      } catch (e) { if (tm) clearTimeout(tm); return tryOne(i + 1); }
     }
-    return tryOne(0);
+    return tryOne(0).then(function (ok) {
+      if (ok) return true;
+      // повтор через 1.6 с: релей мог «просыпаться» после простоя
+      return new Promise(function (resolve) {
+        setTimeout(function () { tryOne(0).then(resolve); }, 1600);
+      });
+    });
   }
 
   return {
@@ -587,7 +665,7 @@ window.Push = (function () {
     get token() { return token; },
     get config() { return { vapidKey: cfg.vapidKey, workerUrl: cfg.workerUrl, workerFallbackUrls: cfg.workerFallbackUrls.slice() }; },
     _debug: function () {
-      return { cfg: { vapidKey: cfg.vapidKey ? cfg.vapidKey.slice(0, 12) + '…' : '', workerUrl: cfg.workerUrl, fallbacks: cfg.workerFallbackUrls.length }, token: token ? token.slice(0, 12) + '…' : null, saved: tokenSaved, saveErr: tokenSavedErr, err: lastErr, perm: notifyPerm(), enabled: enabledPref };
+      return { cfg: { vapidKey: cfg.vapidKey ? cfg.vapidKey.slice(0, 12) + '…' : '', workerUrl: cfg.workerUrl, fallbacks: cfg.workerFallbackUrls.length }, token: token ? token.slice(0, 12) + '…' : null, saved: tokenSaved, saveErr: tokenSavedErr, err: lastErr, perm: notifyPerm(), enabled: enabledPref, retries: subFails };
     }
   };
 })();

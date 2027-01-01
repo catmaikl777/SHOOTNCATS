@@ -1,5 +1,5 @@
 /* SHOOT'N'CATS — офлайн-кеш оболочки + фоновая часть Firebase Cloud Messaging */
-const CACHE = 'shootncats-v117';
+const CACHE = 'shootncats-v118';
 const ASSETS = [
   './',
   './index.html',
@@ -39,10 +39,17 @@ const ASSETS = [
    FCM-сообщения приходят data-only (без блока notification),
    поэтому уведомление собираем сами — с вибрацией и кнопками. */
 let fcmReady = false;
-try {
-  importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');
-  importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
-  if (self.firebase && self.firebase.messaging) {
+let fcmTrying = false;
+function setupFcm() {
+  if (fcmReady || fcmTrying) return;
+  fcmTrying = true;
+  try {
+    // при плохой сети один из скриптов мог не загрузиться — пробуем догрузить по отдельности
+    if (!(self.firebase && self.firebase.messaging)) {
+      try { importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js'); } catch (e) { }
+      try { importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js'); } catch (e) { }
+    }
+    if (!(self.firebase && self.firebase.messaging)) { fcmTrying = false; return; }
     if (!self.firebase.apps || !self.firebase.apps.length) {
       self.firebase.initializeApp({
         apiKey: 'AIzaSyCCLbjeWlF1slxcoqjPo5yd6lyv6fuJEIY',
@@ -77,10 +84,29 @@ try {
       return self.registration.showNotification(title, opts);
     });
     fcmReady = true;
+  } catch (e) {
+    /* нет сети при старте SW — попробуем ещё раз по сообщению FCM_INIT от страницы */
   }
-} catch (e) {
-  /* нет сети при обновлении SW — офлайн-кэш и обычные уведомления работают без FCM */
+  fcmTrying = false;
 }
+setupFcm();
+
+/* страховка: если Firebase SDK так и не загрузился, показываем хотя бы общее уведомление,
+   а для следующих сообщений пробуем догрузить SDK */
+self.addEventListener('push', function (e) {
+  if (fcmReady) return;
+  try {
+    e.waitUntil(self.registration.showNotification('SHOOT\'N\'CATS', {
+      body: 'Есть новое уведомление — откройте игру',
+      icon: 'icons/icon-192.png',
+      badge: 'icons/icon-192.png',
+      tag: 'sc-generic',
+      renotify: true,
+      data: { kind: 'notify', t: 'invite' }
+    }));
+  } catch (err) { }
+  setupFcm();
+});
 
 self.addEventListener('install', function (e) {
   e.waitUntil(
@@ -112,9 +138,11 @@ self.addEventListener('activate', function (e) {
   );
 });
 
-/* страница может попросить немедленно активировать ожидающий воркер */
+/* страница может попросить немедленно активировать ожидающий воркер
+   или повторить загрузку Firebase SDK, если при старте воркера не было сети */
 self.addEventListener('message', function (e) {
   if (e.data && e.data.t === 'SKIP_WAITING') self.skipWaiting();
+  if (e.data && e.data.t === 'FCM_INIT') setupFcm();
 });
 
 self.addEventListener('fetch', function (e) {

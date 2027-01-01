@@ -212,9 +212,10 @@ window.Social = (function () {
   }
 
   // синхронизировать подписку FCM с текущим состоянием уведомлений
-  function syncPush() {
+  // explicit=true — пользователь сам переключил тумблер (тогда выбор сохраняется навсегда)
+  function syncPush(explicit) {
     if (window.Push && Push.sync) {
-      try { Push.sync(state.notify !== false && notifyPerm() === 'granted'); } catch (e) { }
+      try { Push.sync(state.notify !== false && notifyPerm() === 'granted', !!explicit); } catch (e) { }
     }
   }
 
@@ -226,7 +227,7 @@ window.Social = (function () {
       state.notify = state.notify === false;
       saveLocal();
       updateNotifyUi();
-      syncPush();
+      syncPush(true);
       ui();
       toast(state.notify ? 'Уведомления включены' : 'Уведомления выключены');
       return;
@@ -235,7 +236,7 @@ window.Social = (function () {
       state.notify = res === 'granted';
       saveLocal();
       updateNotifyUi();
-      syncPush();
+      syncPush(true);
       if (res === 'granted') {
         ui();
         toast('Уведомления включены');
