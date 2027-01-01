@@ -24,6 +24,9 @@ window.CloudSync = (function () {
   let rev = 0;
   let savedRev = 0;
   let listenersBound = false;
+  let retryTimer = null;
+  let retryDelay = 4000;
+  let startTimer = null;
 
   function keyFor(u) { return KEY_PREFIX + u; }
 
@@ -106,9 +109,110 @@ window.CloudSync = (function () {
     return true;
   }
 
+  function clampNum(v, min, max) {
+    const n = Number(v);
+    if (!isFinite(n)) return null;
+    return Math.max(min, Math.min(max, n));
+  }
+
+  // Настройки и раскладка кнопок — только поля и диапазоны из database.rules.json
+  function cleanSettingsCloud(src) {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
+    const out = {};
+    const sens = clampNum(src.sens, 0, 100); if (sens !== null) out.sens = sens;
+    const q = clampNum(src.quality, 0, 3); if (q !== null) out.quality = Math.round(q);
+    const vol = clampNum(src.vol, 0, 1); if (vol !== null) out.vol = vol;
+    const fov = clampNum(src.fov, 30, 150); if (fov !== null) out.fov = fov;
+    if (typeof src.invert === 'boolean') out.invert = src.invert;
+    if (typeof src.dmg === 'boolean') out.dmg = src.dmg;
+    if (typeof src.ch === 'string') out.ch = src.ch.slice(0, 16);
+    if (typeof src.controls === 'string') out.controls = src.controls.slice(0, 8);
+    return Object.keys(out).length ? out : null;
+  }
+
+  const CTL_BTN_IDS = ['fire', 'aim', 'jump', 'crouch', 'switch', 'drop'];
+  function cleanTouchCloud(src) {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
+    const out = {};
+    let any = false;
+    CTL_BTN_IDS.forEach(function (id) {
+      const b = src[id];
+      if (!b || typeof b !== 'object') return;
+      const x = clampNum(b.x, 0, 100), y = clampNum(b.y, 0, 100), s = clampNum(b.s, 1, 1000);
+      if (x === null || y === null || s === null) return;
+      out[id] = { x: x, y: y, s: s };
+      any = true;
+    });
+    return any ? out : null;
+  }
+
+  // Приводим снимок к полям и диапазонам, которые разрешены правилами базы
+  // (database.rules.json). Пустой avatar, лишние поля и т.п. отбрасываются:
+  // иначе вся запись отклоняется с PERMISSION_DENIED и облако «пропадает».
+  function sanitizeCloud(src) {
+    const s = (src && typeof src === 'object') ? src : {};
+    const out = {};
+    ['xp', 'kills', 'deaths', 'headshots', 'matches', 'wins', 'skinSeq', 'bestKills', 'bestStreak'].forEach(function (k) {
+      if (s[k] === undefined) return;
+      const n = Number(s[k]);
+      if (isFinite(n) && n >= 0) out[k] = Math.floor(n);
+    });
+    if (s.skin !== undefined) { const n = clampNum(s.skin, 0, 99); if (n !== null) out.skin = Math.floor(n); }
+    if (s.cat !== undefined) { const n = clampNum(s.cat, 0, 99); if (n !== null) out.cat = Math.floor(n); }
+    if (typeof s.primary === 'string') out.primary = s.primary.slice(0, 24);
+    if (typeof s.bio === 'string') out.bio = s.bio.slice(0, 80);
+    // пустой или неподходящий аватар не проходит правило data:image/ — просто не пишем его
+    if (typeof s.avatar === 'string' && s.avatar.indexOf('data:image/') === 0 && s.avatar.length <= 60000) out.avatar = s.avatar;
+    if (typeof s.seenTutorial === 'boolean') out.seenTutorial = s.seenTutorial;
+    if (typeof s.starterGranted === 'boolean') out.starterGranted = s.starterGranted;
+    if (typeof s.map === 'string') out.map = s.map.slice(0, 24);
+    if (typeof s.mode === 'string') out.mode = s.mode.slice(0, 8);
+    if (typeof s.name === 'string' && s.name.trim()) out.name = s.name.trim().slice(0, 24);
+    const st = cleanSettingsCloud(s.settings);
+    if (st) out.settings = st;
+    const tl = cleanTouchCloud(s.touchLayout);
+    if (tl) out.touchLayout = tl;
+    if (s.equipped && typeof s.equipped === 'object' && !Array.isArray(s.equipped)) {
+      const eq = {};
+      let any = false;
+      Object.keys(s.equipped).forEach(function (w) {
+        if (typeof s.equipped[w] === 'string' && s.equipped[w].length <= 40) { eq[w] = s.equipped[w]; any = true; }
+      });
+      if (any) out.equipped = eq;
+    }
+    if (s.cases && typeof s.cases === 'object' && !Array.isArray(s.cases)) {
+      const cs = {};
+      let any = false;
+      Object.keys(s.cases).forEach(function (id) {
+        const n = Number(s.cases[id]);
+        if (isFinite(n) && n >= 0) { cs[id] = Math.floor(n); any = true; }
+      });
+      if (any) out.cases = cs;
+    }
+    if (Array.isArray(s.history)) {
+      const hist = [];
+      for (let i = 0; i < s.history.length && hist.length < 20; i++) {
+        const h = s.history[i];
+        if (!h || typeof h !== 'object') continue;
+        const row = {};
+        let any = false;
+        Object.keys(h).forEach(function (f) {
+          const v = h[f];
+          if (typeof v === 'string') { row[f] = v.slice(0, 64); any = true; }
+          else if (typeof v === 'boolean') { row[f] = v; any = true; }
+          else if (typeof v === 'number' && isFinite(v)) { row[f] = v; any = true; }
+        });
+        if (any) hist.push(row);
+      }
+      out.history = hist;
+    }
+    return out;
+  }
+
   function snapshot() {
     let snap = {};
     try { snap = Profile.exportCloud ? Profile.exportCloud() : {}; } catch (e) { snap = {}; }
+    snap = sanitizeCloud(snap);
     snap.v = 1;
     snap.updatedAt = Date.now();
     return snap;
@@ -154,10 +258,35 @@ window.CloudSync = (function () {
     timer = setTimeout(function () { timer = null; pushNow(); }, ms === undefined ? PUSH_DELAY : ms);
   }
 
+  function clearRetry() {
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  }
+
+  // Автоповтор сохранения после обрыва связи: 4 с → 6.8 с → … → 30 с
+  function scheduleRetry() {
+    if (!uid || !db || !ready) return;
+    if (retryTimer) return;
+    const delay = retryDelay;
+    retryDelay = Math.min(30000, Math.round(retryDelay * 1.7));
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      if (uid && db && ready && dirty) pushNow();
+    }, delay);
+  }
+
+  function scheduleStartRetry(u) {
+    if (startTimer) clearTimeout(startTimer);
+    startTimer = setTimeout(function () {
+      startTimer = null;
+      if (uid === u && !ready && !starting) start(u);
+    }, 6000);
+  }
+
   function pushNow() {
     if (!uid || !db || !ready) return Promise.resolve(false);
     if (saving) { return Promise.resolve(false); }
     clearTimeout(timer); timer = null;
+    clearRetry();
     saving = true;
     const u = uid;
     const myRev = rev;
@@ -179,13 +308,17 @@ window.CloudSync = (function () {
       dirty = false;
       savedRev = myRev;
       writeMeta();
+      retryDelay = 4000;
       setStatus('СОХРАНЕНО В ОБЛАКЕ', 'ok');
       return true;
-    }).catch(function () {
+    }).catch(function (err) {
       saving = false;
       dirty = true;
       writeMeta();
-      setStatus('НЕТ СВЯЗИ С ОБЛАКОМ — ПОВТОРИМ ПОЗЖЕ', 'bad');
+      const why = String((err && (err.code || err.message)) || '');
+      if (/PERMISSION_DENIED|permission|denied/i.test(why)) setStatus('ОБЛАКО ОТКЛОНИЛО ЗАПИСЬ — ПОВТОРИМ ПОЗЖЕ', 'bad');
+      else setStatus('НЕТ СВЯЗИ С ОБЛАКОМ — ПОВТОРИМ ПОЗЖЕ', 'bad');
+      scheduleRetry();
       return false;
     });
   }
@@ -265,9 +398,12 @@ window.CloudSync = (function () {
         // первого облачного сохранения ещё нет — переносим текущий прогресс
         return pushNow();
       })
-      .catch(function () {
+      .catch(function (err) {
         if (uid === u) { starting = null; ready = false; }
-        setStatus('НЕТ СВЯЗИ С ОБЛАКОМ', 'bad');
+        const why = String((err && (err.code || err.message)) || '');
+        if (/PERMISSION_DENIED|permission|denied/i.test(why)) setStatus('ОБЛАКО ОТКЛОНИЛО ЗАПРОС — ПРОВЕРЬТЕ ПРАВИЛА', 'bad');
+        else setStatus('НЕТ СВЯЗИ С ОБЛАКОМ', 'bad');
+        if (uid === u) scheduleStartRetry(u);
         return false;
       });
     return starting;
@@ -275,6 +411,9 @@ window.CloudSync = (function () {
 
   function stop() {
     clearTimeout(timer); timer = null;
+    clearRetry();
+    if (startTimer) { clearTimeout(startTimer); startTimer = null; }
+    retryDelay = 4000;
     uid = null;
     db = null;
     starting = null;
@@ -305,9 +444,15 @@ window.CloudSync = (function () {
     listenersBound = true;
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) flush();
+      else if (uid && !ready && !starting) start(uid);
     });
     window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', flush);
+    window.addEventListener('online', function () {
+      if (!uid) return;
+      if (!ready) start(uid);
+      else if (dirty) { clearRetry(); pushNow(); }
+    });
   }
 
   bindLifecycle();
@@ -334,6 +479,7 @@ window.CloudSync = (function () {
     get uid() { return uid; },
     get ready() { return ready; },
     get dirty() { return dirty; },
+    _sanitize: sanitizeCloud,
     _debug: function () {
       return { uid: uid, ready: ready, applying: applying, saving: saving, dirty: dirty, metaTs: metaTs, rev: rev, savedRev: savedRev };
     }
