@@ -2994,16 +2994,49 @@
     claws: { draw: 0.5, swing: 0.32, inspect: 1.7 },
     butterfly: { draw: 0.78, swing: 0.34, inspect: 2.0 }
   };
+  // Классы оружия для анимаций в духе Standoff 2: у каждого своя пластика
+  // выстрела, перезарядки, осмотра, доставания и бега.
+  const VM_CLASS = {
+    pistol: 'pistol', groza: 'pistol', hornet: 'pistol',
+    whirlwind: 'revolver',
+    smg: 'smg', ak: 'ak', lynx: 'm4', harpoon: 'bullpup',
+    vyuga: 'lmg', scythe: 'lmg', moloch: 'lmg',
+    korshun: 'boltsniper', needle: 'boltsniper', taifun: 'semisniper',
+    duplet: 'double', shotgun: 'pump', bars: 'autoshotgun',
+    grom: 'gl', kope: 'rpg', bazooka: 'rpg',
+    grenade: 'nade'
+  };
+  // act — что двигается у оружия на выстреле: slide (затвор пистолета), bolt
+  // (затвор/рукоятка винтовки), pump (помпа дробовика), cyl (барабан), sbolt
+  // (ручной затвор снайперки). recBack/recRot/recSide — сила отдачи во viewmodel.
+  const VM_GUN = {
+    pistol: { draw: 0.26, inspect: 1.7, act: 'slide', actDur: 0.17, recBack: 1.0, recRot: 0.9, recSide: 0.8 },
+    revolver: { draw: 0.34, inspect: 2.0, act: 'cyl', actDur: 0.26, recBack: 1.3, recRot: 1.45, recSide: 1.1 },
+    smg: { draw: 0.34, inspect: 1.85, act: 'bolt', actDur: 0.2, recBack: 0.85, recRot: 0.8, recSide: 0.9 },
+    ak: { draw: 0.38, inspect: 2.1, act: 'bolt', actDur: 0.22, recBack: 1.05, recRot: 1.0, recSide: 1.0 },
+    m4: { draw: 0.36, inspect: 2.0, act: 'bolt', actDur: 0.2, recBack: 0.95, recRot: 0.9, recSide: 0.9 },
+    bullpup: { draw: 0.38, inspect: 2.0, act: 'bolt', actDur: 0.21, recBack: 0.95, recRot: 0.9, recSide: 0.9 },
+    rifle: { draw: 0.36, inspect: 1.9, act: 'bolt', actDur: 0.2, recBack: 1.0, recRot: 0.95, recSide: 0.95 },
+    lmg: { draw: 0.48, inspect: 2.35, act: 'bolt', actDur: 0.26, recBack: 1.35, recRot: 1.15, recSide: 1.25 },
+    boltsniper: { draw: 0.46, inspect: 2.35, act: 'sbolt', actDur: 0.62, recBack: 1.8, recRot: 1.7, recSide: 1.2 },
+    semisniper: { draw: 0.42, inspect: 2.15, act: 'bolt', actDur: 0.24, recBack: 1.4, recRot: 1.35, recSide: 1.1 },
+    double: { draw: 0.34, inspect: 1.9, act: 'none', actDur: 0, recBack: 1.6, recRot: 1.55, recSide: 1.1 },
+    pump: { draw: 0.38, inspect: 2.05, act: 'pump', actDur: 0.44, recBack: 1.3, recRot: 1.15, recSide: 1.0 },
+    autoshotgun: { draw: 0.36, inspect: 2.0, act: 'bolt', actDur: 0.22, recBack: 1.2, recRot: 1.05, recSide: 1.0 },
+    gl: { draw: 0.44, inspect: 2.2, act: 'cyl', actDur: 0.3, recBack: 1.45, recRot: 1.4, recSide: 1.15 },
+    rpg: { draw: 0.5, inspect: 2.4, act: 'none', actDur: 0.28, recBack: 1.9, recRot: 1.5, recSide: 1.1 },
+    nade: { draw: 0.34, inspect: 1.5, act: 'none', actDur: 0, recBack: 1, recRot: 1, recSide: 1 }
+  };
+  function vmClassOf(kind) {
+    if (VM_CLASS[kind]) return VM_CLASS[kind];
+    if (VM_MELEE[kind]) return 'melee';
+    return 'rifle';
+  }
   function vmProfile(kind) {
     if (VM_MELEE[kind]) return VM_MELEE[kind];
-    const w = WEAPONS[kind] || {};
-    let draw = 0.3;
-    if (w.rocket || w.slot === 'heavy') draw = 0.48;
-    else if (w.scope) draw = 0.42;
-    else if (w.slot === 'primary') draw = w.reload > 3.5 ? 0.44 : 0.36;
-    else if (w.slot === 'secondary') draw = 0.26;
-    else if (kind === 'grenade') draw = 0.34;
-    return { draw: draw, swing: 0.36, inspect: VM_INSPECT_DUR };
+    const gp = VM_GUN[vmClassOf(kind)];
+    if (gp) return { draw: gp.draw, swing: 0.36, inspect: gp.inspect };
+    return { draw: 0.3, swing: 0.36, inspect: VM_INSPECT_DUR };
   }
   function vm01(u) { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }
   function vmEaseOut(u) { u = Math.max(0, Math.min(1, u)); return 1 - Math.pow(1 - u, 3); }
@@ -3012,14 +3045,299 @@
     const c = s === undefined ? 1.35 : s, c3 = c + 1;
     return 1 + c3 * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);
   }
-  // ключевые позы показа огнестрела: [доля времени, [смещение xyz, поворот xyz]]
-  const VM_INSPECT_GUN_KEYS = [
+  // ---- Ключевые позы перезарядки по классам ----
+  // Формат: [доля времени, [смещение xyz, поворот xyz]]; позы складываются с базовой
+  // позой оружия. У каждого класса своя хореография: пистолет роняет магазин и
+  // передёргивает затвор, револьвер крутит барабан, АК и пулемёты отводят затвор,
+  // снайперка с ручным затвором передёргивает его, дробовик-помпа качает цевьё,
+  // двустволка раскрывается, РПГ заряжается ракетой.
+  const VM_RELOAD_KEYS = {
+    pistol: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.12, [0.01, 0.03, -0.02, 0.05, 0.16, 0.10]],
+      [0.26, [-0.04, -0.04, 0.04, -0.38, 0.34, 0.30]],
+      [0.40, [-0.03, -0.02, 0.03, -0.26, 0.28, 0.24]],
+      [0.55, [0.015, 0.035, -0.02, 0.10, 0.12, 0.08]],
+      [0.66, [-0.02, -0.005, 0.03, -0.22, 0.22, 0.20]],
+      [0.80, [0.02, 0.035, -0.02, 0.06, 0.05, 0.04]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    revolver: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.10, [0.01, 0.025, -0.01, -0.05, 0.10, 0.25]],
+      [0.26, [-0.04, -0.02, 0.05, -0.30, 0.30, 0.70]],
+      [0.46, [-0.04, -0.02, 0.05, -0.28, 0.28, 0.66]],
+      [0.62, [0.01, 0.03, 0.0, 0.15, 0.15, -0.20]],
+      [0.76, [0.0, 0.01, 0.0, 0.04, 0.05, 0.08]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    gl: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.10, [0.01, 0.02, -0.01, -0.08, 0.12, 0.15]],
+      [0.26, [-0.06, -0.05, 0.06, -0.40, 0.32, 0.60]],
+      [0.48, [-0.05, -0.04, 0.05, -0.36, 0.30, 0.55]],
+      [0.64, [0.02, 0.035, -0.01, 0.16, 0.14, -0.18]],
+      [0.80, [0.0, 0.01, 0.0, 0.04, 0.05, 0.06]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    smg: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.10, [0.025, 0.03, -0.01, 0.06, 0.20, 0.12]],
+      [0.24, [-0.07, -0.07, 0.07, -0.42, 0.46, 0.55]],
+      [0.38, [-0.05, -0.04, 0.05, -0.30, 0.40, 0.45]],
+      [0.54, [0.01, 0.035, 0.0, 0.12, 0.16, 0.14]],
+      [0.64, [-0.03, -0.01, 0.05, -0.24, 0.32, 0.36]],
+      [0.78, [0.03, 0.04, 0.0, 0.08, 0.10, 0.06]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    ak: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.10, [0.02, 0.025, -0.01, 0.05, 0.26, 0.16]],
+      [0.24, [-0.08, -0.08, 0.08, -0.46, 0.52, 0.60]],
+      [0.38, [-0.06, -0.05, 0.06, -0.34, 0.44, 0.50]],
+      [0.54, [0.01, 0.04, 0.0, 0.14, 0.18, 0.14]],
+      [0.64, [-0.035, -0.02, 0.05, -0.22, 0.32, 0.34]],
+      [0.76, [0.03, 0.045, 0.0, 0.08, 0.10, 0.06]],
+      [0.88, [0.0, 0.01, 0.0, 0.02, 0.03, 0.02]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    m4: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.10, [0.025, 0.03, -0.01, 0.05, 0.20, 0.12]],
+      [0.24, [-0.07, -0.07, 0.07, -0.42, 0.46, 0.55]],
+      [0.38, [-0.05, -0.04, 0.05, -0.30, 0.40, 0.45]],
+      [0.52, [0.01, 0.035, 0.0, 0.12, 0.16, 0.14]],
+      [0.64, [-0.02, -0.005, 0.04, -0.18, 0.28, 0.30]],
+      [0.74, [0.025, 0.04, 0.0, 0.07, 0.09, 0.05]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    bullpup: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.10, [-0.005, 0.03, -0.01, 0.05, -0.20, -0.12]],
+      [0.24, [-0.04, -0.05, 0.05, -0.25, -0.42, -0.40]],
+      [0.40, [-0.03, -0.03, 0.04, -0.18, -0.34, -0.32]],
+      [0.54, [0.01, 0.03, 0.0, 0.10, -0.14, -0.08]],
+      [0.66, [-0.03, -0.01, 0.05, -0.20, -0.28, -0.24]],
+      [0.79, [0.025, 0.04, 0.0, 0.07, -0.06, 0.04]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    lmg: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.08, [0.02, 0.025, -0.01, 0.06, 0.18, 0.12]],
+      [0.22, [-0.10, -0.11, 0.09, -0.50, 0.56, 0.64]],
+      [0.40, [-0.07, -0.07, 0.07, -0.36, 0.48, 0.54]],
+      [0.56, [0.015, 0.045, -0.01, 0.16, 0.16, 0.12]],
+      [0.68, [-0.035, -0.01, 0.05, -0.22, 0.32, 0.34]],
+      [0.80, [0.03, 0.045, 0.0, 0.09, 0.10, 0.06]],
+      [0.90, [0.0, 0.01, 0.0, 0.02, 0.03, 0.02]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    boltsniper: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.10, [0.0, 0.03, -0.01, -0.06, -0.14, -0.08]],
+      [0.24, [-0.055, -0.045, 0.055, -0.20, -0.32, -0.36]],
+      [0.36, [-0.05, -0.04, 0.05, -0.18, -0.30, -0.34]],
+      [0.48, [0.01, 0.035, 0.0, 0.06, -0.12, -0.14]],
+      [0.58, [-0.05, -0.03, 0.055, -0.16, -0.34, -0.50]],
+      [0.72, [0.015, 0.03, 0.01, 0.03, -0.16, -0.18]],
+      [0.84, [-0.03, -0.015, 0.035, -0.10, -0.24, -0.32]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    semisniper: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.10, [0.02, 0.03, -0.01, 0.05, 0.18, 0.12]],
+      [0.24, [-0.065, -0.065, 0.065, -0.38, 0.44, 0.50]],
+      [0.38, [-0.05, -0.04, 0.05, -0.28, 0.38, 0.42]],
+      [0.54, [0.01, 0.04, 0.0, 0.13, 0.16, 0.13]],
+      [0.66, [-0.025, -0.01, 0.045, -0.18, 0.28, 0.30]],
+      [0.78, [0.025, 0.04, 0.0, 0.07, 0.09, 0.05]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    pump: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.08, [0.02, 0.025, -0.01, 0.06, 0.22, 0.14]],
+      [0.20, [-0.03, -0.05, 0.05, -0.24, 0.38, 0.50]],
+      [0.33, [0.0, 0.0, 0.02, -0.04, 0.20, 0.24]],
+      [0.44, [-0.025, -0.035, 0.04, -0.18, 0.30, 0.40]],
+      [0.54, [0.01, 0.02, 0.01, 0.03, 0.14, 0.14]],
+      [0.64, [-0.01, -0.02, 0.03, -0.14, 0.24, 0.30]],
+      [0.74, [-0.03, -0.03, 0.05, -0.22, 0.32, 0.38]],
+      [0.84, [0.02, 0.035, 0.0, 0.07, 0.12, 0.08]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    double: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.10, [0.02, 0.03, 0.0, 0.12, 0.18, 0.12]],
+      [0.26, [-0.03, -0.02, 0.03, -0.22, 0.24, 0.34]],
+      [0.46, [-0.03, -0.02, 0.03, -0.26, 0.24, 0.34]],
+      [0.64, [0.02, 0.035, 0.0, 0.12, 0.16, 0.10]],
+      [0.74, [0.0, 0.015, 0.0, -0.04, 0.06, 0.04]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    autoshotgun: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.10, [0.025, 0.03, -0.01, 0.05, 0.20, 0.12]],
+      [0.24, [-0.075, -0.07, 0.07, -0.42, 0.46, 0.55]],
+      [0.38, [-0.05, -0.04, 0.05, -0.30, 0.40, 0.45]],
+      [0.54, [0.01, 0.035, 0.0, 0.12, 0.16, 0.14]],
+      [0.66, [-0.025, -0.01, 0.045, -0.20, 0.30, 0.32]],
+      [0.78, [0.025, 0.04, 0.0, 0.07, 0.09, 0.05]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    rpg: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.10, [0.02, 0.0, 0.0, -0.15, 0.15, 0.22]],
+      [0.28, [-0.08, -0.11, 0.08, -0.55, 0.28, 0.55]],
+      [0.45, [-0.07, -0.09, 0.08, -0.42, 0.24, 0.50]],
+      [0.62, [-0.06, -0.08, 0.07, -0.36, 0.22, 0.46]],
+      [0.78, [0.03, 0.045, -0.02, 0.12, 0.09, 0.10]],
+      [0.90, [0.0, 0.01, 0.0, -0.02, 0.02, 0.02]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    nade: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ]
+  };
+  VM_RELOAD_KEYS.rifle = VM_RELOAD_KEYS.m4;
+
+  // ---- Ключевые позы осмотра ----
+  const VM_INSPECT_RIFLE_KEYS = [
     [0.00, [0, 0, 0, 0, 0, 0]],
-    [0.20, [-0.105, 0.075, 0.060, -0.30, -0.55, 0.30]],
-    [0.46, [0.020, 0.092, 0.090, -0.14, 0.66, -0.36]],
-    [0.72, [-0.060, 0.072, 0.058, -0.46, -0.26, 0.18]],
+    [0.14, [-0.06, 0.06, 0.05, -0.10, 0.55, 0.50]],
+    [0.32, [-0.03, 0.08, 0.065, -0.20, -0.48, -0.45]],
+    [0.50, [-0.05, 0.06, 0.06, -0.38, 0.22, 0.22]],
+    [0.62, [-0.035, 0.075, 0.05, -0.15, 0.15, 0.18]],
+    [0.74, [0.015, 0.065, 0.03, 0.03, 0.05, 0.05]],
+    [0.88, [0.0, 0.02, 0.01, -0.02, 0.02, 0.01]],
     [1.00, [0, 0, 0, 0, 0, 0]]
   ];
+  const VM_INSPECT_KEYS = {
+    pistol: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.16, [-0.04, 0.07, 0.05, -0.12, 0.55, 0.55]],
+      [0.34, [-0.02, 0.09, 0.06, -0.18, -0.50, -0.60]],
+      [0.52, [-0.02, 0.08, 0.06, -0.10, -0.18, -0.12]],
+      [0.64, [-0.035, 0.07, 0.05, -0.24, 0.16, 0.24]],
+      [0.74, [-0.01, 0.07, 0.05, -0.08, 0.08, 0.10]],
+      [0.88, [0.0, 0.02, 0.01, -0.03, 0.03, 0.02]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    revolver: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.14, [-0.03, 0.06, 0.05, -0.10, 0.45, 0.50]],
+      [0.34, [-0.05, 0.08, 0.06, -0.25, -0.42, -0.55]],
+      [0.52, [-0.03, 0.09, 0.06, -0.15, 0.20, 0.35]],
+      [0.72, [-0.04, 0.07, 0.05, -0.20, -0.12, -0.20]],
+      [0.86, [0.0, 0.025, 0.01, -0.04, 0.02, 0.03]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    smg: VM_INSPECT_RIFLE_KEYS,
+    ak: VM_INSPECT_RIFLE_KEYS,
+    m4: VM_INSPECT_RIFLE_KEYS,
+    bullpup: VM_INSPECT_RIFLE_KEYS,
+    rifle: VM_INSPECT_RIFLE_KEYS,
+    lmg: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.14, [-0.08, 0.07, 0.06, -0.14, 0.58, 0.55]],
+      [0.32, [-0.04, 0.09, 0.075, -0.24, -0.50, -0.48]],
+      [0.50, [-0.06, 0.07, 0.07, -0.40, 0.24, 0.24]],
+      [0.64, [-0.03, 0.08, 0.05, -0.12, 0.16, 0.18]],
+      [0.78, [0.02, 0.07, 0.03, 0.03, 0.06, 0.05]],
+      [0.90, [0.0, 0.02, 0.01, -0.02, 0.03, 0.02]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    boltsniper: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.12, [-0.02, 0.06, 0.05, -0.12, -0.40, -0.35]],
+      [0.32, [-0.04, 0.085, 0.07, -0.20, 0.48, 0.50]],
+      [0.48, [-0.015, 0.095, 0.08, -0.10, -0.12, -0.05]],
+      [0.62, [-0.05, 0.07, 0.06, -0.18, -0.35, -0.50]],
+      [0.76, [0.01, 0.07, 0.05, 0.0, -0.12, -0.12]],
+      [0.88, [-0.02, 0.03, 0.02, -0.06, -0.10, -0.12]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    semisniper: VM_INSPECT_RIFLE_KEYS,
+    double: VM_INSPECT_RIFLE_KEYS,
+    pump: VM_INSPECT_RIFLE_KEYS,
+    autoshotgun: VM_INSPECT_RIFLE_KEYS,
+    gl: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.14, [-0.03, 0.06, 0.05, -0.10, 0.45, 0.50]],
+      [0.34, [-0.05, 0.08, 0.06, -0.25, -0.42, -0.55]],
+      [0.52, [-0.03, 0.09, 0.06, -0.15, 0.20, 0.35]],
+      [0.72, [-0.04, 0.07, 0.05, -0.20, -0.12, -0.20]],
+      [0.86, [0.0, 0.025, 0.01, -0.04, 0.02, 0.03]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    rpg: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.14, [-0.02, 0.05, 0.04, -0.08, 0.45, 0.35]],
+      [0.34, [-0.05, 0.085, 0.07, -0.20, -0.42, -0.40]],
+      [0.54, [-0.02, 0.07, 0.05, 0.12, 0.18, 0.12]],
+      [0.72, [-0.03, 0.06, 0.05, -0.12, -0.15, -0.12]],
+      [0.88, [0.0, 0.02, 0.01, 0.02, 0.02, 0.02]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ],
+    nade: [
+      [0.00, [0, 0, 0, 0, 0, 0]],
+      [0.25, [0.02, 0.06, 0.03, -0.15, 0.50, 0.25]],
+      [0.62, [0.01, 0.05, 0.03, -0.10, -0.35, -0.25]],
+      [1.00, [0, 0, 0, 0, 0, 0]]
+    ]
+  };
+
+  // ---- Доставание огнестрела: [x, y, z, rx, ry, rz, ySettle, rxSettle, rySettle, rzSettle] ----
+  const VM_DRAW = {
+    pistol: [0.09, -0.30, 0.10, 0.85, -0.18, 0.36, 0.018, 0.16, 0.06, 0.10],
+    revolver: [0.10, -0.32, 0.11, 0.95, -0.20, 0.42, 0.020, 0.18, 0.07, 0.12],
+    smg: [0.115, -0.33, 0.11, 0.95, -0.24, 0.46, 0.022, 0.20, 0.08, 0.14],
+    ak: [0.12, -0.34, 0.11, 0.98, -0.25, 0.50, 0.022, 0.20, 0.08, 0.16],
+    m4: [0.115, -0.33, 0.11, 0.95, -0.24, 0.46, 0.022, 0.20, 0.08, 0.14],
+    bullpup: [0.12, -0.34, 0.11, 0.96, -0.22, 0.46, 0.022, 0.20, 0.08, 0.14],
+    rifle: [0.115, -0.33, 0.11, 0.95, -0.24, 0.46, 0.022, 0.20, 0.08, 0.14],
+    lmg: [0.13, -0.39, 0.12, 1.05, -0.28, 0.55, 0.026, 0.22, 0.09, 0.16],
+    boltsniper: [0.11, -0.37, 0.12, 1.0, -0.22, 0.42, 0.024, 0.20, 0.08, 0.14],
+    semisniper: [0.115, -0.35, 0.11, 0.98, -0.23, 0.45, 0.022, 0.20, 0.08, 0.14],
+    double: [0.11, -0.33, 0.10, 0.95, -0.22, 0.42, 0.020, 0.18, 0.07, 0.12],
+    pump: [0.115, -0.34, 0.11, 0.96, -0.24, 0.46, 0.022, 0.20, 0.08, 0.14],
+    autoshotgun: [0.115, -0.33, 0.11, 0.95, -0.24, 0.46, 0.022, 0.20, 0.08, 0.14],
+    gl: [0.12, -0.38, 0.12, 1.0, -0.22, 0.48, 0.024, 0.22, 0.08, 0.14],
+    rpg: [0.14, -0.42, 0.13, 1.08, -0.30, 0.60, 0.030, 0.24, 0.10, 0.18],
+    nade: [0.10, -0.30, 0.10, 0.70, -0.15, 0.30, 0.020, 0.15, 0.05, 0.10]
+  };
+
+  // вспомогательные буферы и оболочки импульсных анимаций частей
+  const _vmKeyOut = [0, 0, 0, 0, 0, 0];
+  const _vmBc = [0, 0];
+  function vmSub(t, a, b) {
+    return Math.max(0, Math.min(1, (t - a) / Math.max(0.0001, b - a)));
+  }
+  // затвор/болт: мгновенно назад, короткая задержка, возврат
+  function vmSlideEnv(u) {
+    if (u <= 0 || u >= 1) return 0;
+    if (u < 0.2) return vmEaseOut(u / 0.2);
+    if (u < 0.36) return 1;
+    return 1 - vm01((u - 0.36) / 0.64);
+  }
+  // помпа: назад — быстро, задержка, вперёд — плавно
+  function vmPumpEnv(u) {
+    if (u <= 0 || u >= 1) return 0;
+    const back = vmEaseOut(Math.min(1, u / 0.3));
+    const fw = vm01(Math.max(0, Math.min(1, (u - 0.42) / 0.36)));
+    return back * (1 - fw);
+  }
+  // ручной затвор снайперки: [подъём рукоятки, откат назад]
+  function vmBoltCycle(u, out) {
+    if (u <= 0 || u >= 1) { out[0] = 0; out[1] = 0; return out; }
+    const up = vm01(Math.min(1, u / 0.2));
+    const down = 1 - vm01(Math.max(0, (u - 0.82) / 0.18));
+    const bk = vm01(Math.max(0, Math.min(1, (u - 0.2) / 0.24)));
+    const fw = 1 - vm01(Math.max(0, Math.min(1, (u - 0.62) / 0.2)));
+    out[0] = Math.min(up, down);
+    out[1] = Math.max(0, Math.min(1, bk * fw));
+    return out;
+  }
   function vmKeysAt(keys, t, out) {
     let i = 1;
     while (i < keys.length - 1 && t > keys[i][0]) i++;
@@ -3081,6 +3399,7 @@
     const isMelee = !!(WEAPONS[kind] && WEAPONS[kind].melee);
     G.vmBaseRot = isMelee ? w.rotation.clone() : new THREE.Euler(0, -0.02, 0);
     G.vmKind = kind;
+    G.vmCls = vmClassOf(kind);
     G.vmMelee = isMelee;
     G.vmSwingDur = prof.swing;
     G.vmSwingT = 0;
@@ -3097,6 +3416,12 @@
     G.vmDrawKind = kind;
     G.vmDrawT = prof.draw;
     G.vmDrawDur = prof.draw;
+    // подвижные части: импульсы затвора/помпы/ручного затвора и барабан
+    G.vmActT = 0; G.vmActDur = 0;
+    G.vmPumpT = 0; G.vmPumpDur = 0;
+    G.vmCyl = 0; G.vmCylTarget = 0;
+    G.vmSprintK = 0;
+    G.vmLastShot = G.time - 9;
     // бабочка: 0 — рукояти сложены, 1 — раскрыты; автотрюки при простое
     G.vmBfOpen = kind === 'butterfly' ? 0 : 1;
     G.vmNextAutoInspect = G.time + 4 + Math.random() * 2;
@@ -3161,6 +3486,25 @@
       G.muzzleLight.position.y -= 0.15;
       G.muzzleLight.intensity = 24;
     }
+    // подвижные части: затвор пистолета/рукоятка винтовки дёргаются, помпа качается,
+    // ручной затвор снайперки делает полный цикл, барабан проворачивается на 60°
+    G.vmLastShot = G.time || 0;
+    const cls = G.vmCls || vmClassOf(G.vmKind || (G.me && G.me.weapon));
+    const gp = VM_GUN[cls];
+    if (gp) {
+      if (gp.act === 'slide' || gp.act === 'bolt') {
+        G.vmActDur = gp.actDur || 0.18;
+        G.vmActT = G.vmActDur;
+      } else if (gp.act === 'pump') {
+        G.vmPumpDur = gp.actDur || 0.44;
+        G.vmPumpT = G.vmPumpDur;
+      } else if (gp.act === 'sbolt') {
+        G.vmPumpDur = gp.actDur || 0.62;
+        G.vmPumpT = G.vmPumpDur;
+      } else if (gp.act === 'cyl') {
+        G.vmCylTarget = (G.vmCylTarget || 0) + Math.PI / 3;
+      }
+    }
   }
 
   // Поза лап для КЛИНКОВ (два мини-ножа) без создания объектов на каждый кадр:
@@ -3204,6 +3548,40 @@
     const part = G.vmPart || mesh;
     const partSep = part !== mesh;
     if (partSep) { part.position.set(0, 0, 0); part.rotation.set(0, 0, 0); }
+    const cls = G.vmCls || (G.vmCls = vmClassOf(kind));
+    const gp = G.vmMelee ? null : (VM_GUN[cls] || VM_GUN.rifle);
+    // подвижные части (затвор, bolt, помпа, барабан, ручной затвор, ракета): каждый кадр
+    // возвращаем их в исходную позу, а анимации ниже задают смещение заново
+    const acts = mesh.userData && mesh.userData.acts;
+    if (acts) {
+      for (const akn in acts) {
+        const a = acts[akn];
+        if (a.userData.homePos) a.position.copy(a.userData.homePos);
+        if (a.userData.homeRot) a.rotation.copy(a.userData.homeRot);
+        if (akn === 'rload') a.visible = false;
+      }
+    }
+    if (G.vmActT > 0) G.vmActT = Math.max(0, G.vmActT - step);
+    if (G.vmPumpT > 0) G.vmPumpT = Math.max(0, G.vmPumpT - step);
+    const cylTgt = G.vmCylTarget || 0;
+    G.vmCyl = (G.vmCyl || 0) + (cylTgt - (G.vmCyl || 0)) * Math.min(1, 26 * step);
+    // накопленные за кадр движения частей (дополняются в блоках ниже)
+    let aSlide = 0, aBolt = 0, aPump = 0, aSBoltLift = 0, aSBoltBack = 0, aBrk = 0, aLoad = 0, aLoadVis = false, aCylSpin = 0;
+    // импульс от выстрела
+    if (gp) {
+      if (gp.act === 'slide') {
+        if (G.vmActT > 0) aSlide = vmSlideEnv(1 - G.vmActT / Math.max(0.01, G.vmActDur));
+      } else if (gp.act === 'bolt') {
+        if (G.vmActT > 0) aBolt = vmSlideEnv(1 - G.vmActT / Math.max(0.01, G.vmActDur));
+      } else if (gp.act === 'pump') {
+        if (G.vmPumpT > 0) aPump = vmPumpEnv(1 - G.vmPumpT / Math.max(0.01, G.vmPumpDur));
+      } else if (gp.act === 'sbolt') {
+        if (G.vmPumpT > 0) {
+          vmBoltCycle(1 - G.vmPumpT / Math.max(0.01, G.vmPumpDur), _vmBc);
+          aSBoltLift = _vmBc[0]; aSBoltBack = _vmBc[1];
+        }
+      }
+    }
 
     // Трюки с вращением (бабочка, керамбит, классический нож и клинки): при простое
     // раз в несколько секунд оружие само показывает оборот — как в Standoff 2. После
@@ -3234,6 +3612,10 @@
     if (Math.abs(G.vmRecoilX) < 0.0004 && Math.abs(G.vmRecoilXV) < 0.001) { G.vmRecoilX = 0; G.vmRecoilXV = 0; }
     const kick = Math.max(-0.5, Math.min(2.2, G.vmRecoil || 0));
     const kickX = Math.max(-1.8, Math.min(1.8, G.vmRecoilX || 0));
+    // класс оружия задаёт силу отдачи во viewmodel (пистолет лёгкий, пулемёт и снайперка тяжёлые)
+    const recB = gp ? gp.recBack : 1;
+    const recR = gp ? gp.recRot : 1;
+    const recS = gp ? gp.recSide : 1;
 
     // ---- движение, дыхание, присед, воздух ----
     const moving = Math.min(1, (p.speed2d || 0) / 5.35);
@@ -3280,16 +3662,41 @@
     const baseZ = G.vmBase.z + aimK * 0.12 + (1 - port) * 0.2;
     const br = G.vmBaseRot || { x: 0, y: -0.02, z: 0 };
     mesh.position.set(
-      baseX + bobX - kick * 0.03 + airK * 0.022 + lx * 0.042,
-      baseY + bobY - kick * 0.022 + airLag - landDip - crouchK * 0.05
+      baseX + bobX - kick * recB * 0.03 + airK * 0.022 + lx * 0.042,
+      baseY + bobY - kick * recB * 0.022 + airLag - landDip - crouchK * 0.05
         + ly * 0.03 + Math.sin(G.time * 2.0) * 0.0055 * (1 - aimK * 0.4),
-      baseZ + kick * 0.09 + airLag * 0.55 + bobZ
+      baseZ + kick * recB * 0.09 + airLag * 0.55 + bobZ
     );
     mesh.rotation.set(
-      br.x + kick * 0.66 + airK * 0.15 + landDip * 1.5 + ly * 0.085 + crouchK * 0.11 + bobPitch,
-      br.y + bobX * 1.1 + lx * 0.1 + kickX * 0.24,
-      br.z + kickX * 0.65 + bobRoll + lx * 0.085 + crouchK * 0.085
+      br.x + kick * recR * 0.66 + airK * 0.15 + landDip * 1.5 + ly * 0.085 + crouchK * 0.11 + bobPitch,
+      br.y + bobX * 1.1 + lx * 0.1 + kickX * recS * 0.24,
+      br.z + kickX * recS * 0.65 + bobRoll + lx * 0.085 + crouchK * 0.085
     );
+
+    // ---- бег (спринт): оружие опускается и заваливается внутрь, как в Standoff 2 ----
+    // порог 0.48 от беговой скорости: тяжёлое оружие (базука, moveMul 0.55) тоже
+    // опускается при беге, а присед (2.35 м/с) — ещё нет
+    const sprintWant = (cls !== 'nade' && moving > 0.48 && onGround && !aiming() && p.reloading <= 0
+      && (G.vmDrawT || 0) <= 0 && (G.vmInspectT || 0) <= 0 && (G.vmSwingT || 0) <= 0
+      && (G.time - (G.vmLastShot || -9)) > 0.3) ? 1 : 0;
+    G.vmSprintK = (G.vmSprintK || 0) + (sprintWant - (G.vmSprintK || 0)) * Math.min(1, (sprintWant ? 7 : 10) * step);
+    const sprK = G.vmSprintK || 0;
+    if (sprK > 0.001) {
+      if (G.vmMelee) {
+        mesh.position.x += 0.015 * sprK;
+        mesh.position.y += -0.03 * sprK;
+        mesh.rotation.x += -0.10 * sprK;
+        mesh.rotation.y += 0.16 * sprK;
+        mesh.rotation.z += 0.07 * sprK;
+      } else {
+        mesh.position.x += 0.03 * sprK;
+        mesh.position.y += -0.062 * sprK + Math.sin(ph) * 0.012 * sprK * gait;
+        mesh.position.z += 0.035 * sprK;
+        mesh.rotation.x += -0.24 * sprK + Math.sin(ph * 2) * 0.03 * sprK * gait;
+        mesh.rotation.y += 0.42 * sprK;
+        mesh.rotation.z += 0.16 * sprK + Math.sin(ph) * 0.03 * sprK * gait;
+      }
+    }
 
     // дымок из ствола после выстрела (живёт в системе координат оружия)
     if (G.vmSmokes) {
@@ -3306,21 +3713,61 @@
       }
     }
 
-    // ---- перезарядка: несколько фаз (наклон, магазин, досылание, возврат) ----
+    // ---- перезарядка: у каждого класса оружия своя хореография ----
     if (!G.vmMelee && p.reloading > 0) {
       const w = currentWeapon();
       const t = Math.max(0, Math.min(1, 1 - p.reloading / Math.max(0.01, w.reload)));
-      const down = vm01(t / 0.16) * (1 - vm01((t - 0.84) / 0.16));
-      const magOut = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.18) / 0.26)));
-      const magIn = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.5) / 0.24)));
-      const rack = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.78) / 0.12)));
-      const wob = Math.sin(Math.PI * 2 * t) * down;
-      mesh.position.x += -0.125 * down + 0.022 * wob;
-      mesh.position.y += -0.27 * down - 0.075 * magOut + 0.03 * magIn + 0.022 * rack;
-      mesh.position.z += 0.085 * down + 0.06 * rack;
-      mesh.rotation.x += -0.58 * down - 0.2 * magOut - 0.14 * magIn - 0.13 * rack;
-      mesh.rotation.y += 0.46 * down + 0.1 * wob;
-      mesh.rotation.z += 0.68 * down + 0.2 * wob - 0.2 * rack;
+      const rkeys = VM_RELOAD_KEYS[cls] || VM_RELOAD_KEYS.rifle;
+      vmKeysAt(rkeys, t, _vmKeyOut);
+      mesh.position.x += _vmKeyOut[0];
+      mesh.position.y += _vmKeyOut[1];
+      mesh.position.z += _vmKeyOut[2];
+      mesh.rotation.x += _vmKeyOut[3];
+      mesh.rotation.y += _vmKeyOut[4];
+      mesh.rotation.z += _vmKeyOut[5];
+      // подвижные части в перезарядке
+      if (cls === 'pistol') {
+        // досылание затвора после установки магазина
+        const u = vmSub(t, 0.64, 0.86);
+        if (u > 0 && u < 1) aSlide = Math.max(aSlide, vmSlideEnv(u));
+      } else if (cls === 'revolver') {
+        aCylSpin += vm01(vmSub(t, 0.16, 0.62)) * Math.PI * 4;
+      } else if (cls === 'gl') {
+        aCylSpin += vm01(vmSub(t, 0.18, 0.62)) * Math.PI * 2;
+        // граната в барабан: выезжает из ствола и уходит внутрь
+        const vis = t > 0.14 && t < 0.66;
+        aLoadVis = vis;
+        if (vis) aLoad = vm01(vmSub(t, 0.2, 0.56));
+      } else if (cls === 'boltsniper') {
+        const u = vmSub(t, 0.56, 0.9);
+        if (u > 0 && u < 1) {
+          vmBoltCycle(u, _vmBc);
+          aSBoltLift = Math.max(aSBoltLift, _vmBc[0]);
+          aSBoltBack = Math.max(aSBoltBack, _vmBc[1]);
+        }
+      } else if (cls === 'pump') {
+        const u = vmSub(t, 0.72, 0.94);
+        if (u > 0 && u < 1) aPump = Math.max(aPump, vmPumpEnv(u));
+      } else if (cls === 'double') {
+        const u = vmSub(t, 0.2, 0.7);
+        if (u > 0 && u < 1) {
+          const open = vm01(Math.min(1, u / 0.28));
+          const shut = vm01(Math.max(0, (u - 0.76) / 0.24));
+          aBrk = Math.max(aBrk, open * (1 - shut));
+        }
+      } else if (cls === 'rpg') {
+        const vis = t > 0.16 && t < 0.7;
+        aLoadVis = vis;
+        if (vis) aLoad = vm01(vmSub(t, 0.22, 0.56));
+      } else if (gp && (gp.act === 'bolt' || gp.act === 'slide')) {
+        // передёргивание затвора/рукоятки в конце перезарядки
+        const u = vmSub(t, 0.64, 0.84);
+        if (u > 0 && u < 1) {
+          const strong = (cls === 'ak' || cls === 'lmg' || cls === 'bullpup' || cls === 'smg');
+          const v = vmSlideEnv(u) * (strong ? 1 : 0.75);
+          if (gp.act === 'slide') aSlide = Math.max(aSlide, v); else aBolt = Math.max(aBolt, v);
+        }
+      }
     }
 
     // ---- граната: замах, нарастающая дрожь и импульс перед броском ----
@@ -3418,12 +3865,36 @@
           part.position.z += kPivD * (1 - Math.cos(flip));
         }
       } else {
-        mesh.position.x += 0.125 * rise;
-        mesh.position.y += -0.34 * rise + 0.022 * settle;
-        mesh.position.z += 0.11 * rise;
-        mesh.rotation.x += 0.98 * rise - 0.2 * settle;
-        mesh.rotation.y += -0.25 * rise + 0.08 * settle;
-        mesh.rotation.z += 0.5 * rise + 0.16 * settle;
+        // ---- доставание огнестрела: у каждого класса свой подъём и «щелчок» ----
+        const dr = VM_DRAW[cls] || VM_DRAW.pistol;
+        mesh.position.x += dr[0] * rise;
+        mesh.position.y += dr[1] * rise + dr[6] * settle;
+        mesh.position.z += dr[2] * rise;
+        mesh.rotation.x += dr[3] * rise - dr[7] * settle;
+        mesh.rotation.y += dr[4] * rise + dr[8] * settle;
+        mesh.rotation.z += dr[5] * rise + dr[9] * settle;
+        if (cls === 'pistol') {
+          const u = vmSub(t, 0.46, 0.72);
+          if (u > 0 && u < 1) aSlide = Math.max(aSlide, vmSlideEnv(u));
+        } else if (cls === 'ak' || cls === 'lmg' || cls === 'bullpup' || cls === 'smg') {
+          const u = vmSub(t, 0.48, 0.82);
+          if (u > 0 && u < 1) aBolt = Math.max(aBolt, vmSlideEnv(u));
+        } else if (cls === 'm4' || cls === 'semisniper' || cls === 'autoshotgun' || cls === 'rifle') {
+          const u = vmSub(t, 0.52, 0.78);
+          if (u > 0 && u < 1) aBolt = Math.max(aBolt, vmSlideEnv(u) * 0.85);
+        } else if (cls === 'revolver' || cls === 'gl') {
+          aCylSpin += vm01(vmSub(t, 0.12, 0.72)) * Math.PI * 2;
+        } else if (cls === 'boltsniper') {
+          const u = vmSub(t, 0.36, 0.82);
+          if (u > 0 && u < 1) {
+            vmBoltCycle(u, _vmBc);
+            aSBoltLift = Math.max(aSBoltLift, _vmBc[0]);
+            aSBoltBack = Math.max(aSBoltBack, _vmBc[1]);
+          }
+        } else if (cls === 'pump') {
+          const u = vmSub(t, 0.42, 0.78);
+          if (u > 0 && u < 1) aPump = Math.max(aPump, vmPumpEnv(u));
+        }
       }
     }
 
@@ -3526,14 +3997,45 @@
           }
         }
       } else {
-        const q = vmKeysAt(VM_INSPECT_GUN_KEYS, t, [0, 0, 0, 0, 0, 0]);
+        // ---- осмотр огнестрела: свой показ у каждого класса ----
+        const ikeys = VM_INSPECT_KEYS[cls] || VM_INSPECT_RIFLE_KEYS;
+        vmKeysAt(ikeys, t, _vmKeyOut);
         const sway = Math.sin(Math.PI * t) * Math.sin(t * Math.PI * 3);
-        mesh.position.x += q[0] * 1.35 + sway * 0.014;
-        mesh.position.y += q[1] * 1.35 + Math.sin(Math.PI * t * 2) * 0.01;
-        mesh.position.z += q[2] * 1.35;
-        mesh.rotation.x += q[3] * 1.35 + sway * 0.065;
-        mesh.rotation.y += q[4] * 1.35 + sway * 0.25;
-        mesh.rotation.z += q[5] * 1.35 + sway * 0.16;
+        mesh.position.x += _vmKeyOut[0] + sway * 0.012;
+        mesh.position.y += _vmKeyOut[1] + Math.sin(Math.PI * t * 2) * 0.008;
+        mesh.position.z += _vmKeyOut[2];
+        mesh.rotation.x += _vmKeyOut[3] + sway * 0.05;
+        mesh.rotation.y += _vmKeyOut[4] + sway * 0.22;
+        mesh.rotation.z += _vmKeyOut[5] + sway * 0.14;
+        if (cls === 'pistol') {
+          const u = vmSub(t, 0.6, 0.8);
+          if (u > 0 && u < 1) aSlide = Math.max(aSlide, vmSlideEnv(u));
+        } else if (cls === 'revolver' || cls === 'gl') {
+          aCylSpin += vm01(vmSub(t, 0.16, 0.66)) * Math.PI * 2;
+        } else if (cls === 'boltsniper') {
+          const u = vmSub(t, 0.56, 0.9);
+          if (u > 0 && u < 1) {
+            vmBoltCycle(u, _vmBc);
+            aSBoltLift = Math.max(aSBoltLift, _vmBc[0]);
+            aSBoltBack = Math.max(aSBoltBack, _vmBc[1]);
+          }
+        } else if (cls === 'pump') {
+          const u = vmSub(t, 0.46, 0.8);
+          if (u > 0 && u < 1) aPump = Math.max(aPump, vmPumpEnv(u));
+        } else if (cls === 'double') {
+          const u = vmSub(t, 0.28, 0.66);
+          if (u > 0 && u < 1) {
+            const open = vm01(Math.min(1, u / 0.3));
+            const shut = vm01(Math.max(0, (u - 0.72) / 0.28));
+            aBrk = Math.max(aBrk, open * (1 - shut) * 0.75);
+          }
+        } else if (cls === 'ak' || cls === 'lmg' || cls === 'bullpup' || cls === 'smg') {
+          const u = vmSub(t, 0.62, 0.82);
+          if (u > 0 && u < 1) aBolt = Math.max(aBolt, vmSlideEnv(u));
+        } else if (cls === 'm4' || cls === 'semisniper' || cls === 'autoshotgun' || cls === 'rifle') {
+          const u = vmSub(t, 0.62, 0.8);
+          if (u > 0 && u < 1) aBolt = Math.max(aBolt, vmSlideEnv(u) * 0.8);
+        }
       }
     }
 
@@ -3679,6 +4181,27 @@
         pry += 0.004 * idleLo; ply += 0.004 * Math.sin(G.time * 1.6 + 0.5);
         applyClawPawPose(paws[0], clawExtR, clawSpR, prx, pry, prz, prrx, prry, prrz);
         if (paws[1]) applyClawPawPose(paws[1], clawExtL, clawSpL, plx, ply, plz, plrx, plry, plrz);
+      }
+    }
+
+    // ---- применяем подвижные части (затворы, помпа, барабаны, ручные затворы, ракета) ----
+    if (acts) {
+      if (acts.slide) acts.slide.position.z += (acts.slide.userData.travel || 0.05) * Math.max(0, Math.min(1, aSlide));
+      if (acts.bolt) acts.bolt.position.z += (acts.bolt.userData.travel || 0.05) * Math.max(0, Math.min(1, aBolt));
+      if (acts.pump) acts.pump.position.z += (acts.pump.userData.travel || 0.085) * Math.max(0, Math.min(1, aPump));
+      if (acts.break) acts.break.rotation.x -= (acts.break.userData.open || 0.55) * Math.max(0, Math.min(1, aBrk));
+      if (acts.sbolt) {
+        acts.sbolt.rotation.z += 0.95 * Math.max(0, Math.min(1, aSBoltLift));
+        acts.sbolt.position.z += (acts.sbolt.userData.travel || 0.08) * Math.max(0, Math.min(1, aSBoltBack));
+      }
+      if (acts.cyl) acts.cyl.rotation.z += (G.vmCyl || 0) + aCylSpin;
+      if (acts.rload) {
+        acts.rload.visible = aLoadVis;
+        if (aLoadVis) {
+          const hp = acts.rload.userData.homePos;
+          const to = acts.rload.userData.loadTo;
+          acts.rload.position.z = hp.z + (to - hp.z) * Math.max(0, Math.min(1, aLoad));
+        }
       }
     }
   }
